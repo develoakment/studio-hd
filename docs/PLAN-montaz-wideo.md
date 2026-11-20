@@ -55,7 +55,7 @@ Przy wydaniu 2.0.0: merge do `main`, tag `v2.0.0`.
 
 ```
 studio_hd/video/
-  media.py        – ffprobe: kodek, fps (wykrywanie VFR), ścieżki audio, czas trwania
+  media.py        – PyAV: kodek, fps (wykrywanie VFR), ścieżki audio, czas trwania
   proxy.py        – lżejsze kopie podglądowe (opcjonalne, patrz 3.2), miniatury klatek, fale dźwięku
   decoder.py      – dekodowanie klatek (PyAV), cache, przewijanie
   timeline.py     – Sekwencja → Ścieżki → Klipy, znaczniki, zakresy, flaga ścieżki „głos”
@@ -63,23 +63,26 @@ studio_hd/video/
   compositor.py   – złożenie klatki w czasie t (wspólne dla podglądu i eksportu)
   audio.py        – miks, głośność/obwiednie, fade, ściszanie muzyki pod głosem, odtwarzanie
   encoders.py     – lista koderów z kolejnością zapasową (NVENC → AMF → QSV → Media Foundation)
-  export.py       – render: FFmpeg filter_complex + nakładki Qt przez pipe
+  export.py       – render przez PyAV: dekodowanie → kompozytor Qt → koder (wątki)
   sync.py         – synchronizacja osobnego pliku (facecam/mikrofon) po dźwięku
   layouts.py      – szablony pionowe
 ui/video/
   timeline_view.py, player.py, clip_inspector.py, media_bin.py, markers_panel.py, effects_tabs.py
 ```
 
-### 3.1 Podgląd i eksport
+### 3.1 Podgląd i eksport (zmienione po etapie 0 – patrz `docs/ETAP0-wyniki.md`)
 - *Podgląd*: dekodowanie w wątku, jakość podglądu do wyboru (pełna / ½ / ¼), pomijanie klatek, gdy komputer
   nie nadąża; dźwięk jest „zegarem”, wideo dogania dźwięk.
-- *Eksport*: pliki źródłowe w pełnej jakości. Cięcia, kadrowanie, skalowanie, przejścia, zoom, prędkość
-  i miks audio robi **FFmpeg**. Elementy Studio-HD (tekst, kształty, animacje) renderuje **Qt** tylko tam,
-  gdzie występują, i nakłada je w FFmpeg. Dzięki temu 20-minutowy film nie mieli każdej klatki w Pythonie.
+- *Eksport*: **cały tor w Pythonie przez PyAV** (dekodowanie → złożenie w Qt → NVENC/AMF/QSV/Media Foundation),
+  ten sam kompozytor co w podglądzie. NVENC robi 94–100 kl./s przy 1080×1920 60 fps z nakładkami.
+  Dekodowanie, złożenie i kodowanie w osobnych wątkach (etap 3).
+- *Nakładki*: **cache każdego elementu** – element renderowany raz, animacja to tylko transformacja i krycie.
+- Hybryda z FFmpeg `filter_complex` tylko awaryjnie, jeśli etap 9 pokaże za wolny eksport długich filmów.
 
 ### 3.2 Pliki podglądowe (proxy) – opcjonalne, automatyczne
 Proxy to lżejsza kopia nagrania używana **tylko do podglądu**; eksport zawsze bierze oryginał.
-Przy Twoich nagraniach (MP4 1080p60) zwykle **nie będą potrzebne**. Program sam zaproponuje proxy tylko
+Przy Twoich nagraniach (MP4 1080p60) **nie są potrzebne** – potwierdzone w etapie 0 (dekodowanie 14× szybsze
+niż czas rzeczywisty, skok do klatki ~72 ms). Implementacja proxy przesunięta do etapu 10. Program sam zaproponuje proxy tylko
 gdy plik jest ciężki do dekodowania (4K, HEVC/AV1 10-bit, rzadkie klatki kluczowe → wolne przewijanie
 po 2-godzinnym nagraniu) albo komputer jest słaby. Ustawienia: *Automatycznie / Zawsze / Nigdy*,
 limit miejsca w cache (domyślnie 20 GB) i automatyczne sprzątanie najstarszych.
@@ -95,8 +98,10 @@ Na końcu dochodzą tylko kolejne wpisy na liście (AMF dla AMD, QSV dla Intel) 
 Dlatego odłożenie tego na koniec **nie jest problematyczne**.
 
 ### 3.5 FFmpeg i licencje
-Build **LGPL** z NVENC w instalatorze, dekodowanie przez PyAV (do sprawdzenia w etapie 0: licencja wheela i rozmiar).
-Bez `libx264` (GPL). Plik `THIRD-PARTY-LICENSES.txt` w instalatorze. Pakiet dźwięków tylko CC0 (np. Kenney, Freesound CC0)
+FFmpeg jest **wewnątrz PyAV** (ok. 67 MB bibliotek) – osobny `ffmpeg.exe` niepotrzebny.
+**Do decyzji:** wheel PyAV z PyPI zawiera libx264/libx265 (GPL) → albo Studio-HD jako open source na GPL-3.0,
+albo własny build FFmpeg LGPL + PyAV ze źródeł (szczegóły w `docs/ETAP0-wyniki.md`).
+Plik `THIRD-PARTY-LICENSES.txt` w instalatorze. Pakiet dźwięków tylko CC0 (np. Kenney, Freesound CC0)
 z listą źródeł.
 
 ### 3.6 Obsługa wzorowana na Camtasii i Filmorze
@@ -109,7 +114,7 @@ z listą źródeł.
 
 ## 4. Etapy
 
-### Etap 0 – Test techniczny (≈1 tydz.)
+### Etap 0 – Test techniczny ✅ zrobiony 2026-11-20 (wyniki: `docs/ETAP0-wyniki.md`)
 - PyAV vs. pipe z `ffmpeg.exe`: szybkość dekodowania i przewijania na Twoim 2-godzinnym nagraniu OBS.
 - Pomiar złożenia klatki 1080×1920 z 10+ nakładkami w Qt.
 - Licencja i rozmiar buildu LGPL + NVENC, test `h264_mf`.
@@ -119,7 +124,8 @@ z listą źródeł.
 ### Etap 1 – Media (≈2 tyg.)
 - Import wideo/audio do biblioteki (Wideo, Audio, Muzyka, Efekty dźwiękowe), miniatury, podgląd po najechaniu.
 - ffprobe: wiele ścieżek audio (gra / mikrofon / kamera), VFR → stały fps.
-- Proxy wg 3.2, cache miniatur i fal dźwięku.
+- Cache miniatur i fal dźwięku (proxy przeniesione do etapu 10).
+- Dodanie `av` (PyAV) do zależności, konwersje kolorów z jawnym BT.709.
 - Model sekwencji w `.shd`, linkowanie, odszukiwanie brakujących plików.
 - **Pakiet efektów dźwiękowych CC0** w bibliotece (whoosh, pop, bass drop, klik, ding, swish, transition…).
 
@@ -177,7 +183,8 @@ z listą źródeł.
   rozdziały YouTube (znaczniki → lista do opisu filmu).
 
 ### Etap 10 – Inne karty graficzne i słabsze PC (≈1 tydz.)
-- Kodery AMF (AMD) i QSV (Intel), test na Media Foundation, ostrzeżenie o słabym sprzęcie, domyślne proxy na słabych PC.
+- Kodery AMF (AMD) i QSV (Intel), test na Media Foundation, ostrzeżenie o słabym sprzęcie.
+- Proxy (opcjonalne, automatyczne) dla 4K/HEVC/AV1 i słabych PC.
 
 ### Etap 11 – Pakowanie i jakość (ciągle + ≈1 tydz.)
 - FFmpeg + licencje + pakiet dźwięków w instalatorze, `QtMultimedia` w buildzie.
@@ -204,7 +211,7 @@ z listą źródeł.
 | Synchronizacja osobnego facecamu/mikrofonu | Dopasowanie po dźwięku + ręczna korekta |
 | Filtry numpy wolne w eksporcie | Odpowiedniki FFmpeg (`eq`, `colorbalance`, `curves`, `vignette`) |
 | Licencje (program publiczny) | Build LGPL, bez `libx264`, dźwięki CC0, plik licencji |
-| Rozmiar instalatora | +ok. 80–120 MB (FFmpeg + QtMultimedia) + kilka MB dźwięków |
+| Rozmiar instalatora | +ok. 70–90 MB przed kompresją (PyAV z FFmpeg + QtMultimedia) + kilka MB dźwięków |
 
 ## 7. Otwarte pytania
 
@@ -212,4 +219,5 @@ z listą źródeł.
 2. Import przetłumaczonego SRT z powrotem jako napisy – chcesz to w planie „na później”?
 3. Lista 10 presetów tekstu z etapu 5 – coś zmienić?
 4. Skróty: domyślnie jak w Filmorze, z przełącznikiem na Camtasię – OK?
-5. Przykładowe nagrania OBS do etapu 0 – gdzie je znajdę (folder)?
+5. **Licencja: A) Studio-HD open source na GPL-3.0 czy B) własny build FFmpeg LGPL?** (patrz `docs/ETAP0-wyniki.md`)
+6. Nagranie z kamerką (facecam) do testów szablonu pionowego – gdy będzie dostępne.
