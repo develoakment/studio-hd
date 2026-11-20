@@ -40,6 +40,16 @@ Usuwanie tła AI (rembg) nie jest dołączone do instalatora – działa w wersj
 - **Biblioteka assetów** (SQLite): import plików/folderów (okno postępu z możliwością anulowania i raportem błędów),
   przeciąganie z Eksploratora, wklejanie ze schowka, typy (zdjęcia, wycięte PNG, tła, ikony, czcionki, palety,
   style tekstu), tagi (`#tag` w wyszukiwarce), ulubione, filtr po kolorze dominującym, drag & drop na płótno.
+- **Wideo i audio w bibliotece** (Studio-HD 2.0, tryb Wideo w budowie – etap 1): import MP4/MKV/MOV/WebM/…
+  oraz MP3/WAV/FLAC/OGG/M4A/…, miniatura z klatki i czas trwania, **podgląd po najechaniu** (ruch myszy po miniaturze
+  przewija klatki), opis w podpowiedzi (rozdzielczość, fps, kodek, wszystkie ścieżki audio – np. osobne ścieżki z OBS).
+  **Wideo jest tylko połączone**, nie kopiowane (nagranie 2 h to kilka GB); audio do 200 MB trafia do biblioteki.
+  Przeniesiony plik oznaczony jest „Brak pliku” – *prawy przycisk → Odszukaj plik…*. W projektach `.shd` media też są
+  linkowane: po przeniesieniu całego folderu (projekt + nagrania) odnajdują się same, a w innym przypadku program pokazuje
+  okno *Odszukaj brakujące pliki* (szukanie w folderze po nazwie i zawartości).
+- **Pakiet efektów dźwiękowych** (kolekcja *Studio-HD – efekty dźwiękowe*): whoosh, swish, pop, click, ding, bass drop,
+  riser, impact, glitch, notification, shutter, error, coin, level up – syntezowane przez `tools/make_sfx.py`,
+  licencja CC0 (możesz ich używać w dowolnych filmach). Usunięte z biblioteki nie wracają.
 - **Kolekcje** (przycisk ⚙ obok listy kolekcji albo *Narzędzia → Zarządzaj kolekcjami…*): tworzenie, zmiana nazwy
   (z łączeniem), usuwanie samej kolekcji albo kolekcji razem z assetami. Pliki usuniętych assetów są sprzątane
   z dysku przy następnym uruchomieniu programu.

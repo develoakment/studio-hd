@@ -83,6 +83,12 @@ _P = {
     "bubble": '<path d="M4 5h16a1 1 0 011 1v9a1 1 0 01-1 1H10l-5 4v-4H4a1 1 0 01-1-1V6a1 1 0 011-1z"/>',
     "burst": '<path d="M12 2l2 3.5 4-1-0.5 4 3.5 2-3 2.8 1.5 3.7-4 .3L14 21l-2-3-2 3-1.5-3.7-4-.3L6 13.3 3 10.5l3.5-2L6 4.5l4 1z"/>',
     "cross": '<path d="M6 6l12 12M18 6L6 18"/>',
+    "film": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/>',
+    "music": '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    "play": '<path d="M7 4l13 8-13 8z"/>',
+    "link": '<path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/>',
+    "folder_open": '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v1"/><path d="M3 7v10a2 2 0 002 2h12.5a2 2 0 001.9-1.4L22 11H7.4a2 2 0 00-1.9 1.4L3 19"/>',
+    "warning": '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
 }
 _P["check_shape"] = _P["check"]
 

@@ -37,5 +37,8 @@ Wszystkie są zgodne z GPL-3.0.
 Biblioteki FFmpeg i kodeków pochodzą z wheela PyAV z PyPI (`pip install av`) i są używane bez zmian.
 Kod źródłowy każdej z nich jest dostępny pod podanym adresem.
 
-Efekty dźwiękowe dołączone w trybie Wideo (etap 1) będą miały wyłącznie licencję CC0 – lista plików i źródeł
-zostanie dopisana tutaj.
+## Efekty dźwiękowe
+
+Pliki `studio_hd/resources/sfx/*.wav` (whoosh, swish, pop, click, ding, bass_drop, riser, impact, glitch, notification,
+shutter, error, coin, level_up) są w całości syntezowane przez `tools/make_sfx.py` (szum, sinusy, filtry) – nie zawierają
+nagrań ani próbek osób trzecich. Licencja: **CC0 1.0** (domena publiczna), szczegóły w `studio_hd/resources/sfx/LICENSE.txt`.

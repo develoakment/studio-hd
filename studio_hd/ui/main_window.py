@@ -39,6 +39,7 @@ from studio_hd.ui.dialogs import (BatchToolsDialog, EmojiDialog, ExportDialog, F
                                   StartDialog, VariantsDialog, render_emoji)
 from studio_hd.ui.filters_panel import FiltersPanel
 from studio_hd.ui.icons import icon
+from studio_hd.ui.tips import set_tip
 from studio_hd.ui.layers_panel import LayersPanel
 from studio_hd.ui.layouts_gallery import LayoutsGallery
 from studio_hd.ui.properties_panel import PropertiesPanel
@@ -171,6 +172,7 @@ class MainWindow(QMainWindow):
     def _build_docks(self):
         self.assets = AssetBrowser(self.lib)
         self.assets.insert_requested.connect(lambda aid: self.insert_asset(aid))
+        self.assets.media_requested.connect(lambda aid: self.insert_asset(aid))
         self.assets.remove_bg_requested.connect(self.remove_bg_asset)
         self.assets.set_background_requested.connect(lambda aid: self.insert_asset(aid, as_background=True))
         self.assets.apply_style_requested.connect(self.apply_text_style_dict)
@@ -315,6 +317,9 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.a_import)
         m.addAction(self.a_import_fonts)
+        relink = m.addAction(icon("search"), tr("Odszukaj brakujące pliki wideo/audio…"), self.relink_project_media)
+        set_tip(relink, "Odszukaj brakujące pliki")
+        m.aboutToShow.connect(lambda: relink.setEnabled(bool(self.project and self.project.media.missing())))
         m.addSeparator()
         m.addAction(self.a_export)
         m.addAction(self.a_quick_export)
@@ -575,6 +580,7 @@ class MainWindow(QMainWindow):
             if action == "recover":
                 p = Project.load(payload["file"])
                 p.path = payload.get("original") or None
+                p.media.resolve(p.path)
                 self.set_project(p)
                 p.mark_structure_dirty()
             Path(payload["file"]).unlink(missing_ok=True)
@@ -700,7 +706,19 @@ class MainWindow(QMainWindow):
             pr.set_label(tr("Przygotowuję artboardy…"))
             self.set_project(p)
         self._push_recent(path)
+        if p.media.missing():
+            self.relink_project_media()
         self.settings.setValue("last_dir", str(Path(path).parent))
+
+    def relink_project_media(self) -> None:
+        """Okno odszukiwania plików wideo/audio projektu, których nie ma pod zapisaną ścieżką."""
+        if not self.project or not self.project.media.missing():
+            return
+        from studio_hd.ui.relink_dialog import RelinkDialog
+        dlg = RelinkDialog(self.project.media, self)
+        dlg.exec()
+        if dlg.changed:
+            self.project.mark_structure_dirty()
 
     def save(self) -> bool:
         if not self.project:
@@ -843,6 +861,11 @@ class MainWindow(QMainWindow):
         a = self.lib.get(aid)
         if a is not None and a.kind == "element":
             self.insert_element(aid, at)
+            return
+        if a is not None and a.is_media:
+            # Wideo i audio trafiają na oś czasu trybu Wideo (Studio-HD 2.0, etap 2) – nie na płótno grafiki.
+            self.statusBar().showMessage(
+                tr("Wideo i audio są w bibliotece – na oś czasu wstawisz je w trybie Wideo.") + f" ({a.name})", 5000)
             return
         if not a or not a.path:
             return

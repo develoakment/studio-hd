@@ -16,6 +16,7 @@ from studio_hd.canvas.scene import ArtboardScene
 from studio_hd.core.formats import FORMATS, get_format
 from studio_hd.core.imaging import file_sha1
 from studio_hd.paths import autosave_dir, work_dir
+from studio_hd.video.timeline import MediaPool, Sequence
 
 EXT = ".shd"
 
@@ -29,11 +30,15 @@ def new_artboard_data(fmt_key: str, w: int | None = None, h: int | None = None, 
 
 class Project:
     def __init__(self, name: str = "Bez tytułu", artboards: list[dict] | None = None, palette: list[str] | None = None,
-                 path: str | None = None, uid: str | None = None):
+                 path: str | None = None, uid: str | None = None, media: MediaPool | None = None,
+                 sequences: list[Sequence] | None = None):
         self.uid = uid or uuid.uuid4().hex[:12]
         self.name = name
         self.path = path
         self.palette: list[str] = palette or []
+        # tryb Wideo: pliki są linkowane (nie trafiają do zipa .shd), sekwencje to filmy projektu
+        self.media: MediaPool = media or MediaPool()
+        self.sequences: list[Sequence] = sequences or []
         self.scenes: list[ArtboardScene] = []
         for d in artboards or [new_artboard_data("yt_thumb", master=True)]:
             self.scenes.append(ArtboardScene(d))
@@ -72,7 +77,8 @@ class Project:
     def to_dict(self) -> dict:
         return {"app": "Studio-HD", "version": __version__, "uid": self.uid, "name": self.name,
                 "palette": self.palette, "saved": time.time(),
-                "artboards": [s.snapshot() for s in self.scenes]}
+                "artboards": [s.snapshot() for s in self.scenes],
+                "media": self.media.to_list(), "sequences": [q.to_dict() for q in self.sequences]}
 
     # ------------------------------------------------------------ save / load
     def save(self, path: str | None = None, autosave: bool = False, progress=None) -> str:
@@ -82,6 +88,10 @@ class Project:
             raise ValueError("Brak ścieżki zapisu")
         if not path.lower().endswith(EXT):
             path += EXT
+        # ścieżki względne mediów liczymy od właściwego pliku projektu (autozapis leży w innym folderze)
+        rel_base = self.path if autosave else path
+        if rel_base:
+            self.media.make_relative(rel_base)
         data = self.to_dict()
         files: dict[str, str] = {}  # src abs -> arcname
 
@@ -147,8 +157,11 @@ class Project:
                         v = it["props"].get(k, "")
                         if v.startswith("assets/"):
                             it["props"][k] = str(dest / v)
+        media = MediaPool.from_list(data.get("media", []))
+        media.resolve(path)
+        sequences = [Sequence.from_dict(q) for q in data.get("sequences", [])]
         p = cls(data.get("name", Path(path).stem), data["artboards"], data.get("palette", []), path=path,
-                uid=data.get("uid"))
+                uid=data.get("uid"), media=media, sequences=sequences)
         return p
 
     # ------------------------------------------------------------ autosave

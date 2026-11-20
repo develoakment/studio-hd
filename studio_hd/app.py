@@ -105,6 +105,8 @@ def run_app(supervised: bool) -> int:
             from studio_hd.core.assets_db import AssetLibrary
             lib = AssetLibrary()
             lib.cleanup_orphans()
+            from studio_hd.paths import RESOURCES_DIR
+            lib.seed_sfx_pack(RESOURCES_DIR / "sfx")   # wbudowane efekty dźwiękowe (CC0) – raz na wersję
             lib.close()
         except Exception:
             log.exception("Sprzątanie plików usuniętych assetów nie powiodło się")

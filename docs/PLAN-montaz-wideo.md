@@ -121,13 +121,23 @@ z listą źródeł.
 - **Wynik:** decyzja PyAV/CLI, budżet wydajności, 10-sekundowy eksport próbny.
 - **Potrzebne od Ciebie:** 1–2 przykładowe nagrania z OBS (mogą być krótkie fragmenty + jedno długie).
 
-### Etap 1 – Media (≈2 tyg.)
-- Import wideo/audio do biblioteki (Wideo, Audio, Muzyka, Efekty dźwiękowe), miniatury, podgląd po najechaniu.
-- ffprobe: wiele ścieżek audio (gra / mikrofon / kamera), VFR → stały fps.
-- Cache miniatur i fal dźwięku (proxy przeniesione do etapu 10).
-- Dodanie `av` (PyAV) do zależności, konwersje kolorów z jawnym BT.709.
-- Model sekwencji w `.shd`, linkowanie, odszukiwanie brakujących plików.
-- **Pakiet efektów dźwiękowych CC0** w bibliotece (whoosh, pop, bass drop, klik, ding, swish, transition…).
+### Etap 1 – Media ✅ zrobiony 2026-11-20
+- ✅ Import wideo/audio do biblioteki (Wideo, Audio, Muzyka, Efekty dźwiękowe), miniatury z czasem trwania,
+  podgląd po najechaniu (pasek 10 klatek liczony w tle), podpowiedź z parametrami i ścieżkami audio.
+  Wideo linkowane, audio ≤ 200 MB kopiowane; brakujący plik oznaczony + *Odszukaj plik…*.
+- ✅ Analiza PyAV (`studio_hd/video/media.py`): wszystkie ścieżki audio z nazwami (MKV `title`, MP4 `name`),
+  wykrywanie VFR (flaga – wyrównanie czasu w dekoderze w etapie 2), obrót z telefonu, BT.709/601.
+- ✅ Cache po sygnaturze pliku: info, plakat, pasek klatek, fala dźwięku (`%APPDATA%\StudioHD\cache\media`).
+  Fala 24-min. nagrania: 7,5 s pierwszy raz, potem natychmiast.
+- ✅ `av` w zależnościach.
+- ✅ Model (`studio_hd/video/timeline.py`): czas w tickach (1/705 600 000 s), pula mediów z linkowaniem
+  (ścieżka bezwzględna + względna + sygnatura), Sekwencja → Ścieżki (wideo/nakładki/audio, flaga „głos”) → Klipy;
+  wstawienie nagrania OBS tworzy klip obrazu + osobny klip dla każdej ścieżki audio ze wspólnym linkiem.
+  Zapis w `.shd` (stare projekty bez wideo otwierają się bez zmian).
+- ✅ Okno *Odszukaj brakujące pliki* (po otwarciu projektu i w menu Plik), szukanie w folderze po nazwie i zawartości.
+- ✅ **Pakiet 14 efektów dźwiękowych CC0** – syntezowane przez `tools/make_sfx.py`, dodawane do biblioteki raz.
+- Testy: `tests/test_video_media.py` (21).
+- Do sprawdzenia przy pakowaniu (etap 11): PyAV w wersji z instalatora (hook PyInstallera istnieje).
 
 ### Etap 2 – Oś czasu i odtwarzacz (≈3 tyg.)
 - Tryb Wideo: podgląd na środku, oś czasu pod spodem, zakładki w stylu Filmory z lewej.

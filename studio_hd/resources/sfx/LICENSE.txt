@@ -1,0 +1,5 @@
+Efekty dźwiękowe Studio-HD (pliki *.wav w tym folderze)
+Wygenerowane syntezą przez tools/make_sfx.py – nie zawierają nagrań ani próbek osób trzecich.
+
+CC0 1.0 Universal (domena publiczna): https://creativecommons.org/publicdomain/zero/1.0/
+Możesz ich używać w dowolnych filmach, także komercyjnych, bez podawania autora.

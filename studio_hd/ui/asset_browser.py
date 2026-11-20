@@ -3,17 +3,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QDrag, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtCore import QMimeData, QObject, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import (QAction, QColor, QDrag, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap,
+                           QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox,
                                QPushButton, QToolButton, QVBoxLayout, QWidget)
 
 from studio_hd.canvas.view import ASSET_MIME
-from studio_hd.core.assets_db import DATA_KINDS, IMAGE_EXT, KINDS, Asset, AssetLibrary, ImportResult
+from studio_hd.core.assets_db import (AUDIO_KINDS, DATA_KINDS, IMAGE_EXT, IMAGE_KINDS, KINDS, Asset, AssetLibrary,
+                                      ImportResult)
 from studio_hd.core.fonts import FONT_EXT, FONT_FORMATS, UNSUPPORTED_FONTS, font_filter_string
 from studio_hd.i18n import tr
-from studio_hd.ui.icons import icon
+from studio_hd.core.imaging import pil_to_qimage
+from studio_hd.ui.icons import icon, pixmap
+from studio_hd.video.media import AUDIO_EXT, MEDIA_EXT, VIDEO_EXT, MediaCache, format_duration, load_strip
 from studio_hd.ui.progress import Progress
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import ColorButton, hint
@@ -38,6 +42,17 @@ def unregister_font_file(path: str) -> None:
     fid = _font_ids.pop(path, None)
     if fid is not None:
         QFontDatabase.removeApplicationFont(fid)
+
+
+def reveal_in_explorer(path: str) -> None:
+    """Otwiera Eksplorator z zaznaczonym plikiem."""
+    import os
+    import subprocess
+    if os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])  # noqa: S603,S607
+    else:
+        from studio_hd.diagnostics import open_folder
+        open_folder(Path(path).parent)
 
 
 def supported_formats_text() -> str:
@@ -106,6 +121,42 @@ class _AssetList(QListWidget):
         self.setWordWrap(True)
         self.setUniformItemSizes(True)
         self.setSpacing(4)
+        self.setMouseTracking(True)
+        self._scrub_item: QListWidgetItem | None = None
+        self._scrub_icon: QIcon | None = None
+
+    # --- podgląd wideo po najechaniu: pozycja myszy w miniaturze wybiera klatkę (jak w Camtasii/Filmorze)
+    def mouseMoveEvent(self, e) -> None:
+        super().mouseMoveEvent(e)
+        if e.buttons():
+            return
+        li = self.itemAt(e.position().toPoint())
+        if li is not self._scrub_item:
+            self.stop_scrub()
+        if li is None:
+            return
+        aid = li.data(Qt.ItemDataRole.UserRole)
+        frames = self.browser.strip_frames(aid)
+        if frames is None:
+            return
+        rect = self.visualItemRect(li)
+        x = (e.position().x() - rect.left()) / max(1, rect.width())
+        idx = min(len(frames) - 1, max(0, int(x * len(frames))))
+        if self._scrub_item is None:
+            self._scrub_item, self._scrub_icon = li, li.icon()
+        li.setIcon(frames[idx])
+
+    def leaveEvent(self, e) -> None:
+        self.stop_scrub()
+        super().leaveEvent(e)
+
+    def stop_scrub(self) -> None:
+        if self._scrub_item is not None and self._scrub_icon is not None:
+            try:
+                self._scrub_item.setIcon(self._scrub_icon)
+            except RuntimeError:        # element usunięty przy odświeżeniu listy
+                pass
+        self._scrub_item = self._scrub_icon = None
 
     def startDrag(self, actions) -> None:
         ids = [str(li.data(Qt.ItemDataRole.UserRole)) for li in self.selectedItems()]
@@ -204,8 +255,80 @@ class CollectionsDialog(QDialog):
             self.refresh()
 
 
+class _StripSignals(QObject):
+    done = Signal(int, str)     # id assetu, ścieżka paska klatek
+    failed = Signal(int)
+
+
+class _StripJob(QRunnable):
+    """Pasek klatek do podglądu po najechaniu – liczony w tle (ok. 0,7 s dla 1080p60)."""
+
+    def __init__(self, aid: int, path: str, signature: str, signals: _StripSignals):
+        super().__init__()
+        self.aid, self.path, self.signature, self.signals = aid, path, signature, signals
+
+    def run(self) -> None:
+        try:
+            out = MediaCache(self.signature).strip(self.path)
+            self.signals.done.emit(self.aid, str(out))
+        except Exception:  # noqa: BLE001 – uszkodzony plik: zostaje zwykła miniatura
+            self.signals.failed.emit(self.aid)
+
+
+def _media_badge(pm: QPixmap, a: Asset) -> None:
+    """Na miniaturze mediów: ikona typu, czas trwania, znacznik linku lub brakującego pliku."""
+    info = a.media_info
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    f = QFont("Segoe UI")
+    f.setPixelSize(17)
+    f.setBold(True)
+    p.setFont(f)
+    if info is not None:
+        txt = format_duration(info.duration)
+        tw = p.fontMetrics().horizontalAdvance(txt) + 14
+        r = QRect(pm.width() - tw - 6, pm.height() - 30, tw, 24)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 175))
+        p.drawRoundedRect(r, 6, 6)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, txt)
+    kind_icon = "film" if a.kind == "video" else "music"
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, 175))
+    p.drawRoundedRect(QRect(6, pm.height() - 30, 28, 24), 6, 6)
+    p.drawPixmap(QRect(10, pm.height() - 28, 20, 20), pixmap(kind_icon, "#ffffff", 20))
+    if a.missing:
+        p.fillRect(pm.rect(), QColor(20, 0, 0, 150))
+        p.drawPixmap(QRect(pm.width() // 2 - 22, pm.height() // 2 - 34, 44, 44), pixmap("warning", "#ff6b6b", 44))
+        p.setPen(QColor("#ff8a8a"))
+        p.drawText(QRect(0, pm.height() // 2 + 12, pm.width(), 24), Qt.AlignmentFlag.AlignCenter, tr("Brak pliku"))
+    elif a.linked:
+        p.setBrush(QColor(0, 0, 0, 175))
+        p.drawRoundedRect(QRect(pm.width() - 34, 6, 28, 24), 6, 6)
+        p.drawPixmap(QRect(pm.width() - 30, 8, 20, 20), pixmap("link", "#ffffff", 20))
+    p.end()
+
+
+def media_tooltip(a: Asset) -> str:
+    info = a.media_info
+    lines = [a.name, tr(KINDS.get(a.kind, a.kind))]
+    if info is not None:
+        lines.append(info.summary())
+        for t in info.audio if len(info.audio) > 1 else []:
+            lines.append("  ♪ " + t.label())
+        if info.vfr:
+            lines.append(tr("Uwaga: zmienna liczba klatek (VFR) – czas obrazu i dźwięku będzie wyrównywany"))
+    if a.missing:
+        lines.append(tr("Brak pliku") + f": {a.path}\n" + tr("Prawy przycisk → Odszukaj plik…"))
+    elif a.linked:
+        lines.append(tr("Plik połączony (nie kopiowany do biblioteki)") + f":\n{a.path}")
+    return "\n".join(lines)
+
+
 class AssetBrowser(QWidget):
     insert_requested = Signal(int)
+    media_requested = Signal(int)       # dwuklik na wideo/audio (oś czasu – tryb Wideo)
     remove_bg_requested = Signal(int)
     set_background_requested = Signal(int)
     apply_style_requested = Signal(dict)
@@ -301,6 +424,12 @@ class AssetBrowser(QWidget):
         self.fav.toggled.connect(lambda _v: self.refresh())
         self.color_on.toggled.connect(lambda v: (self.color.setVisible(v), self.refresh()))
         self.color.color_changed.connect(lambda _c: self._timer.start())
+        self._strips: dict[int, list[QIcon] | None] = {}   # None = liczy się w tle albo błąd
+        self._strip_signals = _StripSignals(self)
+        self._strip_signals.done.connect(self._strip_ready)
+        self._strip_signals.failed.connect(lambda aid: self._strips.__setitem__(aid, None))
+        self._pool = QThreadPool(self)
+        self._pool.setMaxThreadCount(2)
         self.register_fonts()
         self.refresh_collections()
         self.refresh()
@@ -331,8 +460,8 @@ class AssetBrowser(QWidget):
         for a in assets:
             li = QListWidgetItem(self._icon_for(a), ("★ " if a.favorite else "") + a.name[:28])
             li.setData(Qt.ItemDataRole.UserRole, a.id)
-            tip = f"{a.name}\n{tr(KINDS.get(a.kind, a.kind))}"
-            if a.w:
+            tip = media_tooltip(a) if a.is_media else f"{a.name}\n{tr(KINDS.get(a.kind, a.kind))}"
+            if a.w and not a.is_media:
                 tip += f"  {a.w}×{a.h}"
             if a.kind == "font":
                 tip += "\n" + ", ".join((a.json or {}).get("families", []))
@@ -348,7 +477,7 @@ class AssetBrowser(QWidget):
         self.status.emit(f"{tr('Biblioteka')}: {len(assets)}")
 
     def _icon_for(self, a: Asset) -> QIcon:
-        key = (a.id, a.added)
+        key = (a.id, a.added, a.path, a.missing) if a.is_media else (a.id, a.added)
         if key in _icon_cache:
             return _icon_cache[key]
         ic = None
@@ -370,10 +499,46 @@ class AssetBrowser(QWidget):
                 sc = src.scaled(208, 156, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
                 p.drawPixmap((208 - sc.width()) // 2, (156 - sc.height()) // 2, sc)
                 p.end()
+                if a.is_media:
+                    _media_badge(pm, a)
+                ic = QIcon(pm)
+            elif a.is_media:
+                pm = QPixmap(208, 156)
+                pm.fill(QColor("#2c2c36"))
+                p = QPainter(pm)
+                p.drawPixmap(QRect(76, 40, 56, 56), pixmap("film" if a.kind == "video" else "music", "#9a9aab", 56))
+                p.end()
+                _media_badge(pm, a)
                 ic = QIcon(pm)
         ic = ic or icon("image")
         _icon_cache[key] = ic
         return ic
+
+    def strip_frames(self, aid: int) -> list[QIcon] | None:
+        """Klatki podglądu dla wideo pod kursorem; pierwsze wywołanie zleca liczenie w tle (zwraca None)."""
+        if aid in self._strips:
+            return self._strips[aid]
+        a = self.lib.get(aid)
+        if a is None or a.kind != "video" or a.missing or not a.signature:
+            self._strips[aid] = None
+            return None
+        self._strips[aid] = None
+        self._pool.start(_StripJob(aid, a.path, a.signature, self._strip_signals))
+        return None
+
+    def _strip_ready(self, aid: int, path: str) -> None:
+        icons = []
+        for im in load_strip(Path(path)):
+            src = QPixmap.fromImage(pil_to_qimage(im))
+            pm = QPixmap(208, 156)
+            pm.fill(QColor("#000000"))
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            sc = src.scaled(208, 156, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            p.drawPixmap((208 - sc.width()) // 2, (156 - sc.height()) // 2, sc)
+            p.end()
+            icons.append(QIcon(pm))
+        self._strips[aid] = icons or None
 
     def selected_ids(self) -> list[int]:
         return [li.data(Qt.ItemDataRole.UserRole) for li in self.list.selectedItems()]
@@ -381,7 +546,7 @@ class AssetBrowser(QWidget):
     # ------------------------------------------------------------ import
     def import_paths(self, paths: list[str], tags=(), collection: str = "", report: bool = True) -> list[int]:
         """Importuje pliki/foldery z oknem postępu. Zwraca id dodanych (lub już istniejących) assetów."""
-        supported = IMAGE_EXT | FONT_EXT
+        supported = IMAGE_EXT | FONT_EXT | MEDIA_EXT
         files: list[Path] = []
         for p in paths:
             pp = Path(p)
@@ -437,9 +602,12 @@ class AssetBrowser(QWidget):
     def import_files_dialog(self) -> None:
         img = " ".join("*" + e for e in sorted(IMAGE_EXT))
         fonts = font_filter_string()
+        vid = " ".join("*" + e for e in sorted(VIDEO_EXT))
+        aud = " ".join("*" + e for e in sorted(AUDIO_EXT))
         files, _ = QFileDialog.getOpenFileNames(
             self, tr("Importuj do biblioteki"), "",
-            f"{tr('Obrazy i czcionki')} ({img} {fonts});;{tr('Obrazy')} ({img});;{tr('Czcionki')} ({fonts})")
+            f"{tr('Wszystkie obsługiwane')} ({img} {fonts} {vid} {aud});;{tr('Obrazy')} ({img});;"
+            f"{tr('Wideo')} ({vid});;{tr('Audio')} ({aud});;{tr('Czcionki')} ({fonts})")
         if files:
             self.import_paths(files)
 
@@ -586,6 +754,11 @@ class AssetBrowser(QWidget):
             fams = (a.json or {}).get("families", [])
             if fams:
                 self.font_apply_requested.emit(fams[0])
+        elif a.is_media:
+            if a.missing:
+                self.relink_dialog(a.id)
+            else:
+                self.media_requested.emit(a.id)
         else:
             self.insert_requested.emit(a.id)
 
@@ -598,6 +771,12 @@ class AssetBrowser(QWidget):
         m.setToolTipsVisible(True)
         if a.kind == "element":
             m.addAction(icon("plus"), tr("Wstaw na płótno"), lambda: [self.insert_requested.emit(i) for i in ids])
+            m.addSeparator()
+        elif a.is_media:
+            if a.missing:
+                m.addAction(icon("search"), tr("Odszukaj plik…"), lambda: self.relink_dialog(ids[0]))
+            else:
+                m.addAction(icon("folder_open"), tr("Pokaż w folderze"), lambda: reveal_in_explorer(a.path))
             m.addSeparator()
         elif a.kind not in DATA_KINDS:
             m.addAction(icon("plus"), tr("Wstaw na płótno"), lambda: [self.insert_requested.emit(i) for i in ids])
@@ -614,12 +793,13 @@ class AssetBrowser(QWidget):
         m.addAction(icon("folder_plus"), tr("Przenieś do kolekcji…"), lambda: self._set_collection(ids))
         if any(self.lib.get(i).collection for i in ids):
             m.addAction(tr("Usuń z kolekcji"), lambda: self._clear_collection(ids))
-        if a.kind not in DATA_KINDS:
+        # typ zmieniamy tylko w obrębie grupy: obrazy ↔ obrazy, audio ↔ muzyka ↔ efekty (wideo zostaje wideo)
+        group = IMAGE_KINDS if a.kind in IMAGE_KINDS else AUDIO_KINDS if a.kind in AUDIO_KINDS else ()
+        same = [i for i in ids if self.lib.get(i).kind in group]
+        if group and len(same) == len(ids):
             km = m.addMenu(tr("Zmień typ"))
-            for k, label in KINDS.items():
-                if k in DATA_KINDS:
-                    continue
-                km.addAction(tr(label), lambda kk=k: self._set_kind(ids, kk))
+            for k in group:
+                km.addAction(tr(KINDS[k]), lambda kk=k: self._set_kind(ids, kk))
         if len(ids) == 1:
             m.addAction(tr("Zmień nazwę…"), lambda: self._rename(ids[0]))
         m.addSeparator()
@@ -662,6 +842,30 @@ class AssetBrowser(QWidget):
         for i in ids:
             self.lib.update(i, kind=kind)
         self.refresh()
+
+    def relink_dialog(self, aid: int) -> bool:
+        """Wskazanie nowego położenia brakującego pliku wideo/audio."""
+        a = self.lib.get(aid)
+        if not a:
+            return False
+        start = str(Path(a.path).parent) if Path(a.path).parent.is_dir() else ""
+        exts = " ".join("*" + e for e in sorted(MEDIA_EXT))
+        f, _ = QFileDialog.getOpenFileName(self, tr("Odszukaj plik") + f": {Path(a.path).name}", start,
+                                           f"{tr('Wideo i audio')} ({exts})")
+        if not f:
+            return False
+        ok = self.lib.relink_media(aid, f)
+        if not ok:
+            q = QMessageBox.question(
+                self, tr("Odszukaj plik"),
+                tr("Wybrany plik różni się od oryginału (inna zawartość). Użyć go mimo to?"))
+            if q != QMessageBox.StandardButton.Yes:
+                return False
+            ok = self.lib.relink_media(aid, f, force=True)
+        self._strips.pop(aid, None)
+        self.refresh()
+        self.status.emit(tr("Plik odnaleziony") + f": {Path(f).name}")
+        return ok
 
     def _rename(self, aid):
         a = self.lib.get(aid)

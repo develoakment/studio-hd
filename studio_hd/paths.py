@@ -43,3 +43,8 @@ def autosave_dir() -> Path:
 def work_dir() -> Path:
     """Katalog roboczy na rozpakowane projekty i pliki tymczasowe."""
     return sub_dir("work")
+
+
+def media_cache_dir() -> Path:
+    """Cache trybu Wideo: miniatury klatek, paski podglądu, fale dźwięku (klucz = sygnatura pliku)."""
+    return sub_dir("cache/media")
