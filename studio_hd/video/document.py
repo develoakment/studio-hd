@@ -7,11 +7,24 @@ from PySide6.QtGui import QUndoCommand, QUndoStack
 from studio_hd.video.timeline import MediaPool, Sequence, Track
 
 
+MERGE_ID = 0x5344          # wspólny id poleceń, które mogą się łączyć (ten sam ``merge_key``)
+
+
 class _Snapshot(QUndoCommand):
-    def __init__(self, doc: "SequenceDocument", before: dict, after: dict, text: str):
+    def __init__(self, doc: "SequenceDocument", before: dict, after: dict, text: str, merge_key: str = ""):
         super().__init__(text)
         self.doc, self.before, self.after = doc, before, after
+        self.merge_key = merge_key
         self._first = True
+
+    def id(self) -> int:
+        return MERGE_ID if self.merge_key else -1
+
+    def mergeWith(self, other) -> bool:
+        if not self.merge_key or getattr(other, "merge_key", "") != self.merge_key:
+            return False
+        self.after = other.after
+        return True
 
     def redo(self):
         if self._first:          # zmiana już wykonana – tylko zapisujemy w historii
@@ -48,6 +61,16 @@ class SequenceDocument(QObject):
         after = self.seq.to_dict()
         if after != before:
             self.undo_stack.push(_Snapshot(self, before, after, text))
+            self.changed.emit()
+        return result
+
+    def edit_merge(self, text: str, key: str, fn) -> object:
+        """Jak ``edit``, ale kolejne zmiany z tym samym ``key`` (np. strzałki w polu liczby) łączą się w jeden wpis."""
+        before = self.seq.to_dict()
+        result = fn()
+        after = self.seq.to_dict()
+        if after != before:
+            self.undo_stack.push(_Snapshot(self, before, after, text, key))
             self.changed.emit()
         return result
 

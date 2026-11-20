@@ -40,6 +40,13 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "save_frame": ("Zapisz klatkę jako PNG…", "Ctrl+Alt+S", "Ctrl+Alt+S"),
     "frame_to_thumb": ("Wyślij klatkę do miniatury", "Ctrl+Alt+T", "Ctrl+Alt+T"),
     "export_voice": ("Eksportuj głos do WAV…", "", ""),
+    "add_text": ("Dodaj napis", "Ctrl+T", "Ctrl+T"),
+    "vertical": ("Szablon pionowy (Shorts)…", "", ""),
+    "sync_audio": ("Synchronizuj po dźwięku", "", ""),
+    "nudge_left": ("Przesuń klip o klatkę w lewo", "Alt+Left", "Alt+Left"),
+    "nudge_right": ("Przesuń klip o klatkę w prawo", "Alt+Right", "Alt+Right"),
+    "nudge_left10": ("Przesuń klip o 10 klatek w lewo", "Alt+Shift+Left", "Alt+Shift+Left"),
+    "nudge_right10": ("Przesuń klip o 10 klatek w prawo", "Alt+Shift+Right", "Alt+Shift+Right"),
 }
 
 

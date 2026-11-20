@@ -227,7 +227,8 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
         for u in group:
             t2, k = find_clip(seq, u)
             delta = min(delta, k.duration - minlen)
-            delta = max(delta, -k.src_in)
+            if k.stream != "element":           # element (tekst, obraz) nie ma końca materiału – wydłuża się dowolnie
+                delta = max(delta, -k.src_in)
             if not ripple:
                 prev_end = max((o.end for o in t2.clips if o.uid != k.uid and o.end <= k.start), default=0)
                 delta = max(delta, prev_end - k.start)

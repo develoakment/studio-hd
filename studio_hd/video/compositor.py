@@ -1,20 +1,26 @@
 """Składanie klatki podglądu i miks dźwięku sekwencji w danej chwili.
 
 Kolejność obrazu: ścieżki wideo od „Wideo 1” (spód) w górę, potem ścieżki nakładek.
-Na etapie 2 klip jest dopasowany do kadru z zachowaniem proporcji (czarne pasy); kadrowanie,
-pozycja i skala klipu dochodzą w etapie 4 (``clip.props``).
+Każdy klip ma prostokąt w kadrze, obrót, kadr źródła, krycie, maskę, obrys i cień (``video/transform.py``);
+bez ustawień klip wideo jest wpisany w kadr (czarne pasy), a element ma swój naturalny rozmiar.
 """
 from __future__ import annotations
 
+import math
+from collections import OrderedDict
+
 import numpy as np
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
 
 from studio_hd.i18n import tr
 from studio_hd.video.decoder import AudioReader, ReaderPool, VideoReader
+from studio_hd.video.elements import ElementRenderer
 from studio_hd.video.timeline import TICKS_PER_SECOND, Clip, MediaPool, Sequence, Track, ticks_to_s
+from studio_hd.video.transform import clip_rect, crop_of, is_element, is_identity, visible_at, vprop
 
 FADE_SAMPLES = 96          # 2 ms przy 48 kHz – bez trzasków na cięciach
+SHADOW_CACHE = 16
 
 
 def visual_tracks(seq: Sequence) -> list[Track]:
@@ -42,6 +48,18 @@ def preview_size(seq: Sequence, scale: float) -> tuple[int, int]:
     return max(2, int(round(seq.width * scale / 2)) * 2), max(2, int(round(seq.height * scale / 2)) * 2)
 
 
+def mask_path(rect: QRectF, mask: str, radius: float) -> QPainterPath:
+    path = QPainterPath()
+    if mask == "ellipse":
+        path.addEllipse(rect)
+    elif mask == "rounded":
+        r = min(radius, rect.width() / 2, rect.height() / 2)
+        path.addRoundedRect(rect, r, r)
+    else:
+        path.addRect(rect)
+    return path
+
+
 class Compositor:
     """Renderuje klatki sekwencji. Jeden obiekt na wątek (czytniki nie są współdzielone)."""
 
@@ -49,6 +67,8 @@ class Compositor:
         self.pool = pool
         interp = "BICUBIC" if export else "BILINEAR"       # eksport: ostrzejsze skalowanie, podgląd: szybsze
         self.readers = ReaderPool(lambda path, info: VideoReader(path, info, interp))
+        self.elements = ElementRenderer()
+        self._shadows: OrderedDict = OrderedDict()
 
     def close(self) -> None:
         self.readers.close()
@@ -59,14 +79,12 @@ class Compositor:
         img.fill(QColor(0, 0, 0))
         p = QPainter(img)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        sx, sy = w / seq.width, h / seq.height
+        p.scale(sx, sy)
         try:
-            for track in visual_tracks(seq):
-                if track.hidden:
-                    continue
-                c = clip_at(track, t)
-                if c is None:
-                    continue
-                self._draw_clip(p, seq, c, track, t, w, h)
+            for track, c in visible_at(seq, t):
+                self._draw_clip(p, seq, c, track, t, max(sx, sy))
         finally:
             p.end()
         return img
@@ -76,20 +94,11 @@ class Compositor:
 
         Eksport pomija wtedy konwersję YUV→RGB→YUV (ok. 8 ms na klatkę 1080p). None = trzeba składać.
         """
-        found = None
-        for track in visual_tracks(seq):
-            if track.hidden:
-                continue
-            c = clip_at(track, t)
-            if c is None:
-                continue
-            if found is not None:
-                return None
-            found = (c, track)
-        if found is None:
+        vis = visible_at(seq, t)
+        if len(vis) != 1:
             return None
-        c, track = found
-        if any(k != "volume" for k in c.props):          # kadr, efekty, przejścia (etapy 4–6) – składanie
+        track, c = vis[0]
+        if not is_identity(seq, c, self.pool):
             return None
         ref = self.pool.get(c.media)
         if ref is None or ref.missing or not ref.info.has_video or ref.info.rotation % 360:
@@ -104,34 +113,119 @@ class Compositor:
             return None                                   # pełny zakres / inny format – bezpieczniej przez RGB
         return fr
 
-    def _draw_clip(self, p: QPainter, seq: Sequence, c: Clip, track: Track, t: int, w: int, h: int) -> None:
+    # ------------------------------------------------------------------ klip
+    def _draw_clip(self, p: QPainter, seq: Sequence, c: Clip, track: Track, t: int, px: float) -> None:
+        x, y, rw, rh = clip_rect(seq, c, self.pool)
+        rect = QRectF(x, y, rw, rh)
+        opacity = float(vprop(c, "opacity")) / 100.0
+        if opacity <= 0 or rw <= 0 or rh <= 0:
+            return
+        p.save()
+        rot = float(vprop(c, "rot"))
+        if rot:
+            cx, cy = x + rw / 2, y + rh / 2
+            p.translate(cx, cy)
+            p.rotate(rot)
+            p.translate(-cx, -cy)
+        p.setOpacity(opacity)
+        try:
+            if is_element(c):
+                self._draw_element(p, c, rect, px)
+            else:
+                self._draw_video(p, c, track, t, rect, px)
+        finally:
+            p.restore()
+
+    def _draw_element(self, p: QPainter, c: Clip, rect: QRectF, px: float) -> None:
+        data = c.props.get("element") or {}
+        img, mx, my = self.elements.render(data, rect.width() * px, rect.height() * px)
+        p.drawImage(rect.adjusted(-mx / px, -my / px, mx / px, my / px), img)
+
+    def _draw_video(self, p: QPainter, c: Clip, track: Track, t: int, rect: QRectF, px: float) -> None:
         ref = self.pool.get(c.media)
         if ref is None or not ref.info.has_video:
             return
-        dw, dh = ref.info.display_size
-        x, y, fw, fh = fit_rect(dw, dh, w, h)
-        if ref.missing:
-            self._draw_missing(p, ref.display_name, x, y, fw, fh)
-            return
-        reader = self.readers.get((c.media, track.uid), ref.path, ref.info)
+        mask, radius = str(vprop(c, "mask")), float(vprop(c, "radius"))
+        if vprop(c, "shadow"):
+            self._draw_shadow(p, c, rect, mask, radius, px)
+        reader = None if ref.missing else self.readers.get((c.media, track.uid), ref.path, ref.info)
         if reader is None:
-            self._draw_missing(p, ref.display_name, x, y, fw, fh)
+            self._draw_missing(p, ref.display_name, rect)
             return
-        src_t = ticks_to_s(c.src_in + (t - c.start))
-        rot = ref.info.rotation % 180
-        arr = reader.frame(src_t, fh if rot else fw, fw if rot else fh)
-        fh_, fw_ = arr.shape[:2]
-        qimg = QImage(arr.data, fw_, fh_, arr.strides[0], QImage.Format.Format_ARGB32)
-        p.drawImage(QRectF(x, y, fw, fh), qimg)
+        l, tp, r, b = crop_of(c)
+        dw, dh = ref.info.display_size
+        vis_w, vis_h = max(0.02, 1 - l - r), max(0.02, 1 - tp - b)
+        # dekodujemy tylko tyle pikseli, ile widać (kamerka z rogu kadru nie potrzebuje powiększonego 1080p)
+        need = max(rect.width() * px / vis_w / dw, rect.height() * px / vis_h / dh)
+        s = min(1.0, need * 1.05)
+        fw, fh = max(2, int(round(dw * s / 2)) * 2), max(2, int(round(dh * s / 2)) * 2)
+        arr = reader.frame(ticks_to_s(c.src_in + (t - c.start)), fw, fh)
+        ah, aw = arr.shape[:2]
+        qimg = QImage(arr.data, aw, ah, arr.strides[0], QImage.Format.Format_ARGB32)
+        src = QRectF(l * aw, tp * ah, vis_w * aw, vis_h * ah)
+        if mask == "none":
+            p.drawImage(rect, qimg, src)
+        else:
+            # maska z wygładzoną krawędzią: obraz w buforze, potem DestinationIn z kształtem maski
+            dev_w, dev_h = max(1, math.ceil(rect.width() * px)), max(1, math.ceil(rect.height() * px))
+            tmp = QImage(dev_w, dev_h, QImage.Format.Format_ARGB32_Premultiplied)
+            tmp.fill(Qt.GlobalColor.transparent)
+            q = QPainter(tmp)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            q.drawImage(QRectF(0, 0, dev_w, dev_h), qimg, src)
+            # DestinationIn działa tylko tam, gdzie się rysuje – dlatego cała maska jako obraz (poza kształtem 0)
+            m = QImage(dev_w, dev_h, QImage.Format.Format_ARGB32_Premultiplied)
+            m.fill(Qt.GlobalColor.transparent)
+            mp = QPainter(m)
+            mp.setRenderHint(QPainter.RenderHint.Antialiasing)
+            mp.fillPath(mask_path(QRectF(0, 0, dev_w, dev_h), mask, radius * px), QColor(0, 0, 0))
+            mp.end()
+            q.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+            q.drawImage(0, 0, m)
+            q.end()
+            p.drawImage(rect, tmp)
+        bw = float(vprop(c, "border_width"))
+        if bw > 0:
+            pen = QPen(QColor(str(vprop(c, "border_color"))), bw)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(mask_path(rect, mask, radius))
+
+    def _draw_shadow(self, p: QPainter, c: Clip, rect: QRectF, mask: str, radius: float, px: float) -> None:
+        blur = float(vprop(c, "shadow_blur"))
+        color = QColor(str(vprop(c, "shadow_color")))
+        color.setAlphaF(max(0.0, min(1.0, float(vprop(c, "shadow_opacity")) / 100)))
+        dev_w, dev_h = max(1, int(round(rect.width() * px))), max(1, int(round(rect.height() * px)))
+        m = math.ceil(blur * px * 2.5) + 2
+        key = (mask, dev_w, dev_h, round(radius * px, 1), round(blur * px, 1), color.rgba())
+        img = self._shadows.get(key)
+        if img is None:
+            from studio_hd.core.imaging import blurred_shadow
+            base = QImage(dev_w + 2 * m, dev_h + 2 * m, QImage.Format.Format_ARGB32_Premultiplied)
+            base.fill(Qt.GlobalColor.transparent)
+            q = QPainter(base)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            q.fillPath(mask_path(QRectF(m, m, dev_w, dev_h), mask, radius * px), QColor(0, 0, 0))
+            q.end()
+            img = blurred_shadow(base, blur * px / 2.0, color)
+            self._shadows[key] = img
+            while len(self._shadows) > SHADOW_CACHE:
+                self._shadows.popitem(last=False)
+        else:
+            self._shadows.move_to_end(key)
+        dx, dy = float(vprop(c, "shadow_dx")), float(vprop(c, "shadow_dy"))
+        p.drawImage(rect.adjusted(-m / px, -m / px, m / px, m / px).translated(dx, dy), img)
 
     @staticmethod
-    def _draw_missing(p: QPainter, name: str, x: int, y: int, w: int, h: int) -> None:
-        p.fillRect(x, y, w, h, QColor(40, 20, 24))
+    def _draw_missing(p: QPainter, name: str, rect: QRectF) -> None:
+        p.fillRect(rect, QColor(40, 20, 24))
         p.setPen(QColor(255, 120, 120))
         f = QFont()
-        f.setPixelSize(max(10, h // 18))
+        f.setPixelSize(max(10, int(rect.height() // 18)))
         p.setFont(f)
-        p.drawText(QRectF(x, y, w, h), Qt.AlignmentFlag.AlignCenter, tr("Brak pliku") + "\n" + name)
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, tr("Brak pliku") + "\n" + name)
 
 
 class AudioMixer:

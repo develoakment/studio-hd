@@ -33,7 +33,8 @@ TITLE_H = 15
 EDGE_PX = 7
 SNAP_PX = 9
 MIN_PPS = 0.01
-CLIP_COLORS = {"video": "#4c6ef5", "overlay": "#e8590c", "audio": "#2f9e44"}
+CLIP_COLORS = {"video": "#4c6ef5", "overlay": "#e8590c", "audio": "#2f9e44", "text": "#ae3ec9",
+               "element": "#c2255c"}
 PLAYHEAD = "#ff4d5e"
 RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]      # sekundy
 FRAME_STEPS = [1, 2, 5, 10, 15, 30]                                            # klatki (przy dużym zbliżeniu)
@@ -67,6 +68,11 @@ def format_ruler(seconds: float, fps: float, with_frames: bool) -> str:
 _WHITE = QColor("white")
 _EDGE = QColor(0, 0, 0, 160)
 _COLOR_CACHE: dict[str, tuple[QColor, QColor, QColor]] = {}
+
+
+def _element_kind(c) -> str:
+    items = (c.props.get("element") or {}).get("items") or []
+    return items[0].get("type", "element") if len(items) == 1 else "element"
 
 
 def _clip_colors(kind: str) -> tuple[QColor, QColor, QColor]:
@@ -699,7 +705,9 @@ class TimelineCanvas(QWidget):
     def _paint_clip(self, p: QPainter, row: Row, c: Clip, x0: float, x1: float, y: int, accent: QColor) -> None:
         r = QRectF(x0, y + 2, max(2.0, x1 - x0), row.h - 5)
         sel = c.uid in self.selection
-        kind = row.track.kind if c.enabled else "off"
+        element = c.stream == "element"
+        kind = ("text" if _element_kind(c) == "text" else "element") if element else row.track.kind
+        kind = kind if c.enabled else "off"
         base, dark, title = _clip_colors(kind)
         if r.width() < 40:                       # oddalona oś: same prostokąty (setki klipów bez spadku płynności)
             p.fillRect(r, dark)
@@ -709,12 +717,18 @@ class TimelineCanvas(QWidget):
                 p.fillRect(QRectF(r.right() - 1, r.y(), 1, r.height()), _WHITE)
             return
         ref = self.doc.pool.get(c.media)
-        missing = self._is_missing(ref)
+        missing = not element and self._is_missing(ref)
         p.save()
         p.setClipRect(r, Qt.ClipOperation.IntersectClip)        # prostokąt – dużo tańszy niż ścieżka z zaokrągleniem
         p.fillRect(r, dark)
         body = QRectF(r.x(), r.y() + TITLE_H, r.width(), r.height() - TITLE_H)
-        if not missing and r.width() >= 40:
+        if element:
+            p.setPen(QColor(255, 255, 255, 150))
+            p.setFont(self._small)
+            icon_text = "T" if kind == "text" else "◆"
+            p.drawText(body.adjusted(max(0.0, HEADER_W - body.x()) + 6, 0, 0, 0),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, icon_text)
+        elif not missing and r.width() >= 40:
             if row.track.kind in ("video", "overlay"):
                 self._paint_thumbs(p, ref, c, body)
             elif c.audio_track is not None:

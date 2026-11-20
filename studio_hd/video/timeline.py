@@ -10,6 +10,7 @@ do pliku projektu i sygnaturę (``media.file_signature``), dzięki czemu po prze
 """
 from __future__ import annotations
 
+import copy
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -71,6 +72,7 @@ class MediaRef:
     info: MediaInfo
     name: str = ""
     rel_path: str = ""          # względem folderu pliku projektu (ustawiane przy zapisie)
+    facecam: list | None = None  # [x, y, w, h] kamerki w kadrze (ułamki) – ustawiane raz dla szablonów pionowych
 
     @property
     def missing(self) -> bool:
@@ -82,12 +84,13 @@ class MediaRef:
 
     def to_dict(self) -> dict:
         return {"uid": self.uid, "path": self.path, "rel_path": self.rel_path, "signature": self.signature,
-                "name": self.name, "info": self.info.to_dict()}
+                "name": self.name, "info": self.info.to_dict(), "facecam": self.facecam}
 
     @classmethod
     def from_dict(cls, d: dict) -> "MediaRef":
         return cls(d["uid"], d.get("path", ""), d.get("signature", ""), MediaInfo.from_dict(d["info"]),
-                   d.get("name", ""), d.get("rel_path", ""))
+                   d.get("name", ""), d.get("rel_path", ""),
+                   [float(v) for v in d["facecam"]] if d.get("facecam") else None)
 
 
 class MediaPool:
@@ -231,13 +234,14 @@ class Clip:
     def to_dict(self) -> dict:
         return {"uid": self.uid, "media": self.media, "start": self.start, "src_in": self.src_in,
                 "src_out": self.src_out, "stream": self.stream, "link": self.link, "name": self.name,
-                "enabled": self.enabled, "props": self.props}
+                "enabled": self.enabled, "props": copy.deepcopy(self.props)}   # migawki cofania nie mogą się
+                                                                                 # zmieniać razem z klipem
 
     @classmethod
     def from_dict(cls, d: dict) -> "Clip":
         return cls(d["uid"], d["media"], int(d["start"]), int(d["src_in"]), int(d["src_out"]),
                    d.get("stream", "video"), d.get("link", ""), d.get("name", ""), bool(d.get("enabled", True)),
-                   dict(d.get("props", {})))
+                   copy.deepcopy(d.get("props", {})))
 
 
 @dataclass
@@ -319,7 +323,18 @@ class Sequence:
         return t
 
     def media_uids(self) -> set[str]:
-        return {c.media for t in self.tracks for c in t.clips}
+        return {c.media for t in self.tracks for c in t.clips if c.media}
+
+    def insert_element(self, data: dict, at: int, duration: int, track: Track | None = None,
+                       name: str = "") -> Clip:
+        """Element Studio-HD (tekst, obraz, kształt) jako klip na wolnej ścieżce nakładek."""
+        start = snap_to_frame(max(0, at), self.fps)
+        dur = max(snap_to_frame(duration, self.fps), int(round(frame_ticks(self.fps))))
+        if track is None or track.kind == "audio" or track.locked or track.overlaps(start, start + dur):
+            track = self._free_track("overlay", start, start + dur)
+        c = Clip(new_uid(), "", start, 0, dur, "element", "", name, props={"element": data})
+        track.clips.append(c)
+        return c
 
     def _free_track(self, kind: str, start: int, end: int, after: Track | None = None) -> Track:
         tracks = self.tracks_of(kind)

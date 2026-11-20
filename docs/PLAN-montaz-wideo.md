@@ -185,14 +185,35 @@ z listą źródeł.
 
 > **MVP** po etapach 0–3: wycinasz fragment gry, kładziesz na oś, eksportujesz MP4.
 
-### Etap 4 – Nakładki i układy pionowe (≈2,5 tyg.)
-- Wszystkie elementy Studio-HD jako klipy z czasem trwania, edytowane na podglądzie.
-- Kadrowanie klipu w ramce, maski, obrys, cień.
-- **Szablony pionowe**:
-  1. *Kamerka u góry / gra na dole* – ten sam plik użyty dwa razy z innym kadrem (prostokąt kadru facecamu ustawiasz raz).
-  2. *Napis u góry / gra na środku / napis na dole* – dwa pola tytułu ze stylami tekstu.
-- **Osobny plik facecamu**: automatyczna synchronizacja po dźwięku (`sync.py`) z ręczną korektą przesunięcia.
-- Wariant formatu: z sekwencji 16:9 generujesz 9:16 według szablonu.
+### Etap 4 – Nakładki i układy pionowe ✅ zrobiony 2026-11-20
+- ✅ Model klipu (`video/transform.py`): prostokąt w kadrze, obrót, kadr źródła, krycie, maska (prostokąt /
+  zaokrąglona / elipsa), obrys, cień. Brak klucza = domyślnie, więc stare projekty się nie zmieniają.
+  Klip bez zmian dalej idzie szybką ścieżką eksportu.
+- ✅ Kompozytor rysuje w pikselach sekwencji i dekoduje tylko tyle pikseli, ile widać (kamerka z rogu 1080p
+  nie potrzebuje pełnej klatki). Maska z wygładzoną krawędzią, cień rozmyty raz i trzymany w buforze.
+- ✅ **Elementy Studio-HD jako klipy** (`video/elements.py`): napis (Ctrl+T, styl ostatnio użyty w Grafice),
+  kształty z menu, obrazy, naklejki, zapisane elementy i style tekstu z biblioteki. Renderowane przez te same
+  klasy co w trybie Grafika, także w wątku podglądu/eksportu. Obrazy elementów pakowane do `.shd`.
+- ✅ **Edycja na podglądzie** (`ui/video/preview_edit.py`): klik zaznacza najwyższy klip, przeciąganie
+  z przyciąganiem do krawędzi i środka kadru (Ctrl wyłącza), narożniki skalują (Shift – dowolnie), krawędzie
+  zmieniają rozmiar, **Alt + uchwyt kadruje**, kółko nad ramką obraca (Shift – co 15°), dwuklik w napis
+  przechodzi do edycji tekstu, Esc anuluje. Każde przeciągnięcie to jeden wpis cofania.
+- ✅ **Panel Właściwości** (`ui/video/inspector.py`): tekst i styl napisu, kolor, środek X/Y, skala, obrót, krycie,
+  *Dopasuj / Wypełnij / Na środek / Resetuj*, kadr w %, maska, obrys, cień. Kolejne zmiany tego samego pola
+  łączą się w jeden wpis cofania.
+- ✅ **Szablony pionowe** (`video/layouts.py`, menu Wideo → *Szablon pionowy (Shorts)…*): nowa sekwencja
+  1080×1920 z bieżącej:
+  1. *Kamerka u góry / gra na dole* – ten sam plik dwa razy; prostokąt kamerki zaznaczasz raz na klatce nagrania
+     (*Zaznacz kamerkę w nagraniu…*), zapisany w medium. Wysokość kamerki 20–60%.
+  2. *Napis u góry / gra na środku / napis na dole* – dwa napisy w wybranym stylu tekstu.
+  Nakładki z sekwencji 16:9 przenoszone w miejsce gry; dźwięk, znaczniki i zakres I/O kopiowane.
+- ✅ **Synchronizacja po dźwięku** (`video/sync.py`, Wideo → *Synchronizuj po dźwięku*): obwiednia uderzeń
+  dźwięku obu nagrań, korelacja znormalizowana w oknie ±90 s, dokładność 1 ms. Wynik przyjmowany tylko przy
+  wyraźnym, jednoznacznym szczycie (powtarzające się dźwięki gry nie dają fałszywego dopasowania); działa,
+  gdy kamerka ruszyła przed grą lub po niej. Ręczna korekta: Alt+←/→ o klatkę, Alt+Shift+←/→ o 10 klatek.
+- Naprawione przy okazji: migawki cofania współdzieliły słownik `props` z klipem (zmiana w miejscu nie trafiała
+  do historii).
+- Testy: `test_video_overlays.py` (16); cały zestaw 146.
 
 ### Etap 5 – Animacje (≈2,5 tyg.)
 - Klatki kluczowe: pozycja, skala, obrót, przezroczystość, kadr klipu; krzywe (liniowa, ease, sprężyna, odbicie).

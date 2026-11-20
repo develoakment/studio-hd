@@ -974,6 +974,10 @@ class MainWindow(QMainWindow):
 
     def insert_asset(self, aid: int, at: QPointF | None = None, as_background: bool = False):
         a = self.lib.get(aid)
+        if a is not None and self.mode == "video" and a.kind not in ("palette", "font"):
+            # w trybie Wideo obrazy, elementy i style tekstu trafiają na oś czasu jako klipy nakładek
+            self.video.insert_asset(aid)
+            return
         if a is not None and a.kind == "element":
             self.insert_element(aid, at)
             return

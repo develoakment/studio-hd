@@ -1,0 +1,190 @@
+"""Okna szablonów pionowych: zaznaczenie kamerki w nagraniu i utworzenie sekwencji 9:16."""
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QPushButton,
+                               QSpinBox, QVBoxLayout, QWidget)
+
+from studio_hd.i18n import tr
+from studio_hd.ui.tips import set_tip
+from studio_hd.video.layouts import DEFAULT_FACECAM, FACECAM_SHARE, TEMPLATES, TITLE_STYLE
+
+ACCENT = QColor("#7c5cff")
+
+
+class RectPicker(QWidget):
+    """Klatka nagrania z prostokątem do przesuwania (środek), skalowania (narożniki) albo narysowania od nowa."""
+
+    changed = Signal()
+
+    def __init__(self, image: QImage, rect: list[float], parent=None):
+        super().__init__(parent)
+        self.image = image
+        self.rect_n = list(rect)                    # [x, y, w, h] w ułamkach klatki
+        self._drag = None
+        self.setMinimumSize(560, 315)
+        self.setMouseTracking(True)
+
+    def frame(self) -> QRectF:
+        iw, ih = max(1, self.image.width()), max(1, self.image.height())
+        s = min(self.width() / iw, self.height() / ih)
+        w, h = iw * s, ih * s
+        return QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
+
+    def _wrect(self) -> QRectF:
+        f = self.frame()
+        x, y, w, h = self.rect_n
+        return QRectF(f.x() + x * f.width(), f.y() + y * f.height(), w * f.width(), h * f.height())
+
+    def _norm(self, p: QPointF) -> tuple[float, float]:
+        f = self.frame()
+        return (min(1.0, max(0.0, (p.x() - f.x()) / f.width())), min(1.0, max(0.0, (p.y() - f.y()) / f.height())))
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#101014"))
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        f = self.frame()
+        p.drawImage(f, self.image)
+        r = self._wrect()
+        p.fillRect(f, QColor(0, 0, 0, 110))
+        p.drawImage(r, self.image, QRectF(self.rect_n[0] * self.image.width(), self.rect_n[1] * self.image.height(),
+                                          self.rect_n[2] * self.image.width(), self.rect_n[3] * self.image.height()))
+        p.setPen(QPen(ACCENT, 2))
+        p.drawRect(r)
+        p.setBrush(QColor("white"))
+        for q in (r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()):
+            p.drawRect(QRectF(q.x() - 5, q.y() - 5, 10, 10))
+
+    def mousePressEvent(self, e):
+        pos = e.position()
+        r = self._wrect()
+        corners = {"tl": r.topLeft(), "tr": r.topRight(), "bl": r.bottomLeft(), "br": r.bottomRight()}
+        hit = next((k for k, q in corners.items() if abs(q.x() - pos.x()) < 9 and abs(q.y() - pos.y()) < 9), None)
+        if hit:
+            self._drag = ("corner", hit)
+        elif r.contains(pos):
+            self._drag = ("move", self._norm(pos), list(self.rect_n))
+        else:
+            x, y = self._norm(pos)
+            self._drag = ("new", (x, y))
+            self.rect_n = [x, y, 0.01, 0.01]
+
+    def mouseMoveEvent(self, e):
+        if self._drag is None:
+            return
+        x, y = self._norm(e.position())
+        kind = self._drag[0]
+        rx, ry, rw, rh = self.rect_n
+        if kind == "move":
+            (sx, sy), r0 = self._drag[1], self._drag[2]
+            nx = min(max(0.0, r0[0] + x - sx), 1 - r0[2])
+            ny = min(max(0.0, r0[1] + y - sy), 1 - r0[3])
+            self.rect_n = [nx, ny, r0[2], r0[3]]
+        else:
+            if kind == "new":
+                ax, ay = self._drag[1]
+            else:
+                c = self._drag[1]
+                ax = rx + rw if "l" in c else rx
+                ay = ry + rh if c.startswith("t") else ry
+            x0, x1 = sorted((ax, x))
+            y0, y1 = sorted((ay, y))
+            self.rect_n = [x0, y0, max(0.02, x1 - x0), max(0.02, y1 - y0)]
+        self.update()
+        self.changed.emit()
+
+    def mouseReleaseEvent(self, _e):
+        self._drag = None
+
+
+class FacecamDialog(QDialog):
+    """Zaznaczenie kamerki w nagraniu (zapamiętywane w medium – dla wszystkich szablonów i sekwencji)."""
+
+    def __init__(self, image: QImage, rect: list[float] | None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Zaznacz kamerkę w nagraniu"))
+        lay = QVBoxLayout(self)
+        info = QLabel(tr("Przeciągnij prostokąt na obraz z kamerki. Ustawiasz to raz – szablon pionowy wytnie "
+                         "kamerkę z tego miejsca w każdym klipie z tego nagrania."))
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        self.picker = RectPicker(image, rect or DEFAULT_FACECAM)
+        lay.addWidget(self.picker, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.resize(820, 560)
+
+    def value(self) -> list[float]:
+        return [round(v, 4) for v in self.picker.rect_n]
+
+
+class VerticalDialog(QDialog):
+    """Wybór szablonu pionowego dla nowej sekwencji 9:16 utworzonej z bieżącej."""
+
+    facecam_requested = Signal()
+
+    def __init__(self, source_name: str, styles: list[str], parent=None, has_facecam: bool = False):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Szablon pionowy (Shorts)"))
+        form = QFormLayout(self)
+        form.addRow(QLabel(tr("Nowa sekwencja 1080×1920 z sekwencji „{name}”.").format(name=source_name)))
+        self.template = QComboBox()
+        for k, label in TEMPLATES.items():
+            self.template.addItem(tr(label), k)
+        set_tip(self.template, "Szablon pionowy")
+        form.addRow(tr("Szablon"), self.template)
+        self.share = QSpinBox()
+        self.share.setRange(20, 60)
+        self.share.setSuffix(" %")
+        self.share.setValue(int(FACECAM_SHARE * 100))
+        set_tip(self.share, "Wysokość kamerki")
+        form.addRow(tr("Kamerka – wysokość"), self.share)
+        self.b_cam = QPushButton(tr("Zaznacz kamerkę w nagraniu…"))
+        set_tip(self.b_cam, "Zaznacz kamerkę w nagraniu")
+        self.b_cam.clicked.connect(self.facecam_requested.emit)
+        self.cam_state = QLabel()
+        self.set_facecam_state(has_facecam)
+        form.addRow(self.b_cam, self.cam_state)
+        self.top = QLineEdit(tr("TYTUŁ"))
+        set_tip(self.top, "Napis u góry")
+        self.bottom = QLineEdit(tr("Subskrybuj!"))
+        set_tip(self.bottom, "Napis na dole")
+        self.style = QComboBox()
+        for s in styles:
+            self.style.addItem(s)
+        self.style.setCurrentIndex(max(0, self.style.findText(TITLE_STYLE)))
+        set_tip(self.style, "Styl napisów")
+        form.addRow(tr("Napis u góry"), self.top)
+        form.addRow(tr("Napis na dole"), self.bottom)
+        form.addRow(tr("Styl napisów"), self.style)
+        self.name = QLineEdit(tr("{name} – Shorts").format(name=source_name))
+        form.addRow(tr("Nazwa"), self.name)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Utwórz"))
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+        self._rows = form
+        self.template.currentIndexChanged.connect(self._sync)
+        self._sync()
+
+    def set_facecam_state(self, ok: bool) -> None:
+        self.cam_state.setText(tr("ustawiona") if ok else tr("domyślnie: prawy górny róg"))
+
+    def _sync(self) -> None:
+        cam = self.template.currentData() == "facecam"
+        for w in (self.share, self.b_cam, self.cam_state):
+            w.setVisible(cam)
+            lab = self._rows.labelForField(w)
+            if lab is not None:
+                lab.setVisible(cam)
+        for w in (self.top, self.bottom, self.style):
+            w.setVisible(not cam)
+            lab = self._rows.labelForField(w)
+            if lab is not None:
+                lab.setVisible(not cam)
+        self.adjustSize()

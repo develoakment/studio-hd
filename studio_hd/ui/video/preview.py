@@ -23,6 +23,7 @@ class PreviewWidget(QWidget):
         self.setMinimumSize(240, 135)
         self.image: QImage | None = None
         self.aspect = 16 / 9
+        self.overlay = None                      # funkcja(painter) – uchwyty edycji klipów (PreviewEditor)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
 
     def set_aspect(self, w: int, h: int) -> None:
@@ -47,6 +48,8 @@ class PreviewWidget(QWidget):
         if self.image is not None and not self.image.isNull():
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             p.drawImage(r, self.image)
+        if self.overlay is not None:
+            self.overlay(p)
 
     def mouseDoubleClickEvent(self, _e):
         self.double_clicked.emit()

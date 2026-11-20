@@ -116,6 +116,8 @@ class Project:
                 if it["type"] == "image":
                     it["props"]["src"] = remap(it["props"].get("src", ""))
                     it["props"]["original_src"] = remap(it["props"].get("original_src", ""))
+        for el in _sequence_elements(data):           # obrazy w napisach/elementach na osi czasu
+            _map_element_images(el, remap)
         tmp = path + ".tmp"
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("project.json", json.dumps(data, ensure_ascii=False, indent=1))
@@ -161,6 +163,8 @@ class Project:
                         v = it["props"].get(k, "")
                         if v.startswith("assets/"):
                             it["props"][k] = str(dest / v)
+        for el in _sequence_elements(data):
+            _map_element_images(el, lambda v: str(dest / v) if v.startswith("assets/") else v)
         media = MediaPool.from_list(data.get("media", []))
         media.resolve(path)
         sequences = [Sequence.from_dict(q) for q in data.get("sequences", [])]
@@ -182,6 +186,24 @@ class Project:
             f = autosave_dir() / f"{self.uid}{suffix}"
             if f.exists():
                 f.unlink()
+
+
+def _sequence_elements(data: dict):
+    for q in data.get("sequences", []):
+        for t in q.get("tracks", []):
+            for c in t.get("clips", []):
+                el = (c.get("props") or {}).get("element")
+                if isinstance(el, dict):
+                    yield el
+
+
+def _map_element_images(el: dict, fn) -> None:
+    for it in el.get("items") or []:
+        if it.get("type") == "image":
+            for k in ("src", "original_src"):
+                v = it["props"].get(k)
+                if v:
+                    it["props"][k] = fn(v)
 
 
 def pending_autosaves() -> list[dict]:

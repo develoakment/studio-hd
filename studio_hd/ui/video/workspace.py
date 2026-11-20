@@ -16,18 +16,22 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
+from studio_hd.ui.video.inspector import ClipInspector
 from studio_hd.ui.video.keymap import DEFAULT_SCHEME, KEYS, keys_for
 from studio_hd.ui.video.markers_panel import MarkersPanel
 from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, TransportBar
+from studio_hd.ui.video.preview_edit import PreviewEditor
 from studio_hd.ui.video.timeline_view import TimelinePanel
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import edit
 from studio_hd.video import export as vexport
+from studio_hd.video import elements as velements
 from studio_hd.video.compositor import Compositor
+from studio_hd.video.transform import is_visual
 from studio_hd.video.document import SequenceDocument
 from studio_hd.video.media import MediaError, format_duration
 from studio_hd.video.playback import Player
-from studio_hd.video.timeline import MediaRef, Sequence, frame_ticks, snap_to_frame, ticks_to_s
+from studio_hd.video.timeline import MediaRef, Sequence, frame_ticks, s_to_ticks, snap_to_frame, ticks_to_s
 
 SEQ_PRESETS = [
     ("YouTube 16:9 – 1080p 60 kl/s", 1920, 1080, Fraction(60)),
@@ -175,13 +179,18 @@ class VideoWorkspace(QWidget):
         pl.addWidget(self.transport)
         top.addWidget(pv)
         self.side = QTabWidget()
+        self.inspector = ClipInspector(self)
+        self.inspector.facecam_requested.connect(self.edit_facecam)
+        self.side.addTab(self.inspector, icon("settings"), tr("Właściwości"))
         self.markers = MarkersPanel()
         self.markers.seek_requested.connect(self.seek)
         self.side.addTab(self.markers, icon("flag"), tr("Znaczniki"))
+        self.preview_editor = PreviewEditor(self.preview, self)
+        self.preview_editor.text_edit_requested.connect(self._edit_text)
         top.addWidget(self.side)
         top.setStretchFactor(0, 4)
         top.setStretchFactor(1, 1)
-        top.setSizes([900, 260])
+        top.setSizes([880, 300])
         self.split.addWidget(top)
         bottom = QWidget()
         bl = QVBoxLayout(bottom)
@@ -206,6 +215,8 @@ class VideoWorkspace(QWidget):
         t.media_dropped.connect(self._on_drop)
         t.marker_activated.connect(self.rename_marker)
         t.selection_changed.connect(self._update_actions)
+        t.selection_changed.connect(self.inspector.refresh)
+        t.selection_changed.connect(self.preview.update)
 
     def _va(self, aid: str, slot, ic: str | None = None, checkable: bool = False) -> QAction:
         label = KEYS[aid][0]
@@ -259,6 +270,13 @@ class VideoWorkspace(QWidget):
         V("save_frame", self.save_frame, "image")
         V("frame_to_thumb", self.frame_to_thumbnail, "image")
         V("export_voice", self.export_voice, "mic")
+        V("add_text", self.add_text, "text")
+        V("vertical", self.make_vertical, "phone")
+        V("sync_audio", self.sync_audio, "waves")
+        V("nudge_left", lambda: self.nudge(-1))
+        V("nudge_right", lambda: self.nudge(1))
+        V("nudge_left10", lambda: self.nudge(-10))
+        V("nudge_right10", lambda: self.nudge(10))
         self.apply_scheme(self.scheme)
 
     def apply_scheme(self, scheme: str) -> None:
@@ -290,8 +308,16 @@ class VideoWorkspace(QWidget):
         tb.addWidget(b)
         tb.addSeparator()
         A = self.actions_by_id
-        for aid in ("split", "delete", "unlink", None, "marker", "mark_in", "mark_out", None, "snapping", "linking"):
+        for aid in ("split", "delete", "unlink", None, "marker", "mark_in", "mark_out", None, "snapping", "linking",
+                    None, "add_text"):
             tb.addSeparator() if aid is None else tb.addAction(A[aid])
+        self.shape_btn = QToolButton()
+        self.shape_btn.setIcon(icon("shape"))
+        self.shape_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        set_tip(self.shape_btn, "Dodaj kształt")
+        self.shape_btn.setMenu(self._shape_menu())
+        tb.addWidget(self.shape_btn)
+        tb.addAction(A["vertical"])
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
@@ -306,7 +332,10 @@ class VideoWorkspace(QWidget):
     def fill_menu(self, m: QMenu) -> None:
         """Menu „Wideo” w głównym oknie."""
         A = self.actions_by_id
-        for aid in ("export", "export_voice", "save_frame", "frame_to_thumb"):
+        for aid in ("export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
+            m.addSeparator() if aid is None else m.addAction(A[aid])
+        m.addMenu(self._shape_menu())
+        for aid in ("vertical", "sync_audio", "nudge_left", "nudge_right"):
             m.addAction(A[aid])
         m.addSeparator()
         m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
@@ -390,6 +419,7 @@ class VideoWorkspace(QWidget):
         self.doc = self.docs[seq.uid]
         self.timeline.set_document(self.doc)
         self.markers.set_document(self.doc)
+        self.inspector.refresh()
         self.timeline.set_in_out(seq.in_point, seq.out_point)
         self.player.set_sequence(seq)
         self.preview.set_aspect(seq.width, seq.height)
@@ -468,7 +498,9 @@ class VideoWorkspace(QWidget):
         if self.lib is None or not self.project:
             return []
         a = self.lib.get(aid)
-        if a is None or not a.is_media:
+        if a is not None and not a.is_media:
+            return self.insert_library_element(a, at, track_uid)
+        if a is None:
             return []
         if a.missing:
             self.status.emit(tr("Brak pliku: {name}").format(name=a.name))
@@ -481,6 +513,64 @@ class VideoWorkspace(QWidget):
         if a.name and not ref.name:
             ref.name = a.name
         return self.insert_ref(ref, at, track_uid)
+
+    def insert_library_element(self, a, at: int | None = None, track_uid: str | None = None) -> list:
+        """Obraz, zapisany element albo styl tekstu z biblioteki jako klip nakładki."""
+        from studio_hd.core.assets_db import IMAGE_KINDS
+        if a.kind in IMAGE_KINDS or a.kind == "sticker":
+            if not a.path:
+                return []
+            data, name = velements.image_element(a.path), a.name
+        elif a.kind == "element" and a.json:
+            data, name = a.json, a.name
+        elif a.kind == "textstyle":
+            data, name = velements.text_element(tr("TWÓJ TEKST"), a.json or {}, self._text_size()), tr("Napis")
+        else:
+            self.status.emit(tr("Tego rodzaju assetu nie można wstawić na oś czasu."))
+            return []
+        return self.insert_element(data, name, at, track_uid)
+
+    def _text_size(self) -> int:
+        return round(min(self.seq.width, self.seq.height) * 0.09) if self.seq else 96
+
+    def insert_element(self, data: dict, name: str = "", at: int | None = None, track_uid: str | None = None,
+                       seconds: float = velements.ELEMENT_DURATION_S) -> list:
+        if self.doc is None:
+            return []
+        t = self._t() if at is None else at
+        track = self.doc.track(track_uid) if track_uid else None
+        label = name or velements.element_label(data)
+        c = self.doc.edit(tr("Dodaj element"), lambda: self.seq.insert_element(
+            data, t, s_to_ticks(seconds), track, label))
+        if c is not None:
+            self.timeline.select([c.uid])
+            self.side.setCurrentWidget(self.inspector)
+            self.status.emit(tr("Dodano: {name} ({dur})").format(name=label, dur=format_duration(seconds)))
+            return [c]
+        return []
+
+    def add_text(self) -> None:
+        if not self.doc:
+            return
+        style = None
+        main = self.window()
+        if hasattr(main, "last_text_style"):
+            style = dict(main.last_text_style)
+        if not style:
+            from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
+            style = BUILTIN_TEXT_STYLES["YouTube klasyk"]
+        new = self.insert_element(velements.text_element(tr("TWÓJ TEKST"), style, self._text_size()), tr("Napis"))
+        if new:
+            self._edit_text(new[0].uid)
+
+    def _shape_menu(self) -> QMenu:
+        from studio_hd.canvas.items.shape import SHAPE_KINDS
+        m = QMenu(tr("Dodaj kształt"), self)
+        m.setIcon(icon("shape"))
+        for kind, label in SHAPE_KINDS.items():
+            m.addAction(tr(label), lambda k=kind, lb=label: self.insert_element(
+                velements.shape_element(k, min(self.seq.width, self.seq.height) * 0.3), tr(lb)) if self.seq else None)
+        return m
 
     def insert_paths(self, paths: list[str], at: int | None = None, track_uid: str | None = None) -> list:
         clips = []
@@ -544,12 +634,16 @@ class VideoWorkspace(QWidget):
         want = next((t for t in self.seq.tracks if t.uid == track_uid), None)
         if want is None:
             return
+        visual = ("video", "overlay")
         for c in clips:
             tr_, _c = edit.find_clip(self.seq, c.uid)
-            if tr_ is None or tr_.kind != want.kind or tr_ is want:
+            if tr_ is None or tr_ is want:
                 continue
-            group = self.seq.tracks_of(want.kind)
-            edit.move(self.seq, [c.uid], 0, group.index(want) - group.index(tr_), linked=False, dtrack_kind=want.kind)
+            same = tr_.kind == want.kind or (tr_.kind in visual and want.kind in visual)
+            if not same:
+                continue
+            group = [t for t in self.seq.tracks if (t.kind in visual) == (want.kind in visual)]
+            edit.move(self.seq, [c.uid], 0, group.index(want) - group.index(tr_), linked=False, dtrack_kind=tr_.kind)
             break
 
     def _on_drop(self, payload, t, track_uid) -> None:
@@ -574,6 +668,7 @@ class VideoWorkspace(QWidget):
 
     def _on_position(self, t: int) -> None:
         self.timeline.set_playhead(t)
+        self.preview.update()
         if self.seq is not None:
             self.transport.set_time(t, self.seq.duration, self.seq.fps)
         if self.player is not None and self.player.playing:
@@ -597,7 +692,22 @@ class VideoWorkspace(QWidget):
             self.player.refresh()
             self.transport.set_time(self.player.position, self.seq.duration, self.seq.fps)
             self.preview.set_aspect(self.seq.width, self.seq.height)
+            self.inspector.refresh()
+            self.preview.update()
         self._update_actions()
+
+    def selected_visual_clip(self):
+        """Jedyny zaznaczony klip obrazu (wideo albo element) – dla panelu Właściwości i uchwytów podglądu."""
+        if self.doc is None:
+            return None
+        sel = self.timeline.selection
+        vis = [c for t, c in edit.all_clips(self.seq) if c.uid in sel and is_visual(c, t)]
+        return vis[0] if len(vis) == 1 else None
+
+    def _edit_text(self, _uid: str) -> None:
+        self.side.setCurrentWidget(self.inspector)
+        self.inspector.refresh()
+        self.inspector.focus_text()
 
     def toggle_fullscreen(self) -> None:
         if self._fullscreen is not None:
@@ -805,6 +915,126 @@ class VideoWorkspace(QWidget):
             m.addAction(icon("flag"), tr("Dodaj znacznik tutaj"), lambda: self.add_marker(t))
         if not m.isEmpty():
             m.exec(gpos)
+
+    # ================================================================ szablony pionowe i kamerka
+    def _media_frame(self, ref, t_s: float = 0.0, width: int = 960):
+        from PySide6.QtGui import QImage
+        from studio_hd.video.decoder import VideoReader
+        r = VideoReader(ref.path, ref.info)
+        try:
+            dw, dh = ref.info.display_size
+            h = max(2, int(round(width * dh / dw / 2)) * 2)
+            arr = r.frame(min(t_s, max(0.0, ref.info.duration - 0.1)), width, h)
+            return QImage(arr.data, arr.shape[1], arr.shape[0], arr.strides[0], QImage.Format.Format_ARGB32).copy()
+        finally:
+            r.close()
+
+    def edit_facecam(self, media_uid: str | None = None) -> bool:
+        """Zaznaczenie kamerki w nagraniu (zapamiętane w medium projektu)."""
+        if not self.project:
+            return False
+        ref = self.project.media.get(media_uid) if media_uid else self._main_media()
+        if ref is None or ref.missing or not ref.info.has_video:
+            self.status.emit(tr("Najpierw dodaj nagranie z kamerką na oś czasu."))
+            return False
+        from studio_hd.ui.video.layout_dialog import FacecamDialog
+        c = next((c for _t, c in edit.all_clips(self.seq) if c.media == ref.uid and c.stream == "video"), None)
+        t_s = ticks_to_s(c.src_in + max(0, min(self._t() - c.start, c.duration - 1))) if c else 0.0
+        dlg = FacecamDialog(self._media_frame(ref, t_s), ref.facecam, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        ref.facecam = dlg.value()
+        self.project.mark_structure_dirty()
+        self.dirty_changed.emit()
+        return True
+
+    def _main_media(self):
+        if not self.seq:
+            return None
+        for t in self.seq.tracks_of("video"):
+            for c in t.sorted_clips():
+                ref = self.project.media.get(c.media)
+                if ref is not None:
+                    return ref
+        return None
+
+    def make_vertical(self) -> None:
+        """Nowa sekwencja 9:16 z bieżącej według szablonu (kamerka u góry / napisy)."""
+        if not self.doc or not self.project:
+            return
+        self._pause()
+        src = self.seq
+        if not any(c for t in src.tracks_of("video") for c in t.clips):
+            self.status.emit(tr("Sekwencja nie ma klipów wideo – najpierw dodaj nagranie."))
+            return
+        if src.height > src.width:
+            QMessageBox.information(self, tr("Szablon pionowy (Shorts)"),
+                                    tr("Ta sekwencja jest już pionowa. Szablon tworzy wersję 9:16 z sekwencji 16:9."))
+            return
+        from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
+        from studio_hd.ui.video.layout_dialog import VerticalDialog
+        from studio_hd.video.layouts import vertical_sequence
+        main = self._main_media()
+        dlg = VerticalDialog(src.name, list(BUILTIN_TEXT_STYLES), self, bool(main and main.facecam))
+        dlg.facecam_requested.connect(lambda: dlg.set_facecam_state(self.edit_facecam() or bool(
+            main and main.facecam)))
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        seq = vertical_sequence(src, self.project.media, dlg.template.currentData(), dlg.name.text().strip(),
+                                facecam_share=dlg.share.value() / 100, top_text=dlg.top.text().strip(),
+                                bottom_text=dlg.bottom.text().strip(),
+                                title_style=BUILTIN_TEXT_STYLES.get(dlg.style.currentText()))
+        self.project.sequences.append(seq)
+        self.project.mark_structure_dirty()
+        self._add_doc(seq)
+        self.set_current(len(self.project.sequences) - 1)
+        self.sequences_changed.emit()
+        self.status.emit(tr("Utworzono sekwencję pionową: {name}").format(name=seq.name))
+
+    def sync_audio(self) -> None:
+        """Zaznaczone dwa nagrania (np. gra i osobna kamerka): drugie przesuwa się tak, by dźwięk się pokrył."""
+        if not self.doc:
+            return
+        from studio_hd.video.sync import SEARCH_S, sync_clips
+        sel = [c for _t, c in edit.all_clips(self.seq) if c.uid in self.timeline.selection and c.media]
+        by_media: dict[str, object] = {}
+        order = {t.uid: i for i, t in enumerate(self.seq.tracks)}
+        for t, c in edit.all_clips(self.seq):
+            if c in sel and c.media not in by_media:
+                by_media[c.media] = (order[t.uid], c)
+        if len(by_media) != 2:
+            QMessageBox.information(self, tr("Synchronizuj po dźwięku"), tr(
+                "Zaznacz klipy z dwóch nagrań (np. gry i osobnej kamerki). Klip na niższej ścieżce zostaje w miejscu, "
+                "drugi przesunie się tak, by dźwięk się pokrył."))
+            return
+        (_o1, ref_clip), (_o2, moving) = sorted(by_media.values(), key=lambda v: v[0])
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            res = sync_clips(self.seq, self.doc.pool, ref_clip, moving)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not res.ok:
+            QMessageBox.warning(self, tr("Synchronizuj po dźwięku"), tr(
+                "Nie udało się pewnie dopasować dźwięku – nagrania nie mają wyraźnego wspólnego fragmentu w zasięgu "
+                "{s} s. Ustaw klip ręcznie (Alt+strzałki przesuwają o klatkę) i spróbuj ponownie.").format(
+                s=int(SEARCH_S)))
+            return
+        uid = moving.uid
+        ok = self.doc.edit(tr("Synchronizuj po dźwięku"), lambda: edit.move(self.seq, [uid], res.shift))
+        if ok:
+            self.status.emit(tr("Zsynchronizowano: przesunięcie {s} s (pewność {c:.0f}).").format(
+                s=f"{ticks_to_s(res.shift):+.3f}".replace(".", ","), c=res.confidence))
+        else:
+            self.status.emit(tr("Po synchronizacji klip nachodziłby na inny – przesuń sąsiednie klipy i spróbuj ponownie."))
+
+    def nudge(self, frames: int) -> None:
+        sel = self._sel()
+        if not self.doc or not sel:
+            return
+        dt = int(round(frames * frame_ticks(self.seq.fps)))
+        if not self.doc.edit_merge(tr("Przesuń o klatkę"), "nudge:" + ",".join(sel),
+                                   lambda: edit.move(self.seq, sel, dt, linked=self.timeline.linked)):
+            self.status.emit(tr("Nie można przesunąć – klip nachodziłby na inny."))
 
     # ================================================================ eksport
     def _pause(self) -> None:
