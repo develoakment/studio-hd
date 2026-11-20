@@ -1,0 +1,215 @@
+# Studio-HD 2.0 – plan trybu „Wideo” (montaż)
+
+Status: **plan po 2. rundzie pytań** · 2026-11-20 · gałąź `development/studio-hd`
+
+## 0. Wersje i gałęzie
+
+| Gałąź | Wersja | Co to jest |
+|---|---|---|
+| `main` (tag `v1.0.0`) | 1.0.x | Obecny edytor grafik. Tylko poprawki błędów → 1.0.1, 1.0.2… |
+| `development/studio-hd` | 2.0.0.dev0 → 2.0.x | Tryb Wideo i dalszy rozwój |
+
+Poprawka zrobiona w 1.0.x trafia też do gałęzi rozwojowej (merge `main` → `development/studio-hd`).
+Przy wydaniu 2.0.0: merge do `main`, tag `v2.0.0`.
+
+## 1. Ustalenia
+
+| Temat | Decyzja |
+|---|---|
+| Rodzaj filmów | Krótkie pionowe (Shorts/Rolki/TikTok) **i** długie YouTube – najpierw krótkie |
+| Integracja | **Tryb Wideo w tej samej aplikacji**, ten sam projekt `.shd`, wspólna biblioteka, czcionki, style, kształty, filtry, formaty |
+| Wzorce obsługi | **Camtasia Studio** (ulubiony) i **Wondershare Filmora 11** (obecnie używany) |
+| Materiał | Nagrania gry z OBS: **MP4, 1080p, 60 fps**, kodek do wykrycia automatycznie |
+| Długość | Surowe nagranie **do 2 h**, gotowy film na YouTube **ok. 20 min** |
+| Facecam | Zwykle **w tym samym pliku** co gra (kadrowanie), czasem **osobny plik** (synchronizacja) |
+| Audio źródłowe | Teraz 1 ścieżka (gra); później też **mikrofon i kamera** jako osobne ścieżki/pliki |
+| Liczba ścieżek | Przy złożonym filmie **10+** ścieżek wideo/nakładek |
+| Funkcje v1 | Cięcie + eksport MP4, **animacje elementów**, **audio**, **przejścia i efekty** |
+| Szablony pionowe | **Kamerka u góry / gra na dole** oraz **napis u góry + gra na środku + napis na dole** |
+| Highlighty | **Znaczniki skrótem klawiszowym w trakcie oglądania** |
+| Dźwięki | Program ma **dołączony darmowy pakiet efektów dźwiękowych** (tylko licencja CC0) |
+| Animowany tekst | **10 presetów** na start |
+| Efekty | **Shake, flash, glitch, rozmycie, slow motion, freeze frame** |
+| Napisy automatyczne | **Później** – ale już teraz w modelu: ścieżka oznaczona jako **„głos”** + eksport głosu/tekstu do pliku do tłumaczenia poza programem |
+| Eksport | **1080p 60 fps**, H.264. Bez limitu rozmiaru domyślnie; limit w **Ustawieniach** + konwerter |
+| Klatka → miniatura | Tak, w etapie 3 |
+| Karty AMD/Intel, słabsze PC | Na koniec; architektura od razu na to gotowa (patrz 3.4) |
+| FFmpeg | **Dołączony do instalatora** |
+| Licencja | **Darmowe, publiczne** → tylko LGPL / CC0 / BSD, bez GPL-only (np. bez libx264) |
+| Termin | Brak |
+
+## 2. Co już mamy i da się wykorzystać
+
+- Płótno `ArtboardScene` z elementami `TextItem`, `ImageItem`, `ShapeItem`, `StrokeItem`, `SectionItem`
+  (właściwości w `props`, JSON, cofanie przez snapshoty) → **te same elementy będą nakładkami na wideo**
+  i dostaną czas trwania i animację. Edycja nakładek **bezpośrednio na podglądzie** – jak w Camtasii.
+- Kadrowanie treści w ramce (`ImageItem`) → kadrowanie facecamu i gry z jednego pliku.
+- Sekcje z rolami + `reformat.py` → sekwencja 16:9 → wariant 9:16 według szablonu.
+- Filtry nieniszczące (`filters.py`) → korekcja koloru klipów.
+- Biblioteka assetów (SQLite) → nowe typy: **Wideo, Audio, Muzyka, Efekty dźwiękowe**.
+- Okno postępu, raporty błędów, nadzorca procesu.
+- Środowisko: PySide6 6.12, FFmpeg 9.0 (`h264_nvenc`, `h264_mf`), RTX 5060 Ti.
+  `QtMultimedia` jest teraz wykluczony w `.spec` – wraca do buildu (odtwarzanie dźwięku).
+
+## 3. Architektura
+
+```
+studio_hd/video/
+  media.py        – ffprobe: kodek, fps (wykrywanie VFR), ścieżki audio, czas trwania
+  proxy.py        – lżejsze kopie podglądowe (opcjonalne, patrz 3.2), miniatury klatek, fale dźwięku
+  decoder.py      – dekodowanie klatek (PyAV), cache, przewijanie
+  timeline.py     – Sekwencja → Ścieżki → Klipy, znaczniki, zakresy, flaga ścieżki „głos”
+  keyframes.py    – klatki kluczowe + krzywe, presety animacji
+  compositor.py   – złożenie klatki w czasie t (wspólne dla podglądu i eksportu)
+  audio.py        – miks, głośność/obwiednie, fade, ściszanie muzyki pod głosem, odtwarzanie
+  encoders.py     – lista koderów z kolejnością zapasową (NVENC → AMF → QSV → Media Foundation)
+  export.py       – render: FFmpeg filter_complex + nakładki Qt przez pipe
+  sync.py         – synchronizacja osobnego pliku (facecam/mikrofon) po dźwięku
+  layouts.py      – szablony pionowe
+ui/video/
+  timeline_view.py, player.py, clip_inspector.py, media_bin.py, markers_panel.py, effects_tabs.py
+```
+
+### 3.1 Podgląd i eksport
+- *Podgląd*: dekodowanie w wątku, jakość podglądu do wyboru (pełna / ½ / ¼), pomijanie klatek, gdy komputer
+  nie nadąża; dźwięk jest „zegarem”, wideo dogania dźwięk.
+- *Eksport*: pliki źródłowe w pełnej jakości. Cięcia, kadrowanie, skalowanie, przejścia, zoom, prędkość
+  i miks audio robi **FFmpeg**. Elementy Studio-HD (tekst, kształty, animacje) renderuje **Qt** tylko tam,
+  gdzie występują, i nakłada je w FFmpeg. Dzięki temu 20-minutowy film nie mieli każdej klatki w Pythonie.
+
+### 3.2 Pliki podglądowe (proxy) – opcjonalne, automatyczne
+Proxy to lżejsza kopia nagrania używana **tylko do podglądu**; eksport zawsze bierze oryginał.
+Przy Twoich nagraniach (MP4 1080p60) zwykle **nie będą potrzebne**. Program sam zaproponuje proxy tylko
+gdy plik jest ciężki do dekodowania (4K, HEVC/AV1 10-bit, rzadkie klatki kluczowe → wolne przewijanie
+po 2-godzinnym nagraniu) albo komputer jest słaby. Ustawienia: *Automatycznie / Zawsze / Nigdy*,
+limit miejsca w cache (domyślnie 20 GB) i automatyczne sprzątanie najstarszych.
+
+### 3.3 Projekt `.shd`
+Obecny zip z obrazami + sekcja `sequences`. Pliki wideo **linkowane** (nie kopiowane – 2 h nagrania to kilka GB),
+z oknem „Odszukaj brakujące pliki”; opcjonalnie *Plik → Spakuj projekt z mediami*.
+
+### 3.4 Karty graficzne i słabsze komputery
+Od pierwszego eksportu (etap 3) koder wybierany jest z listy w `encoders.py`, a podgląd ma ustawienie jakości.
+Na początku: **NVENC** (Twoja karta) i **Media Foundation** (działa na każdym Windows, także AMD/Intel, wolniej).
+Na końcu dochodzą tylko kolejne wpisy na liście (AMF dla AMD, QSV dla Intel) i testy – bez przebudowy.
+Dlatego odłożenie tego na koniec **nie jest problematyczne**.
+
+### 3.5 FFmpeg i licencje
+Build **LGPL** z NVENC w instalatorze, dekodowanie przez PyAV (do sprawdzenia w etapie 0: licencja wheela i rozmiar).
+Bez `libx264` (GPL). Plik `THIRD-PARTY-LICENSES.txt` w instalatorze. Pakiet dźwięków tylko CC0 (np. Kenney, Freesound CC0)
+z listą źródeł.
+
+### 3.6 Obsługa wzorowana na Camtasii i Filmorze
+- Z **Filmory**: zakładki nad biblioteką – *Media, Audio, Tytuły, Przejścia, Efekty, Elementy* – i przeciąganie na oś;
+  przejście przeciągane między klipy.
+- Z **Camtasii**: edycja nakładek prosto na podglądzie, gotowe *animacje* (odpowiednik „Behaviors”) i *zoom na fragment*
+  (odpowiednik „Zoom-n-Pan”) z prostokątem na podglądzie.
+- Skróty: zestaw domyślny wzorowany na Filmorze (np. Spacja, Ctrl+B – podziel, I/O, M – znacznik, J/K/L),
+  możliwość przełączenia na zestaw w stylu Camtasii. Pełna lista do potwierdzenia przy etapie 2.
+
+## 4. Etapy
+
+### Etap 0 – Test techniczny (≈1 tydz.)
+- PyAV vs. pipe z `ffmpeg.exe`: szybkość dekodowania i przewijania na Twoim 2-godzinnym nagraniu OBS.
+- Pomiar złożenia klatki 1080×1920 z 10+ nakładkami w Qt.
+- Licencja i rozmiar buildu LGPL + NVENC, test `h264_mf`.
+- **Wynik:** decyzja PyAV/CLI, budżet wydajności, 10-sekundowy eksport próbny.
+- **Potrzebne od Ciebie:** 1–2 przykładowe nagrania z OBS (mogą być krótkie fragmenty + jedno długie).
+
+### Etap 1 – Media (≈2 tyg.)
+- Import wideo/audio do biblioteki (Wideo, Audio, Muzyka, Efekty dźwiękowe), miniatury, podgląd po najechaniu.
+- ffprobe: wiele ścieżek audio (gra / mikrofon / kamera), VFR → stały fps.
+- Proxy wg 3.2, cache miniatur i fal dźwięku.
+- Model sekwencji w `.shd`, linkowanie, odszukiwanie brakujących plików.
+- **Pakiet efektów dźwiękowych CC0** w bibliotece (whoosh, pop, bass drop, klik, ding, swish, transition…).
+
+### Etap 2 – Oś czasu i odtwarzacz (≈3 tyg.)
+- Tryb Wideo: podgląd na środku, oś czasu pod spodem, zakładki w stylu Filmory z lewej.
+- Ścieżki wideo/nakładek (**10+** bez spadku płynności osi), ścieżki audio; mute/blokada/ukrycie, zwijanie ścieżek.
+- Cięcie, przycinanie krawędzi, ripple delete, przyciąganie, powiększanie osi, klatka po klatce, cofanie.
+- **Znaczniki skrótem w trakcie odtwarzania** (bez zatrzymywania), panel znaczników z nazwą/kolorem, skok do znacznika.
+- Odtwarzanie z dźwiękiem, synchronizacja A/V, pełny ekran, jakość podglądu.
+
+### Etap 3 – Eksport MP4 1080p60 (≈1,5 tyg.)
+- Presety: YouTube 1080p60 (16:9), Shorts/Rolki 1080×1920 60 fps; jakość, szacowany rozmiar pliku.
+- Koder z listy (NVENC → Media Foundation), postęp z czasem do końca, anulowanie.
+- Eksport zakresu (I/O), stop-klatka do PNG, **„Wyślij klatkę do miniatury”** (otwiera ją w edytorze grafik).
+- *Ustawienia → Eksport*: opcjonalny limit rozmiaru pliku (domyślnie wyłączony).
+
+> **MVP** po etapach 0–3: wycinasz fragment gry, kładziesz na oś, eksportujesz MP4.
+
+### Etap 4 – Nakładki i układy pionowe (≈2,5 tyg.)
+- Wszystkie elementy Studio-HD jako klipy z czasem trwania, edytowane na podglądzie.
+- Kadrowanie klipu w ramce, maski, obrys, cień.
+- **Szablony pionowe**:
+  1. *Kamerka u góry / gra na dole* – ten sam plik użyty dwa razy z innym kadrem (prostokąt kadru facecamu ustawiasz raz).
+  2. *Napis u góry / gra na środku / napis na dole* – dwa pola tytułu ze stylami tekstu.
+- **Osobny plik facecamu**: automatyczna synchronizacja po dźwięku (`sync.py`) z ręczną korektą przesunięcia.
+- Wariant formatu: z sekwencji 16:9 generujesz 9:16 według szablonu.
+
+### Etap 5 – Animacje (≈2,5 tyg.)
+- Klatki kluczowe: pozycja, skala, obrót, przezroczystość, kadr klipu; krzywe (liniowa, ease, sprężyna, odbicie).
+- **10 presetów animowanego tekstu**, np.: pop (wyskok), wjazd z boku, maszyna do pisania, słowo po słowie,
+  podskok, potrząśnięcie, zanikanie + rozmycie, zoom z obrotem, neon/migotanie, odbicie (bounce).
+  Lista do Twojej akceptacji.
+- **Zoom na fragment** (prostokąt na podglądzie, animowany kadr).
+- **Slow motion / przyspieszenie** (0,25–4×), **freeze frame**, odwrócenie klipu.
+
+### Etap 6 – Audio (≈2 tyg.)
+- Głośność klipu i ścieżki, obwiednia, fade in/out, mute/solo, wskaźniki poziomu.
+- Osobna kontrola każdej ścieżki (gra / mikrofon / kamera), odłączanie audio od wideo.
+- **Flaga ścieżki „głos”** (pod przyszłe napisy i eksport do tłumaczenia).
+- Ściszanie muzyki pod głosem, redukcja szumów mikrofonu, normalizacja głośności (−14 LUFS).
+- **Eksport samej ścieżki głosu** do pliku (WAV/MP3) – do tłumaczenia poza programem.
+
+### Etap 7 – Przejścia i efekty (≈2 tyg.)
+- Przejścia: przenikanie, przez czerń/biel, przesunięcie, wipe, zoom, rozmycie, whip.
+- Efekty: **shake, flash, glitch, rozmycie** (+ rozmyte tło w szablonach pionowych).
+- Obecne filtry na klipach wideo + presety kolorystyczne.
+
+### Etap 8 – Highlighty i Shortsy seryjnie (≈1,5 tyg.)
+- Znaczniki z etapu 2 → **lista zakresów** (początek/koniec, nazwa, kolor, notatka).
+- „Utwórz Shorta z zakresu” – nowa sekwencja 9:16 z wybranym szablonem.
+- Eksport wielu Shortsów naraz.
+
+### Etap 9 – Długie filmy YouTube (≈2 tyg.)
+- Wydajność przy 2-godzinnym materiale i ~20-minutowym filmie z setkami cięć, zagnieżdżone sekwencje,
+  rozdziały YouTube (znaczniki → lista do opisu filmu).
+
+### Etap 10 – Inne karty graficzne i słabsze PC (≈1 tydz.)
+- Kodery AMF (AMD) i QSV (Intel), test na Media Foundation, ostrzeżenie o słabym sprzęcie, domyślne proxy na słabych PC.
+
+### Etap 11 – Pakowanie i jakość (ciągle + ≈1 tydz.)
+- FFmpeg + licencje + pakiet dźwięków w instalatorze, `QtMultimedia` w buildzie.
+- Testy (model osi, keyframes, filter_complex, eksport próbki w `--selftest`), PL/EN, podpowiedzi, F1, README.
+- Wydanie **2.0.0**.
+
+**Szacunek łączny (etapy 0–11): ok. 22–24 tygodnie pracy** jednej osoby – przybliżenie.
+
+## 5. Na później (po 2.0)
+
+- **Automatyczne napisy** (Whisper offline na GPU) – rozpoznawane **tylko z ścieżki oznaczonej jako „głos”**
+  (np. dwa nagrania: gra + sam głos). Edycja napisów, style karaoke.
+- **Eksport napisów/tekstu do pliku** (SRT / VTT / TXT) do przetłumaczenia poza programem – bez wbudowanego tłumacza.
+- Import przetłumaczonego SRT z powrotem jako napisy (do potwierdzenia).
+- 1440p/4K, GIF/WebM, nagrywanie ekranu w programie – tylko jeśli zechcesz.
+
+## 6. Ryzyka
+
+| Ryzyko | Co z tym robimy |
+|---|---|
+| Wydajność Pythona przy 60 fps i 10+ ścieżkach | Jakość podglądu, opcjonalne proxy, ciężka praca w FFmpeg; test w etapie 0 |
+| Nagrania VFR → rozjazd obrazu i dźwięku | Wykrywanie w ffprobe, stały fps, `aresample` w eksporcie |
+| Przewijanie po 2-godzinnym pliku | Pomiar w etapie 0; proxy tylko gdy potrzebne |
+| Synchronizacja osobnego facecamu/mikrofonu | Dopasowanie po dźwięku + ręczna korekta |
+| Filtry numpy wolne w eksporcie | Odpowiedniki FFmpeg (`eq`, `colorbalance`, `curves`, `vignette`) |
+| Licencje (program publiczny) | Build LGPL, bez `libx264`, dźwięki CC0, plik licencji |
+| Rozmiar instalatora | +ok. 80–120 MB (FFmpeg + QtMultimedia) + kilka MB dźwięków |
+
+## 7. Otwarte pytania
+
+1. Nazwa gałęzi: przyjąłem `development/studio-hd` (w wiadomości było „develoakment”) – OK?
+2. Import przetłumaczonego SRT z powrotem jako napisy – chcesz to w planie „na później”?
+3. Lista 10 presetów tekstu z etapu 5 – coś zmienić?
+4. Skróty: domyślnie jak w Filmorze, z przełącznikiem na Camtasię – OK?
+5. Przykładowe nagrania OBS do etapu 0 – gdzie je znajdę (folder)?
