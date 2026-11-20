@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Budowanie (PyInstaller, Inno Setup)
+build/
+dist/
+
+# IDE / system
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Ustawienia lokalne Claude Code
+.claude/settings.local.json

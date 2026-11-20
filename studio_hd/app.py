@@ -1,0 +1,145 @@
+"""Punkt startowy aplikacji."""
+from __future__ import annotations
+
+import logging
+import os
+import sys
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QFontDatabase, QIcon
+from PySide6.QtWidgets import QApplication
+
+from studio_hd import APP_NAME
+from studio_hd.i18n import set_language
+from studio_hd.paths import RESOURCES_DIR
+
+log = logging.getLogger(__name__)
+
+
+def load_bundled_fonts() -> None:
+    fonts = RESOURCES_DIR / "fonts"
+    if fonts.exists():
+        for f in [f for f in fonts.iterdir() if f.suffix.lower() in (".ttf", ".otf", ".ttc", ".otc")]:
+            QFontDatabase.addApplicationFont(str(f))
+
+
+def install_qt_translations(app: QApplication, lang: str) -> None:
+    """Tłumaczenia standardowych przycisków Qt (Anuluj, Tak, Nie, okna wyboru plików…)."""
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+    for old in getattr(app, "_studio_translators", []):
+        app.removeTranslator(old)
+    app._studio_translators = []
+    if lang == "en":
+        return
+    path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    for name in ("qtbase", "qt"):
+        t = QTranslator(app)
+        if t.load(f"{name}_{lang}", path):
+            app.installTranslator(t)
+            app._studio_translators.append(t)
+            break
+
+
+def create_app(argv=None) -> QApplication:
+    app = QApplication.instance() or QApplication(argv or sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName("StudioHD")
+    settings = QSettings("StudioHD", "StudioHD")
+    set_language(str(settings.value("language", "pl")))
+    from studio_hd.ui.icons import icon
+    from studio_hd.ui.theme import apply_theme
+    apply_theme(app, str(settings.value("accent", "#7c5cff")))
+    app.setWindowIcon(icon("sparkles", "#7c5cff"))
+    load_bundled_fonts()
+    install_qt_translations(app, str(settings.value("language", "pl")))
+    from studio_hd.ui.tips import install_tips
+    install_tips(app)
+    return app
+
+
+def selftest(out_dir: str) -> int:
+    """Szybki test wersji spakowanej: layout -> wariant -> eksport -> zapis projektu."""
+    from pathlib import Path
+    from studio_hd.core.export import export_scene
+    from studio_hd.core.layouts import builtin_layouts, layout_to_artboard
+    from studio_hd.core.project import Project
+    from studio_hd.core.reformat import reformat_artboard
+    from studio_hd.i18n import tr, set_language
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    p = Project("selftest", [layout_to_artboard(builtin_layouts()[0])])
+    p.add_scene(reformat_artboard(p.master.snapshot(), "ig_reel"))
+    sizes = [export_scene(sc, str(out / f"selftest_{i}.png"), "png").size for i, sc in enumerate(p.scenes)]
+    p.save(str(out / "selftest.shd"))
+    set_language("en")
+    (out / "selftest.txt").write_text(f"OK {sizes} {tr('Biblioteka')}", encoding="utf-8")
+    return 0
+
+
+def selftest_main(out_dir: str) -> int:
+    QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    create_app([sys.argv[0]])
+    return selftest(out_dir)
+
+
+def main() -> None:
+    from studio_hd.launch import main as _main
+    _main()
+
+
+def run_app(supervised: bool) -> int:
+    """Właściwy program. Zwraca kod wyjścia."""
+    from studio_hd import crash_handler
+    from studio_hd.diagnostics import EXIT_STARTUP_FAILED, RunContext, install_qt_message_handler
+    ctx = RunContext(os.environ.get("STUDIOHD_RUN_ID"), supervised=supervised)
+    crash_handler.install(ctx)
+    try:
+        install_qt_message_handler()
+        QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+        app = create_app(sys.argv)
+        crash_handler.attach_to_app(app)
+        from studio_hd.core.project import cleanup_work_dir
+        from studio_hd.ui.main_window import MainWindow
+        cleanup_work_dir()
+        try:  # pliki usuniętych assetów (żaden projekt nie jest jeszcze otwarty, więc to bezpieczne)
+            from studio_hd.core.assets_db import AssetLibrary
+            lib = AssetLibrary()
+            lib.cleanup_orphans()
+            lib.close()
+        except Exception:
+            log.exception("Sprzątanie plików usuniętych assetów nie powiodło się")
+        crash_test = os.environ.get("STUDIOHD_CRASH_TEST", "")
+        if crash_test == "startup":
+            raise RuntimeError("Testowy błąd uruchamiania (STUDIOHD_CRASH_TEST=startup)")
+        win = MainWindow()
+        crash_handler.set_main_window(win)
+        win.show()
+        ctx.set_phase("running")
+        crash_handler.report_previous_crash()
+        if crash_test:
+            _schedule_crash_test(crash_test)
+        if len(sys.argv) > 1 and sys.argv[1].lower().endswith(".shd"):
+            win.open_path(sys.argv[1])
+        else:
+            win.start()
+    except Exception:
+        crash_handler.startup_failed(*sys.exc_info())
+        ctx.finish(EXIT_STARTUP_FAILED)
+        return EXIT_STARTUP_FAILED
+    rc = app.exec()
+    ctx.finish(rc)
+    return rc
+
+
+def _schedule_crash_test(kind: str) -> None:
+    """Sprawdzenie obsługi awarii: STUDIOHD_CRASH_TEST=native | error | startup."""
+    from PySide6.QtCore import QTimer
+    log.warning("Zaplanowano testową awarię: %s", kind)
+    if kind == "native":  # prawdziwe naruszenie pamięci (ctypes.string_at(0) zostałby złapany jako OSError)
+        import faulthandler
+        QTimer.singleShot(1500, faulthandler._read_null)
+    elif kind == "error":
+        QTimer.singleShot(1500, lambda: 1 / 0)
+
+
+__all__ = ["main", "create_app", "QIcon"]

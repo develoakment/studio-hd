@@ -1,0 +1,203 @@
+"""Projekt: zbiór artboardów (Master + warianty formatów) zapisywany jako .shd (zip)."""
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import time
+import uuid
+import zipfile
+from pathlib import Path
+
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+
+from studio_hd import __version__
+from studio_hd.canvas.scene import ArtboardScene
+from studio_hd.core.formats import FORMATS, get_format
+from studio_hd.core.imaging import file_sha1
+from studio_hd.paths import autosave_dir, work_dir
+
+EXT = ".shd"
+
+
+def new_artboard_data(fmt_key: str, w: int | None = None, h: int | None = None, name: str | None = None,
+                      master: bool = False, bg: str = "#ffffff") -> dict:
+    f = get_format(fmt_key, w, h)
+    return {"uid": uuid.uuid4().hex[:10], "name": name or f.name, "format": f.key, "w": f.w, "h": f.h,
+            "bg_color": bg, "bg_transparent": False, "is_master": master, "items": []}
+
+
+class Project:
+    def __init__(self, name: str = "Bez tytułu", artboards: list[dict] | None = None, palette: list[str] | None = None,
+                 path: str | None = None, uid: str | None = None):
+        self.uid = uid or uuid.uuid4().hex[:12]
+        self.name = name
+        self.path = path
+        self.palette: list[str] = palette or []
+        self.scenes: list[ArtboardScene] = []
+        for d in artboards or [new_artboard_data("yt_thumb", master=True)]:
+            self.scenes.append(ArtboardScene(d))
+        if not any(s.is_master for s in self.scenes):
+            self.scenes[0].is_master = True
+        self._saved_indexes = {s.uid: 0 for s in self.scenes}
+        self.mark_saved()
+
+    # ------------------------------------------------------------ state
+    @property
+    def master(self) -> ArtboardScene:
+        return next((s for s in self.scenes if s.is_master), self.scenes[0])
+
+    def add_scene(self, data: dict) -> ArtboardScene:
+        sc = ArtboardScene(data)
+        self.scenes.append(sc)
+        return sc
+
+    def remove_scene(self, sc: ArtboardScene) -> None:
+        if sc in self.scenes and len(self.scenes) > 1:
+            self.scenes.remove(sc)
+            if not any(s.is_master for s in self.scenes):
+                self.scenes[0].is_master = True
+
+    def mark_saved(self) -> None:
+        for s in self.scenes:
+            s.undo_stack.setClean()
+        self._structure_dirty = False
+
+    def mark_structure_dirty(self) -> None:
+        self._structure_dirty = True
+
+    def is_dirty(self) -> bool:
+        return self._structure_dirty or any(not s.undo_stack.isClean() for s in self.scenes)
+
+    def to_dict(self) -> dict:
+        return {"app": "Studio-HD", "version": __version__, "uid": self.uid, "name": self.name,
+                "palette": self.palette, "saved": time.time(),
+                "artboards": [s.snapshot() for s in self.scenes]}
+
+    # ------------------------------------------------------------ save / load
+    def save(self, path: str | None = None, autosave: bool = False, progress=None) -> str:
+        """Zapisuje projekt. ``progress(i, total, name)`` – opcjonalny callback postępu (kopiowanie obrazów)."""
+        path = path or self.path
+        if not path:
+            raise ValueError("Brak ścieżki zapisu")
+        if not path.lower().endswith(EXT):
+            path += EXT
+        data = self.to_dict()
+        files: dict[str, str] = {}  # src abs -> arcname
+
+        def remap(src: str) -> str:
+            if not src:
+                return src
+            if src in files:
+                return files[src]
+            p = Path(src)
+            if not p.exists():
+                return src
+            arc = f"assets/{file_sha1(src)}{p.suffix.lower()}"
+            files[src] = arc
+            return arc
+
+        for ab in data["artboards"]:
+            for it in ab["items"]:
+                if it["type"] == "image":
+                    it["props"]["src"] = remap(it["props"].get("src", ""))
+                    it["props"]["original_src"] = remap(it["props"].get("original_src", ""))
+        tmp = path + ".tmp"
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("project.json", json.dumps(data, ensure_ascii=False, indent=1))
+            for n, (src, arc) in enumerate(files.items()):
+                if progress is not None:
+                    progress(n, len(files), Path(src).name)
+                z.write(src, arc, compress_type=zipfile.ZIP_STORED)
+            try:
+                z.writestr("preview.png", self.preview_png(360))
+            except Exception:
+                pass
+        Path(tmp).replace(path)
+        if not autosave:
+            self.path = path
+            self.mark_saved()
+        return path
+
+    def preview_png(self, width: int = 360) -> bytes:
+        sc = self.master
+        img = sc.render_image(min(1.0, width / max(1, sc.aw)))
+        ba = QByteArray()
+        buf = QBuffer(ba)
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        img.save(buf, "PNG")
+        return bytes(ba.data())
+
+    @classmethod
+    def load(cls, path: str, progress=None) -> "Project":
+        """Wczytuje projekt. ``progress(i, total, name)`` – opcjonalny callback postępu (rozpakowanie obrazów)."""
+        with zipfile.ZipFile(path) as z:
+            data = json.loads(z.read("project.json").decode("utf-8"))
+            dest = work_dir() / f"{data.get('uid', 'p')}_{int(time.time())}"
+            dest.mkdir(parents=True, exist_ok=True)
+            names = [n for n in z.namelist() if n.startswith("assets/") and ".." not in n]
+            for i, n in enumerate(names):
+                if progress is not None:
+                    progress(i, len(names), Path(n).name)
+                z.extract(n, dest)
+        for ab in data["artboards"]:
+            for it in ab["items"]:
+                if it["type"] == "image":
+                    for k in ("src", "original_src"):
+                        v = it["props"].get(k, "")
+                        if v.startswith("assets/"):
+                            it["props"][k] = str(dest / v)
+        p = cls(data.get("name", Path(path).stem), data["artboards"], data.get("palette", []), path=path,
+                uid=data.get("uid"))
+        return p
+
+    # ------------------------------------------------------------ autosave
+    def autosave_path(self) -> Path:
+        return autosave_dir() / f"{self.uid}{EXT}"
+
+    def autosave(self) -> None:
+        self.save(str(self.autosave_path()), autosave=True)
+        meta = {"original": self.path or "", "name": self.name, "time": time.time()}
+        (autosave_dir() / f"{self.uid}.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    def clear_autosave(self) -> None:
+        for suffix in (EXT, ".json"):
+            f = autosave_dir() / f"{self.uid}{suffix}"
+            if f.exists():
+                f.unlink()
+
+
+def pending_autosaves() -> list[dict]:
+    out = []
+    for meta in autosave_dir().glob("*.json"):
+        try:
+            m = json.loads(meta.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        f = meta.with_suffix(EXT)
+        if f.exists():
+            m["file"] = str(f)
+            m["meta"] = str(meta)
+            out.append(m)
+    return sorted(out, key=lambda m: -m.get("time", 0))
+
+
+def read_preview(path: str) -> bytes | None:
+    try:
+        with zipfile.ZipFile(path) as z:
+            return z.read("preview.png")
+    except Exception:
+        return None
+
+
+def cleanup_work_dir(max_age_days: int = 7) -> None:
+    now = time.time()
+    for d in work_dir().iterdir():
+        try:
+            if d.is_dir() and now - d.stat().st_mtime > max_age_days * 86400:
+                shutil.rmtree(d, ignore_errors=True)
+        except Exception:
+            pass
+
+
+__all__ = ["Project", "new_artboard_data", "pending_autosaves", "read_preview", "EXT", "FORMATS", "io", "Qt"]

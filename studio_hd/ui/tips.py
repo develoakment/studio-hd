@@ -1,0 +1,314 @@
+"""Podpowiedzi po najechaniu myszą: nazwa przycisku, skrót klawiszowy i opis, czego dotyczy.
+
+Opisy są w jednym miejscu (``TIPS``, klucz = polska etykieta przycisku). Globalny filtr zdarzeń
+(``install_tips``) przechwytuje zdarzenia podpowiedzi dla wszystkich przycisków – także tych tworzonych
+dynamicznie (panel właściwości, pasek opcji narzędzia, okna dialogowe) – i pokazuje opis.
+Przycisk można też jawnie powiązać z opisem: ``set_tip(btn, "Klucz")``.
+"""
+from __future__ import annotations
+
+import html
+import re
+
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QMenu, QToolButton, QToolTip, QWidget
+
+from studio_hd.i18n import language, tr
+
+_SHAPE = "Kształt do rysowania: przeciągnij na płótnie (Shift = zachowaj proporcje) albo kliknij, aby wstawić."
+
+TIPS: dict[str, str] = {
+    # --- plik
+    "Nowy projekt": "Tworzy nowy projekt: wybierasz format (YouTube, rolka, post…) albo gotowy layout.",
+    "Otwórz": "Otwiera zapisany projekt Studio-HD (.shd).",
+    "Otwórz projekt": "Otwiera zapisany projekt Studio-HD (.shd).",
+    "Zapisz": "Zapisuje projekt do pliku .shd razem z użytymi obrazami.",
+    "Zapisz jako": "Zapisuje projekt pod nową nazwą lub w innym miejscu.",
+    "Eksportuj": "Eksportuje artboardy do PNG, JPG lub WebP – kilka wariantów naraz, z limitem rozmiaru pliku.",
+    "Szybki eksport PNG bieżącego": "Od razu zapisuje bieżący artboard jako plik PNG.",
+    "Importuj do biblioteki": "Dodaje obrazy i czcionki z dysku do biblioteki assetów.",
+    "Importuj czcionki": "Dodaje czcionki z plików TTF, OTF, TTC, OTC lub WOFF – od razu pojawiają się na liście czcionek.",
+    "Importuj czcionkę": "Dodaje czcionkę z pliku (TTF, OTF, TTC, OTC, WOFF) i od razu ustawia ją w zaznaczonym tekście.",
+    "Zakończ": "Zamyka program (zapyta o niezapisane zmiany).",
+    "Gradient / tęcza": "Zamienia kolor na gradient, tęczę albo paski – gotowe wzory lub własny gradient (liniowy, radialny, wokół obiektu). \"Jednolity kolor\" przywraca zwykły kolor.",
+    "Edytuj gradient": "Otwiera edytor gradientu: kolory na pasku, typ, kąt, powtórzenia i ostre pasy.",
+    # --- edycja
+    "Cofnij": "Cofa ostatnią zmianę.",
+    "Ponów": "Przywraca cofniętą zmianę.",
+    "Kopiuj": "Kopiuje zaznaczone elementy do schowka.",
+    "Wytnij": "Wycina zaznaczone elementy do schowka.",
+    "Wklej": "Wkleja elementy albo obraz ze schowka.",
+    "Duplikuj": "Tworzy kopię zaznaczonych elementów obok oryginału.",
+    "Usuń": "Usuwa zaznaczone elementy z artboardu.",
+    "Zaznacz wszystko": "Zaznacza wszystkie elementy na artboardzie.",
+    # --- obiekt
+    "Grupuj / rozgrupuj": "Łączy zaznaczone elementy w grupę albo rozbija zaznaczoną grupę. Grupę zaznacza się "
+                          "jednym kliknięciem; Alt+klik wybiera pojedynczy element w grupie.",
+    "Zapisz zaznaczenie jako asset": "Zapisuje zaznaczone elementy (np. grupę) w bibliotece – potem wstawisz je "
+                                     "jednym dwuklikiem w dowolnym projekcie i formacie.",
+    "Zapisz w bibliotece": "Zapisuje zaznaczone elementy jako jeden asset w bibliotece.",
+    "Zgrupuj zaznaczone elementy na płótnie": "Po zapisaniu elementy na płótnie zostaną też połączone w grupę.",
+    "Na wierzch": "Przenosi zaznaczony element nad wszystkie inne.",
+    "Wyżej": "Przesuwa zaznaczony element o jedną warstwę wyżej.",
+    "Niżej": "Przesuwa zaznaczony element o jedną warstwę niżej.",
+    "Na spód": "Przenosi zaznaczony element pod wszystkie inne.",
+    "Zablokuj / odblokuj": "Blokuje element przed przypadkowym przesunięciem albo go odblokowuje.",
+    "Zablokuj element": "Blokuje element przed przypadkowym przesunięciem i zmianą rozmiaru.",
+    "Odbij poziomo": "Odbija zaznaczony element lustrzanie w poziomie.",
+    "Odbij pionowo": "Odbija zaznaczony element w pionie.",
+    "Do lewej": "Wyrównuje zaznaczone elementy do lewej krawędzi (pojedynczy element – do artboardu).",
+    "Środek poziomo": "Wyrównuje środki zaznaczonych elementów w poziomie (pojedynczy element – do środka artboardu).",
+    "Do prawej": "Wyrównuje zaznaczone elementy do prawej krawędzi (pojedynczy element – do artboardu).",
+    "Do góry": "Wyrównuje zaznaczone elementy do górnej krawędzi (pojedynczy element – do artboardu).",
+    "Środek pionowo": "Wyrównuje środki zaznaczonych elementów w pionie (pojedynczy element – do środka artboardu).",
+    "Do dołu": "Wyrównuje zaznaczone elementy do dolnej krawędzi (pojedynczy element – do artboardu).",
+    "Rozłóż poziomo": "Rozkłada co najmniej trzy zaznaczone elementy w równych odstępach w poziomie.",
+    "Rozłóż pionowo": "Rozkłada co najmniej trzy zaznaczone elementy w równych odstępach w pionie.",
+    "Pokaż / ukryj": "Ukrywa element na płótnie i w eksporcie albo ponownie go pokazuje.",
+    # --- widok
+    "Powiększ": "Przybliża widok płótna.",
+    "Pomniejsz": "Oddala widok płótna.",
+    "Dopasuj do okna": "Dopasowuje powiększenie tak, by cały artboard był widoczny.",
+    "Rozmiar 100%": "Pokazuje artboard w rzeczywistym rozmiarze (1 piksel = 1 piksel ekranu).",
+    "Zoom do zaznaczenia": "Przybliża widok do zaznaczonych elementów.",
+    "Pokaż sekcje": "Pokazuje lub ukrywa ramki sekcji i placeholdery na płótnie (nie trafiają do eksportu).",
+    "Strefy bezpieczne platformy": "Pokazuje obszary zasłaniane przez interfejs platformy (np. przyciski na rolce) "
+                                   "i margines, w którym warto trzymać napisy.",
+    "Siatka": "Włącza siatkę pomocniczą na płótnie.",
+    "Przyciąganie": "Przyciąga elementy do krawędzi i środków artboardu oraz innych obiektów podczas przesuwania.",
+    "Przyciąganie do krawędzi i środków": "Przyciąga elementy do krawędzi i środków artboardu oraz innych obiektów.",
+    "Linijki": "Pokazuje lub ukrywa linijki wokół płótna.",
+    "Pokaż linijki": "Pokazuje linijki wokół płótna.",
+    "Podgląd w feedzie": "Pokazuje, jak grafika wygląda w feedzie YouTube albo w siatce profilu Instagram.",
+    "Ciemny motyw platformy": "Przełącza podgląd między jasnym a ciemnym motywem platformy.",
+    # --- formaty i layouty
+    "Generuj warianty formatów": "Automatycznie tworzy wersje dla innych platform (rolka, post, story…) "
+                                 "na podstawie sekcji i ról elementów.",
+    "Dodaj wariant formatu": "Tworzy wariant projektu w innym formacie (YouTube, rolka, post…).",
+    "Przelicz wariant z Mastera": "Układa bieżący wariant od nowa na podstawie Mastera "
+                                  "(ręczne poprawki w tym wariancie zostaną zastąpione).",
+    "Przelicz z Mastera": "Układa bieżący wariant od nowa na podstawie Mastera "
+                          "(ręczne poprawki w tym wariancie zostaną zastąpione).",
+    "Ustaw jako Master": "Ustawia bieżący artboard jako główny – z niego powstają warianty formatów.",
+    "Zapisz jako layout": "Zapisuje układ sekcji i styli jako własny layout do ponownego użycia.",
+    "Zastosuj layout": "Wstawia zaznaczony layout do bieżącego artboardu (zastępuje jego zawartość).",
+    "Nowy projekt z layoutu": "Tworzy nowy projekt na podstawie zaznaczonego layoutu.",
+    "Przezroczyste tło": "Eksportuje artboard bez tła (PNG/WebP z przezroczystością).",
+    # --- wstaw
+    "Obraz z pliku": "Wstawia obraz z dysku na płótno i dodaje go do biblioteki.",
+    "Tekst": "Dodaje napis. Czcionkę, obrysy, kolory i cień zmienisz w panelu Właściwości.",
+    "Naklejka emoji": "Wstawia emoji jako naklejkę w wysokiej rozdzielczości.",
+    "Wstaw obraz z pliku": "Wypełnia placeholder obrazem z dysku.",
+    # --- narzędzia
+    "Zaznaczanie": "Zaznaczaj, przesuwaj, skaluj i obracaj elementy. Kilka elementów: przeciągnij ramkę po pustym "
+                   "miejscu albo Ctrl+klik / Shift+klik. Alt+klik wybiera element wewnątrz grupy, narożniki ramki "
+                   "skalują całe zaznaczenie.",
+    "Rączka": "Przesuwa widok płótna (to samo: przytrzymaj spację i przeciągnij).",
+    "Kształty": "Rysuje kształty: prostokąty, strzałki, dymki, gwiazdy… Rodzaj wybierzesz na pasku opcji.",
+    "Pisak": "Rysowanie odręczne. Pociągnięcia są osobnymi obiektami – możesz je przesuwać i zmieniać im kolor.",
+    "Marker": "Gruby, kryjący marker do rysowania odręcznego.",
+    "Zakreślacz": "Półprzezroczysty zakreślacz – podkreśla, nie zasłania.",
+    "Gumka (usuwa rysunki)": "Usuwa pociągnięcia pisaka, po których przeciągniesz.",
+    "Pipeta": "Pobiera kolor z płótna i nadaje go zaznaczonemu elementowi.",
+    "Sekcja": "Zaznacza obszar z rolą (tło, tytuł, główny obiekt…) – na tej podstawie powstają warianty formatów.",
+    "Kadrowanie obrazu": "Przesuwa i powiększa obraz wewnątrz ramki oraz przycina ramkę.",
+    "Gotowe": "Kończy kadrowanie (to samo: Enter lub Esc).",
+    "Usuń tło zaznaczonego obrazu (AI)": "Automatycznie wycina tło zaznaczonego obrazu (np. zostawia samą osobę).",
+    "Lupa – powiększenie fragmentu": "Tworzy powiększony wycinek obrazu w okrągłej ramce – do pokazania detalu.",
+    "Wyciągnij paletę z obrazu": "Dodaje najważniejsze kolory zaznaczonego obrazu do palety projektu.",
+    "Ustawienia": "Język, kolor akcentu, autozapis i inne ustawienia programu.",
+    "Konwerter / kompresja obrazów": "Zmienia rozmiar i format oraz kompresuje wiele obrazów naraz.",
+    "Skróty klawiszowe": "Pokazuje listę skrótów klawiszowych.",
+    "O programie": "Informacje o wersji Studio-HD.",
+    # --- biblioteka
+    "Importuj pliki do biblioteki": "Dodaje do biblioteki obrazy, czcionki, cały folder albo nową paletę kolorów.",
+    "Importuj pliki": "Wybierz obrazy lub czcionki z dysku i dodaj je do biblioteki.",
+    "Importuj cały folder": "Dodaje wszystkie obrazy i czcionki z folderu (z podfolderami), opcjonalnie do kolekcji.",
+    "Nowa paleta kolorów": "Zapisuje zestaw kolorów HEX jako paletę w bibliotece.",
+    "Szukaj w bibliotece": "Wpisz nazwę, kolekcję albo #tag – wyniki filtrują się na bieżąco.",
+    "Wyczyść wyszukiwanie": "Czyści wpisany tekst i pokazuje znowu wszystkie assety.",
+    "Tylko ulubione": "Pokazuje tylko assety oznaczone gwiazdką.",
+    "Filtruj po kolorze dominującym": "Pokazuje assety o kolorze podobnym do wybranego.",
+    "Kolor do filtrowania": "Kolor, według którego filtrowana jest biblioteka.",
+    "Zarządzaj kolekcjami": "Tworzenie, zmiana nazwy i usuwanie kolekcji – także razem z ich assetami.",
+    "Nowa kolekcja": "Tworzy nową, pustą kolekcję (zaznaczone assety możesz od razu do niej przenieść).",
+    "Zmień nazwę kolekcji": "Zmienia nazwę kolekcji; podanie istniejącej nazwy łączy obie kolekcje.",
+    "Usuń kolekcję": "Usuwa kolekcję – same assety mogą zostać w bibliotece albo zostać usunięte razem z nią.",
+    "Zamknij okno": "Zamyka to okno.",
+    # --- filtry
+    "Dodaj filtr": "Dodaje filtr do zaznaczonego obrazu – oryginał zostaje nienaruszony.",
+    "Przesuń filtr wyżej": "Filtry działają od góry do dołu – przenosi filtr wcześniej w kolejce.",
+    "Przesuń filtr niżej": "Filtry działają od góry do dołu – przenosi filtr później w kolejce.",
+    "Usuń filtr": "Usuwa zaznaczony filtr z obrazu.",
+    "Wyczyść wszystko": "Usuwa wszystkie filtry z zaznaczonego obrazu.",
+    # --- właściwości
+    "Zapisz bieżący styl tekstu": "Zapisuje wygląd napisu (czcionka, obrysy, kolory, cień) jako styl w bibliotece.",
+    "Dodaj / usuń z ulubionych czcionek": "Dodaje bieżącą czcionkę do ulubionych albo ją z nich usuwa.",
+    "Ulubione czcionki": "Szybki wybór jednej z ulubionych czcionek.",
+    "Kursywa": "Pochyla litery.",
+    "Podkreślenie": "Podkreśla tekst.",
+    "WERSALIKI": "Wyświetla tekst wielkimi literami (treść zostaje bez zmian).",
+    "Włącz cień": "Dodaje cień pod elementem – kolor, przesunięcie i rozmycie ustawisz poniżej.",
+    "Włącz poświatę": "Dodaje świecącą obwódkę wokół elementu.",
+    "Ramka pod tekstem": "Dodaje kolorowe tło (prostokąt) pod napisem.",
+    "Odbicie poziome": "Odbija obraz lustrzanie w poziomie.",
+    "Odbicie pionowe": "Odbija obraz w pionie.",
+    "Placeholder na obraz": "Sekcja czeka na obraz: przeciągnij na nią asset albo kliknij ją dwukrotnie, aby wybrać plik.",
+    "Kadruj / przesuń treść": "Przesuwaj i powiększaj obraz wewnątrz ramki (to samo: dwuklik na obrazie).",
+    "Wypełnij ramkę": "Dopasowuje obraz tak, by wypełnił całą ramkę bez pustych miejsc.",
+    "Resetuj kadr": "Przywraca oryginalne kadrowanie obrazu.",
+    "Usuń tło (AI)": "Automatycznie wycina tło (np. zostawia samą osobę). Wynik trafia też do biblioteki.",
+    "Lupa – powiększ fragment": "Tworzy powiększony wycinek obrazu w okrągłej ramce – do pokazania detalu.",
+    "Paleta z obrazu": "Dodaje najważniejsze kolory obrazu do palety projektu.",
+    "Zamień obraz": "Podmienia obraz w ramce na inny plik z zachowaniem pozycji, rozmiaru i filtrów.",
+    "Szybkie wyszarzenie": "Włącza lub wyłącza filtr szarości dla obrazu.",
+    # --- okna dialogowe
+    "Limit rozmiaru pliku (YouTube: 2 MB)": "Automatycznie obniża jakość, aby plik zmieścił się w limicie "
+                                            "(YouTube przyjmuje miniatury do 2 MB).",
+    "Wybierz folder docelowy": "Wybierz folder, w którym zostaną zapisane pliki.",
+    "Przywróć": "Przywraca projekt z autozapisu (np. po awarii programu).",
+    "Odrzuć": "Usuwa ten autozapis.",
+    "Utwórz": "Tworzy nowy projekt o podanym własnym rozmiarze.",
+    "Dodaj pliki": "Dodaje obrazy do listy do przetworzenia.",
+    "Wyczyść": "Czyści listę plików.",
+    "Przetwórz": "Przetwarza wszystkie pliki z listy i zapisuje je w folderze wyjściowym.",
+}
+for _label in ("Prostokąt", "Elipsa", "Trójkąt", "Linia", "Strzałka", "Strzałka podwójna", "Gwiazda", "Wielokąt",
+               "Dymek", "Odznaka / wybuch", "Serce", "Ptaszek", "Krzyżyk"):
+    TIPS[_label] = _SHAPE
+
+# stałe opisy kontrolek rozpoznawanych po typie / właściwości
+GENERIC = {
+    "color": "Kliknij, aby wybrać kolor – zmiana widoczna od razu. Ostatnio używane kolory są w próbniku.",
+    "swatch": "Kliknij, aby nadać ten kolor zaznaczonemu elementowi.",
+    "collapsible": "Kliknij, aby zwinąć lub rozwinąć tę sekcję.",
+    "emoji": "Kliknij, aby wstawić to emoji jako naklejkę.",
+    "format_new": "Kliknij, aby utworzyć projekt w tym formacie.",
+    "format_variant": "Zaznacz, aby wygenerować ten wariant z Mastera (układ według sekcji i stref bezpiecznych).",
+}
+
+_SHORTCUT_SUFFIX = re.compile(r"\s{2}\(.*\)$")
+_index: dict[str, str] = {}
+_index_lang = ""
+
+
+def _norm(text: str) -> str:
+    t = _SHORTCUT_SUFFIX.sub("", (text or "").replace("&", "")).replace("…", "").replace("★", "")
+    return " ".join(t.split()).casefold()
+
+
+def _lookup(text: str) -> str | None:
+    global _index, _index_lang
+    if _index_lang != language() or not _index:
+        _index = {}
+        for k in TIPS:
+            _index[_norm(k)] = k
+        for k in TIPS:
+            _index.setdefault(_norm(tr(k)), k)
+        _index_lang = language()
+    return _index.get(_norm(text)) if text else None
+
+
+def _clean_title(text: str) -> str:
+    return " ".join(_SHORTCUT_SUFFIX.sub("", text.replace("&", "")).split())
+
+
+def tip_html(title: str, desc: str, shortcut: str = "") -> str:
+    head = f"<b>{html.escape(title)}</b>"
+    if shortcut:
+        head += f"&nbsp;&nbsp;<span style='color:#9a9aab'>{html.escape(shortcut)}</span>"
+    if not desc:
+        return head
+    body = html.escape(desc)
+    if len(desc) <= 60:  # krótki opis w jednej linii
+        return f"{head}<br><nobr>{body}</nobr>"
+    # dłuższy opis łamany do stałej szerokości (tabela jest blokiem, więc bez dodatkowego <br>)
+    return (f"{head}<table width='320' cellspacing='0' cellpadding='0' style='margin-top:3px'>"
+            f"<tr><td>{body}</td></tr></table>")
+
+
+def set_tip(obj: QObject, key: str) -> None:
+    """Wiąże przycisk/akcję z opisem z ``TIPS`` (klucz = polska etykieta)."""
+    obj.setProperty("tip_key", key)
+    k = _lookup(key) or key
+    if isinstance(obj, (QWidget, QAction)):
+        obj.setToolTip(tr(k))
+        obj.setStatusTip(tr(TIPS.get(k, "")))
+
+
+def describe(obj: QObject | None) -> str | None:
+    """Zwraca HTML podpowiedzi dla przycisku, akcji lub karty – albo None, gdy brak opisu."""
+    if obj is None:
+        return None
+    action = obj if isinstance(obj, QAction) else (obj.defaultAction() if isinstance(obj, QToolButton) else None)
+    shortcut = ""
+    if action is not None and not action.shortcut().isEmpty():
+        shortcut = action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+    sources = [o for o in (action, obj) if o is not None]
+    # 1) jawny klucz
+    for o in sources:
+        key = o.property("tip_key")
+        if key:
+            k = _lookup(key) or key
+            if k in TIPS:
+                return tip_html(tr(k), tr(TIPS[k]), shortcut)
+    # 2) kontrolki rozpoznawane po właściwościach / typie
+    title_p = obj.property("collapsible")
+    if title_p:
+        return tip_html(tr(str(title_p)), tr(GENERIC["collapsible"]))
+    sw = obj.property("swatch")
+    if sw:
+        return tip_html(str(sw).upper(), tr(GENERIC["swatch"]))
+    em = obj.property("emoji")
+    if em:
+        return tip_html(str(em), tr(GENERIC["emoji"]))
+    fk = obj.property("format_key")
+    if fk:
+        from studio_hd.core.formats import FORMATS
+        f = FORMATS.get(str(fk))
+        if f is not None:
+            kind = "format_variant" if isinstance(obj, QCheckBox) else "format_new"
+            return tip_html(f"{tr(f.name)}  {f.w}×{f.h}", tr(GENERIC[kind]))
+    from studio_hd.ui.widgets import ColorButton
+    if isinstance(obj, ColorButton):
+        return tip_html(tr("Kolor") + f": {obj.color().upper()}", tr(GENERIC["color"]))
+    # 3) dopasowanie po etykiecie / krótkiej podpowiedzi
+    for o in sources:
+        for text in (o.text() if hasattr(o, "text") else "", o.toolTip()):
+            k = _lookup(text)
+            if k:
+                return tip_html(_clean_title(text) or tr(k), tr(TIPS[k]), shortcut)
+    return None
+
+
+class _TipFilter(QObject):
+    def eventFilter(self, obj, ev):  # noqa: N802 - API Qt
+        if ev.type() != QEvent.Type.ToolTip:
+            return False
+        try:
+            if isinstance(obj, QMenu):
+                a = obj.actionAt(ev.pos())
+                text = describe(a) if a is not None and not a.isSeparator() else None
+                if text:
+                    QToolTip.showText(ev.globalPos(), text, obj, obj.actionGeometry(a))
+                    return True
+                return False
+            if isinstance(obj, QWidget) and (isinstance(obj, QAbstractButton) or obj.property("format_key")):
+                text = describe(obj)
+                if text:
+                    QToolTip.showText(ev.globalPos(), text, obj)
+                    return True
+        except RuntimeError:  # obiekt usunięty w trakcie
+            return False
+        return False
+
+
+_filter: _TipFilter | None = None
+
+
+def install_tips(app: QApplication) -> None:
+    global _filter
+    if _filter is None:
+        _filter = _TipFilter(app)
+        app.installEventFilter(_filter)

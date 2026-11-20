@@ -1,0 +1,697 @@
+"""Przeglądarka biblioteki assetów z wyszukiwaniem, filtrami, tagami, kolekcjami i drag&drop."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QMimeData, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QDrag, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
+                               QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox,
+                               QPushButton, QToolButton, QVBoxLayout, QWidget)
+
+from studio_hd.canvas.view import ASSET_MIME
+from studio_hd.core.assets_db import DATA_KINDS, IMAGE_EXT, KINDS, Asset, AssetLibrary, ImportResult
+from studio_hd.core.fonts import FONT_EXT, FONT_FORMATS, UNSUPPORTED_FONTS, font_filter_string
+from studio_hd.i18n import tr
+from studio_hd.ui.icons import icon
+from studio_hd.ui.progress import Progress
+from studio_hd.ui.tips import set_tip
+from studio_hd.ui.widgets import ColorButton, hint
+
+_icon_cache: dict[tuple[int, float], QIcon] = {}
+_font_ids: dict[str, int] = {}          # ścieżka pliku -> id w QFontDatabase
+BIG_FILE = 8 * 1024 * 1024              # od tego rozmiaru okno postępu pojawia się od razu
+
+
+def register_font_file(path: str) -> list[str]:
+    """Rejestruje czcionkę w aplikacji. Zwraca rodziny (pusta lista = plik nie jest czcionką Qt)."""
+    if path in _font_ids:
+        return QFontDatabase.applicationFontFamilies(_font_ids[path])
+    fid = QFontDatabase.addApplicationFont(path)
+    if fid < 0:
+        return []
+    _font_ids[path] = fid
+    return QFontDatabase.applicationFontFamilies(fid)
+
+
+def unregister_font_file(path: str) -> None:
+    fid = _font_ids.pop(path, None)
+    if fid is not None:
+        QFontDatabase.removeApplicationFont(fid)
+
+
+def supported_formats_text() -> str:
+    """Lista obsługiwanych formatów czcionek do okien i podpowiedzi."""
+    return "\n".join(f"• {e[1:].upper()} – {tr(d)}" for e, d in FONT_FORMATS.items())
+
+
+def _font_icon(family: str) -> QIcon:
+    pm = QPixmap(200, 150)
+    pm.fill(QColor("#2c2c36"))
+    p = QPainter(pm)
+    f = QFont(family)
+    f.setPixelSize(64)
+    p.setFont(f)
+    p.setPen(QColor("#ffffff"))
+    p.drawText(pm.rect().adjusted(0, -12, 0, 0), Qt.AlignmentFlag.AlignCenter, "Aa")
+    f2 = QFont("Segoe UI")
+    f2.setPixelSize(16)
+    p.setFont(f2)
+    p.setPen(QColor("#9a9aab"))
+    p.drawText(pm.rect().adjusted(6, 0, -6, -8), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter, family[:20])
+    p.end()
+    return QIcon(pm)
+
+
+def _palette_icon(colors: list[str]) -> QIcon:
+    pm = QPixmap(200, 150)
+    pm.fill(QColor("#2c2c36"))
+    p = QPainter(pm)
+    n = max(1, len(colors))
+    w = 200 / n
+    for i, c in enumerate(colors):
+        p.fillRect(int(i * w), 20, int(w) + 1, 110, QColor(c))
+    p.end()
+    return QIcon(pm)
+
+
+def _style_icon(style: dict) -> QIcon:
+    from studio_hd.canvas.items import TextItem
+    pm = QPixmap(200, 150)
+    pm.fill(QColor("#2c2c36"))
+    t = TextItem({**style, "text": "Abc", "font_size": 64, "box_width": 0})
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    s = min(180 / max(1, t.w), 120 / max(1, t.h), 1.0)
+    p.translate((200 - t.w * s) / 2, (150 - t.h * s) / 2)
+    p.scale(s, s)
+    t.paint(p, None)
+    p.end()
+    return QIcon(pm)
+
+
+class _AssetList(QListWidget):
+    def __init__(self, browser: "AssetBrowser"):
+        super().__init__()
+        self.browser = browser
+        self.setViewMode(QListView.ViewMode.IconMode)
+        self.setIconSize(QSize(104, 78))
+        self.setGridSize(QSize(118, 108))
+        self.setResizeMode(QListView.ResizeMode.Adjust)
+        self.setMovement(QListView.Movement.Static)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+        self.setWordWrap(True)
+        self.setUniformItemSizes(True)
+        self.setSpacing(4)
+
+    def startDrag(self, actions) -> None:
+        ids = [str(li.data(Qt.ItemDataRole.UserRole)) for li in self.selectedItems()]
+        if not ids:
+            return
+        md = QMimeData()
+        md.setData(ASSET_MIME, ",".join(ids).encode())
+        drag = QDrag(self)
+        drag.setMimeData(md)
+        li = self.selectedItems()[0]
+        drag.setPixmap(li.icon().pixmap(QSize(90, 68)))
+        drag.exec(Qt.DropAction.CopyAction)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+        else:
+            super().dragEnterEvent(e)
+
+    def dragMoveEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dropEvent(self, e):
+        if e.mimeData().hasUrls():
+            paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+            self.browser.import_paths(paths)
+            e.acceptProposedAction()
+
+
+class CollectionsDialog(QDialog):
+    """Zarządzanie kolekcjami: tworzenie, zmiana nazwy, usuwanie (z assetami lub bez)."""
+
+    def __init__(self, browser: "AssetBrowser"):
+        super().__init__(browser.window())
+        self.browser = browser
+        self.lib = browser.lib
+        self.setWindowTitle(tr("Zarządzaj kolekcjami"))
+        self.resize(460, 420)
+        lay = QVBoxLayout(self)
+        lay.addWidget(hint(tr("Kolekcje to foldery logiczne w bibliotece. Usunięcie samej kolekcji zostawia jej "
+                              "assety w bibliotece; możesz też usunąć kolekcję razem z assetami.")))
+        self.list = QListWidget()
+        self.list.itemDoubleClicked.connect(lambda _li: self._rename())
+        lay.addWidget(self.list, 1)
+        self.stats = QLabel()
+        self.stats.setObjectName("Hint")
+        lay.addWidget(self.stats)
+        row = QHBoxLayout()
+        for ic, label, fn in (("plus", "Nowa kolekcja…", self._new), ("tag", "Zmień nazwę…", self._rename),
+                              ("trash", "Usuń kolekcję…", self._delete)):
+            b = QPushButton(icon(ic), tr(label))
+            set_tip(b, label.rstrip("…") if label != "Zmień nazwę…" else "Zmień nazwę kolekcji")
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        row.addStretch(1)
+        close = QPushButton(tr("Zamknij"))
+        set_tip(close, "Zamknij okno")
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        lay.addLayout(row)
+        self.refresh()
+
+    def current(self) -> str | None:
+        li = self.list.currentItem()
+        return li.data(Qt.ItemDataRole.UserRole) if li else None
+
+    def refresh(self, select: str | None = None) -> None:
+        cur = select or self.current()
+        self.list.clear()
+        for name, n in self.lib.collection_counts().items():
+            li = QListWidgetItem(icon("folder_plus"), f"{name}   ({n})")
+            li.setData(Qt.ItemDataRole.UserRole, name)
+            self.list.addItem(li)
+            if name == cur:
+                self.list.setCurrentItem(li)
+        mb = self.lib.disk_usage() / (1024 * 1024)
+        self.stats.setText(tr("Assety w bibliotece") + f": {self.lib.count()}   •   " + tr("Na dysku") + f": {mb:.1f} MB")
+
+    def _new(self):
+        name = self.browser.new_collection_dialog()
+        if name:
+            self.refresh(name)
+
+    def _rename(self):
+        name = self.current()
+        if name:
+            new = self.browser.rename_collection_dialog(name)
+            self.refresh(new or name)
+
+    def _delete(self):
+        name = self.current()
+        if name and self.browser.delete_collection_dialog(name):
+            self.refresh()
+
+
+class AssetBrowser(QWidget):
+    insert_requested = Signal(int)
+    remove_bg_requested = Signal(int)
+    set_background_requested = Signal(int)
+    apply_style_requested = Signal(dict)
+    palette_requested = Signal(list)
+    font_apply_requested = Signal(str)
+    status = Signal(str)
+
+    def __init__(self, library: AssetLibrary, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Panel")
+        self.lib = library
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 6)
+        lay.setSpacing(6)
+        row = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(tr("Szukaj… (nazwa, #tag)"))
+        search_act = self.search.addAction(icon("search", "#9a9aab"), QLineEdit.ActionPosition.LeadingPosition)
+        set_tip(search_act, "Szukaj w bibliotece")
+        search_act.triggered.connect(lambda: self.search.setFocus())
+        self.search.setClearButtonEnabled(True)
+        clear_act = self.search.findChild(QAction, "_q_qlineeditclearaction")
+        if clear_act is not None:
+            set_tip(clear_act, "Wyczyść wyszukiwanie")
+        row.addWidget(self.search, 1)
+        imp = QToolButton()
+        imp.setIcon(icon("plus"))
+        set_tip(imp, "Importuj pliki do biblioteki")
+        imp.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        m = QMenu(self)
+        m.setToolTipsVisible(True)
+        for ic, label, fn in (("image", "Importuj pliki…", self.import_files_dialog),
+                              ("folder_plus", "Importuj cały folder…", self.import_folder_dialog),
+                              ("text", "Importuj czcionki…", self.import_fonts_dialog),
+                              ("palette", "Nowa paleta kolorów…", self.new_palette_dialog)):
+            a = m.addAction(icon(ic), tr(label), fn)
+            set_tip(a, label.rstrip("…"))
+        imp.setMenu(m)
+        row.addWidget(imp)
+        lay.addLayout(row)
+        row2 = QHBoxLayout()
+        self.kind = QComboBox()
+        self.kind.addItem(tr("Wszystko"), "")
+        for k, label in KINDS.items():
+            self.kind.addItem(tr(label), k)
+        self.kind.setToolTip(tr("Pokaż tylko wybrany typ assetów"))
+        row2.addWidget(self.kind, 1)
+        self.coll = QComboBox()
+        self.coll.setToolTip(tr("Pokaż tylko assety z wybranej kolekcji"))
+        row2.addWidget(self.coll, 1)
+        self.coll_btn = QToolButton()
+        self.coll_btn.setIcon(icon("settings"))
+        set_tip(self.coll_btn, "Zarządzaj kolekcjami")
+        self.coll_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        cm = QMenu(self)
+        cm.setToolTipsVisible(True)
+        cm.aboutToShow.connect(lambda: self._fill_collection_menu(cm))
+        self.coll_btn.setMenu(cm)
+        row2.addWidget(self.coll_btn)
+        lay.addLayout(row2)
+        row3 = QHBoxLayout()
+        self.fav = QToolButton()
+        self.fav.setCheckable(True)
+        self.fav.setIcon(icon("star"))
+        set_tip(self.fav, "Tylko ulubione")
+        row3.addWidget(self.fav)
+        self.color_on = QToolButton()
+        self.color_on.setCheckable(True)
+        self.color_on.setIcon(icon("palette"))
+        set_tip(self.color_on, "Filtruj po kolorze dominującym")
+        row3.addWidget(self.color_on)
+        self.color = ColorButton("#ff0000")
+        set_tip(self.color, "Kolor do filtrowania")
+        self.color.setVisible(False)
+        row3.addWidget(self.color)
+        row3.addStretch(1)
+        lay.addLayout(row3)
+        self.list = _AssetList(self)
+        lay.addWidget(self.list, 1)
+        self.list.itemDoubleClicked.connect(self._activate)
+        self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.list.customContextMenuRequested.connect(self._menu)
+        sc = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.list)
+        sc.setContext(Qt.ShortcutContext.WidgetShortcut)
+        sc.activated.connect(lambda: self.selected_ids() and self._delete(self.selected_ids()))
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(180)
+        self._timer.timeout.connect(self.refresh)
+        self.search.textChanged.connect(lambda _t: self._timer.start())
+        self.kind.currentIndexChanged.connect(lambda _i: self.refresh())
+        self.coll.currentIndexChanged.connect(lambda _i: self.refresh())
+        self.fav.toggled.connect(lambda _v: self.refresh())
+        self.color_on.toggled.connect(lambda v: (self.color.setVisible(v), self.refresh()))
+        self.color.color_changed.connect(lambda _c: self._timer.start())
+        self.register_fonts()
+        self.refresh_collections()
+        self.refresh()
+
+    # ------------------------------------------------------------ data
+    def register_fonts(self) -> None:
+        for a in self.lib.fonts():
+            fams = register_font_file(a.path) if a.path and Path(a.path).exists() else []
+            if fams and not a.data:
+                self.lib.update(a.id, data={"families": fams})
+
+    def refresh_collections(self) -> None:
+        cur = self.coll.currentData()
+        self.coll.blockSignals(True)
+        self.coll.clear()
+        self.coll.addItem(tr("Wszystkie kolekcje"), "")
+        for c, n in self.lib.collection_counts().items():
+            self.coll.addItem(f"{c} ({n})", c)
+        idx = self.coll.findData(cur)
+        self.coll.setCurrentIndex(max(0, idx))
+        self.coll.blockSignals(False)
+
+    def refresh(self) -> None:
+        assets = self.lib.search(self.search.text(), kind=self.kind.currentData() or None, favorites=self.fav.isChecked(),
+                                 color=self.color.color() if self.color_on.isChecked() else None,
+                                 collection=self.coll.currentData() or None)
+        self.list.clear()
+        for a in assets:
+            li = QListWidgetItem(self._icon_for(a), ("★ " if a.favorite else "") + a.name[:28])
+            li.setData(Qt.ItemDataRole.UserRole, a.id)
+            tip = f"{a.name}\n{tr(KINDS.get(a.kind, a.kind))}"
+            if a.w:
+                tip += f"  {a.w}×{a.h}"
+            if a.kind == "font":
+                tip += "\n" + ", ".join((a.json or {}).get("families", []))
+            if a.kind == "element":
+                tip += "\n" + tr("Obiektów") + f": {len((a.json or {}).get('items', []))}"
+            if a.collection:
+                tip += "\n" + tr("Kolekcja") + f": {a.collection}"
+            if a.tags:
+                tip += "\n#" + " #".join(a.tags)
+            tip += "\n" + tr("Dwuklik = użyj, prawy przycisk = więcej opcji")
+            li.setToolTip(tip)
+            self.list.addItem(li)
+        self.status.emit(f"{tr('Biblioteka')}: {len(assets)}")
+
+    def _icon_for(self, a: Asset) -> QIcon:
+        key = (a.id, a.added)
+        if key in _icon_cache:
+            return _icon_cache[key]
+        ic = None
+        if a.kind == "font":
+            fams = (a.json or {}).get("families") or register_font_file(a.path)
+            ic = _font_icon(fams[0] if fams else a.name)
+        elif a.kind == "palette":
+            ic = _palette_icon((a.json or {}).get("colors", []))
+        elif a.kind == "textstyle":
+            ic = _style_icon(a.json or {})
+        else:
+            tp = self.lib.thumb_path(a.id)
+            if tp:
+                src = QPixmap(tp)
+                pm = QPixmap(208, 156)
+                pm.fill(QColor("#2c2c36"))
+                p = QPainter(pm)
+                p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                sc = src.scaled(208, 156, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                p.drawPixmap((208 - sc.width()) // 2, (156 - sc.height()) // 2, sc)
+                p.end()
+                ic = QIcon(pm)
+        ic = ic or icon("image")
+        _icon_cache[key] = ic
+        return ic
+
+    def selected_ids(self) -> list[int]:
+        return [li.data(Qt.ItemDataRole.UserRole) for li in self.list.selectedItems()]
+
+    # ------------------------------------------------------------ import
+    def import_paths(self, paths: list[str], tags=(), collection: str = "", report: bool = True) -> list[int]:
+        """Importuje pliki/foldery z oknem postępu. Zwraca id dodanych (lub już istniejących) assetów."""
+        supported = IMAGE_EXT | FONT_EXT
+        files: list[Path] = []
+        for p in paths:
+            pp = Path(p)
+            if pp.is_dir():
+                files += sorted(f for f in pp.rglob("*") if f.is_file() and f.suffix.lower() in supported)
+            else:
+                files.append(pp)
+        if not files:
+            if report and paths:
+                QMessageBox.information(self, tr("Import do biblioteki"), tr("Brak obsługiwanych plików do importu."))
+            return []
+        big = any(f.is_file() and f.stat().st_size >= BIG_FILE for f in files[:50])
+        ids: list[int] = []
+        results: list[ImportResult] = []
+        with Progress(self, tr("Import do biblioteki"), len(files), show_now=len(files) >= 2 or big) as pr:
+            for f in files:
+                if not pr.step(tr("Importuję") + f": {f.name}"):
+                    break
+                r = self.lib.import_file(str(f), tags=tags, collection=collection)
+                if r.aid is not None:
+                    a = self.lib.get(r.aid)
+                    if a and a.kind == "font":
+                        fams = register_font_file(a.path)
+                        if not fams:
+                            self.lib.delete(r.aid)
+                            r = ImportResult(str(f), "failed", reason="Plik nie jest poprawną czcionką lub jest uszkodzony")
+                        elif not a.data:
+                            self.lib.update(r.aid, data={"families": fams})
+                if r.aid is not None:
+                    ids.append(r.aid)
+                results.append(r)
+            cancelled = pr.cancelled
+        self.refresh_collections()
+        self.refresh()
+        added = sum(r.status == "added" for r in results)
+        dup = sum(r.status == "exists" for r in results)
+        failed = [r for r in results if r.status == "failed"]
+        msg = tr("Zaimportowano") + f": {added}"
+        if dup:
+            msg += f", {tr('już w bibliotece')}: {dup}"
+        if failed:
+            msg += f", {tr('błędy')}: {len(failed)}"
+        if cancelled:
+            msg += f" – {tr('przerwano')} ({len(results)}/{len(files)})"
+        self.status.emit(msg)
+        if failed and report:
+            lines = "\n".join(f"• {Path(r.path).name}: {tr(r.reason)}" for r in failed[:12])
+            more = f"\n… (+{len(failed) - 12})" if len(failed) > 12 else ""
+            QMessageBox.warning(self, tr("Import do biblioteki"),
+                                tr("Niektórych plików nie udało się zaimportować:") + f"\n\n{lines}{more}")
+        return ids
+
+    def import_files_dialog(self) -> None:
+        img = " ".join("*" + e for e in sorted(IMAGE_EXT))
+        fonts = font_filter_string()
+        files, _ = QFileDialog.getOpenFileNames(
+            self, tr("Importuj do biblioteki"), "",
+            f"{tr('Obrazy i czcionki')} ({img} {fonts});;{tr('Obrazy')} ({img});;{tr('Czcionki')} ({fonts})")
+        if files:
+            self.import_paths(files)
+
+    def import_fonts_dialog(self) -> list[str]:
+        """Okno importu czcionek. Zwraca nazwy nowych rodzin czcionek."""
+        fonts = font_filter_string()
+        unsupported = " ".join("*" + e for e in UNSUPPORTED_FONTS)
+        files, _ = QFileDialog.getOpenFileNames(
+            self, tr("Importuj czcionki") + " (TTF, OTF, TTC, OTC, WOFF)", "",
+            f"{tr('Czcionki')} ({fonts});;{tr('Inne formaty czcionek (nieobsługiwane)')} ({unsupported})")
+        if not files:
+            return []
+        ids = self.import_paths(files, report=True)
+        fams: list[str] = []
+        for aid in ids:
+            a = self.lib.get(aid)
+            if a and a.kind == "font":
+                fams += [f for f in (a.json or {}).get("families", []) if f not in fams]
+        if fams:
+            QMessageBox.information(
+                self, tr("Czcionki zaimportowane"),
+                tr("Dostępne czcionki") + ":\n" + "\n".join(f"• {f}" for f in fams) + "\n\n" +
+                tr("Znajdziesz je na liście czcionek w panelu Właściwości (zaznacz tekst)."))
+        return fams
+
+    def import_folder_dialog(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, tr("Wybierz folder"))
+        if d:
+            coll, ok = QInputDialog.getText(self, tr("Kolekcja"), tr("Dodać do kolekcji (opcjonalnie):"), text=Path(d).name)
+            if ok:
+                self.import_paths([d], collection=coll.strip())
+
+    def new_palette_dialog(self) -> None:
+        txt, ok = QInputDialog.getText(self, tr("Nowa paleta"), tr("Kolory HEX oddzielone spacją:"),
+                                       text="#111111 #ffd400 #ff2d55 #7c5cff #ffffff")
+        if ok and txt.strip():
+            cols = [c if c.startswith("#") else "#" + c for c in txt.split()]
+            name, ok2 = QInputDialog.getText(self, tr("Nowa paleta"), tr("Nazwa palety:"), text=tr("Moja paleta"))
+            self.lib.add_data(name if ok2 else "Paleta", "palette", {"colors": cols})
+            self.refresh()
+
+    # ------------------------------------------------------------ collections
+    def _fill_collection_menu(self, m: QMenu) -> None:
+        m.clear()
+        cur = self.coll.currentData() or ""
+        a = m.addAction(icon("plus"), tr("Nowa kolekcja…"), self.new_collection_dialog)
+        set_tip(a, "Nowa kolekcja")
+        a = m.addAction(icon("tag"), tr("Zmień nazwę bieżącej kolekcji…"), lambda: self.rename_collection_dialog(cur))
+        set_tip(a, "Zmień nazwę kolekcji")
+        a.setEnabled(bool(cur))
+        a = m.addAction(icon("trash", "#ff6b6b"), tr("Usuń bieżącą kolekcję…"), lambda: self.delete_collection_dialog(cur))
+        set_tip(a, "Usuń kolekcję")
+        a.setEnabled(bool(cur))
+        m.addSeparator()
+        a = m.addAction(icon("settings"), tr("Zarządzaj kolekcjami…"), self.manage_collections)
+        set_tip(a, "Zarządzaj kolekcjami")
+        if not cur:
+            hint_a = m.addAction(tr("(wybierz kolekcję na liście, aby ją edytować)"))
+            hint_a.setEnabled(False)
+
+    def manage_collections(self) -> None:
+        CollectionsDialog(self).exec()
+        self.refresh_collections()
+        self.refresh()
+
+    def new_collection_dialog(self) -> str | None:
+        name, ok = QInputDialog.getText(self, tr("Nowa kolekcja"), tr("Nazwa kolekcji:"))
+        name = name.strip()
+        if not ok or not name:
+            return None
+        self.lib.create_collection(name)
+        ids = self.selected_ids()
+        if ids and QMessageBox.question(self, tr("Nowa kolekcja"),
+                                        tr("Przenieść zaznaczone assety do nowej kolekcji?")) == QMessageBox.StandardButton.Yes:
+            for i in ids:
+                self.lib.update(i, collection=name)
+        self.refresh_collections()
+        self.refresh()
+        return name
+
+    def rename_collection_dialog(self, name: str) -> str | None:
+        if not name:
+            return None
+        new, ok = QInputDialog.getText(self, tr("Zmień nazwę kolekcji"), tr("Nowa nazwa:"), text=name)
+        new = new.strip()
+        if not ok or not new or new == name:
+            return None
+        if new in self.lib.collections() and QMessageBox.question(
+                self, tr("Zmień nazwę kolekcji"),
+                tr("Kolekcja o tej nazwie już istnieje. Połączyć obie kolekcje?")) != QMessageBox.StandardButton.Yes:
+            return None
+        self.lib.rename_collection(name, new)
+        was_current = self.coll.currentData() == name
+        self.refresh_collections()
+        if was_current:
+            self.coll.setCurrentIndex(max(0, self.coll.findData(new)))
+        self.refresh()
+        return new
+
+    def delete_collection_dialog(self, name: str) -> bool:
+        """Pyta, czy usunąć samą kolekcję, czy razem z assetami. Zwraca True, gdy coś usunięto."""
+        if not name:
+            return False
+        ids = self.lib.collection_ids(name)
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(tr("Usuń kolekcję"))
+        box.setText(tr("Usunąć kolekcję") + f" „{name}”?")
+        box.setInformativeText(
+            tr("Kolekcja zawiera assetów") + f": {len(ids)}.\n\n" +
+            tr("„Usuń tylko kolekcję” – assety zostaną w bibliotece bez kolekcji.") + "\n" +
+            tr("„Usuń z assetami” – assety zostaną trwale usunięte z biblioteki (tego nie można cofnąć)."))
+        only = box.addButton(tr("Usuń tylko kolekcję"), QMessageBox.ButtonRole.AcceptRole)
+        with_assets = box.addButton(tr("Usuń z assetami"), QMessageBox.ButtonRole.DestructiveRole) if ids else None
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is with_assets and with_assets is not None:
+            removed = self._delete_assets(ids, tr("Usuwanie kolekcji") + f" „{name}”")
+            if removed < len(ids):  # przerwano – kolekcja zostaje z resztą assetów
+                self._after_delete()
+                return removed > 0
+            self.lib.delete_collection(name)
+        elif clicked is only:
+            self.lib.delete_collection(name)
+        else:
+            return False
+        if self.coll.currentData() == name:
+            self.coll.setCurrentIndex(0)
+        self._after_delete()
+        self.status.emit(tr("Usunięto kolekcję") + f": {name}")
+        return True
+
+    # ------------------------------------------------------------ actions
+    def _activate(self, li: QListWidgetItem) -> None:
+        a = self.lib.get(li.data(Qt.ItemDataRole.UserRole))
+        if not a:
+            return
+        if a.kind == "palette":
+            self.palette_requested.emit((a.json or {}).get("colors", []))
+        elif a.kind == "textstyle":
+            self.apply_style_requested.emit(a.json or {})
+        elif a.kind == "font":
+            fams = (a.json or {}).get("families", [])
+            if fams:
+                self.font_apply_requested.emit(fams[0])
+        else:
+            self.insert_requested.emit(a.id)
+
+    def _menu(self, pos) -> None:
+        ids = self.selected_ids()
+        if not ids:
+            return
+        a = self.lib.get(ids[0])
+        m = QMenu(self)
+        m.setToolTipsVisible(True)
+        if a.kind == "element":
+            m.addAction(icon("plus"), tr("Wstaw na płótno"), lambda: [self.insert_requested.emit(i) for i in ids])
+            m.addSeparator()
+        elif a.kind not in DATA_KINDS:
+            m.addAction(icon("plus"), tr("Wstaw na płótno"), lambda: [self.insert_requested.emit(i) for i in ids])
+            m.addAction(icon("image"), tr("Ustaw jako tło"), lambda: self.set_background_requested.emit(ids[0]))
+            m.addAction(icon("scissors"), tr("Usuń tło (AI) → nowy asset"), lambda: self.remove_bg_requested.emit(ids[0]))
+            m.addSeparator()
+        if a.kind == "font":
+            for fam in (a.json or {}).get("families", [])[:6]:
+                m.addAction(icon("text"), tr("Użyj w zaznaczonym tekście") + f": {fam}",
+                            lambda f=fam: self.font_apply_requested.emit(f))
+            m.addSeparator()
+        m.addAction(icon("star"), tr("Przełącz ulubione"), lambda: self._toggle_fav(ids))
+        m.addAction(icon("tag"), tr("Dodaj tagi…"), lambda: self._add_tags(ids))
+        m.addAction(icon("folder_plus"), tr("Przenieś do kolekcji…"), lambda: self._set_collection(ids))
+        if any(self.lib.get(i).collection for i in ids):
+            m.addAction(tr("Usuń z kolekcji"), lambda: self._clear_collection(ids))
+        if a.kind not in DATA_KINDS:
+            km = m.addMenu(tr("Zmień typ"))
+            for k, label in KINDS.items():
+                if k in DATA_KINDS:
+                    continue
+                km.addAction(tr(label), lambda kk=k: self._set_kind(ids, kk))
+        if len(ids) == 1:
+            m.addAction(tr("Zmień nazwę…"), lambda: self._rename(ids[0]))
+        m.addSeparator()
+        m.addAction(tr("Zaznacz wszystkie widoczne"), self.list.selectAll)
+        m.addAction(icon("trash", "#ff6b6b"), tr("Usuń z biblioteki") + (f" ({len(ids)})" if len(ids) > 1 else ""),
+                    lambda: self._delete(ids))
+        m.exec(self.list.mapToGlobal(pos))
+
+    def _toggle_fav(self, ids):
+        for i in ids:
+            a = self.lib.get(i)
+            self.lib.update(i, favorite=not a.favorite)
+        _icon_cache.clear()
+        self.refresh()
+
+    def _add_tags(self, ids):
+        txt, ok = QInputDialog.getText(self, tr("Tagi"), tr("Tagi oddzielone przecinkami:"))
+        if ok and txt.strip():
+            self.lib.add_tags(ids, [t.strip() for t in txt.replace("#", "").split(",")])
+            self.refresh()
+
+    def _set_collection(self, ids):
+        cols = self.lib.collections()
+        txt, ok = QInputDialog.getItem(self, tr("Kolekcja"), tr("Nazwa kolekcji:"), cols or [""], 0, True)
+        if ok:
+            name = txt.strip()
+            self.lib.create_collection(name)
+            for i in ids:
+                self.lib.update(i, collection=name)
+            self.refresh_collections()
+            self.refresh()
+
+    def _clear_collection(self, ids):
+        for i in ids:
+            self.lib.update(i, collection="")
+        self.refresh_collections()
+        self.refresh()
+
+    def _set_kind(self, ids, kind):
+        for i in ids:
+            self.lib.update(i, kind=kind)
+        self.refresh()
+
+    def _rename(self, aid):
+        a = self.lib.get(aid)
+        txt, ok = QInputDialog.getText(self, tr("Zmień nazwę"), tr("Nazwa:"), text=a.name)
+        if ok and txt.strip():
+            self.lib.update(aid, name=txt.strip())
+            self.refresh()
+
+    def _delete_assets(self, ids: list[int], title: str) -> int:
+        """Usuwa assety z oknem postępu (anulowanie przerywa). Zwraca liczbę usuniętych."""
+        removed = 0
+        with Progress(self, title, len(ids), show_now=len(ids) >= 20) as pr:
+            for aid in ids:
+                a = self.lib.get(aid)
+                if not pr.step(tr("Usuwam") + f": {a.name if a else aid}"):
+                    break
+                if a and a.kind == "font" and a.path:
+                    unregister_font_file(a.path)
+                self.lib.delete(aid)
+                removed += 1
+        return removed
+
+    def _after_delete(self) -> None:
+        _icon_cache.clear()
+        self.refresh_collections()
+        self.refresh()
+
+    def _delete(self, ids):
+        q = tr("Usunąć zaznaczone assety z biblioteki?") + f" ({len(ids)})"
+        if QMessageBox.question(self, tr("Usuń"), q) == QMessageBox.StandardButton.Yes:
+            n = self._delete_assets(ids, tr("Usuwanie assetów"))
+            self._after_delete()
+            self.status.emit(tr("Usunięto z biblioteki") + f": {n}")
