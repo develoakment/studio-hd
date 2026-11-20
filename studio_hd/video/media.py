@@ -30,6 +30,8 @@ WAVE_RATE = 100                 # punkty fali na sekundę
 CACHE_VERSION = 1
 STRIP_FRAMES = 10
 STRIP_W = 208
+THUMB_H = 54                    # miniatury na osi czasu (atlas klatek kluczowych)
+THUMB_COLS = 32
 
 _SIG_CHUNK = 1024 * 1024
 
@@ -431,6 +433,49 @@ class MediaCache:
                     out.paste(im, (i * STRIP_W + (STRIP_W - im.width) // 2, (h - im.height) // 2))
                 out.save(f, "JPEG", quality=85)
         return f
+
+    def thumbs(self, path: str | Path, info: MediaInfo | None = None) -> tuple[np.ndarray, Path, int, int]:
+        """Miniatury do osi czasu: klatki kluczowe (OBS: co ~4 s) w jednym atlasie JPEG.
+
+        Jeden przebieg po pliku bez dekodowania klatek pośrednich – ok. 7 s dla 47 min 1080p60.
+        Zwraca (czasy klatek w sekundach, ścieżka atlasu, szerokość i wysokość miniatury).
+        """
+        f, ft = self.dir / "thumbs.jpg", self.dir / "thumbs.npy"
+        with _lock(str(f)):
+            if f.exists() and ft.exists():
+                try:
+                    meta = np.load(ft)
+                    return meta[2:], f, int(meta[0]), int(meta[1])
+                except (OSError, ValueError):
+                    pass
+            info = info or self.info(path)
+            if not info.has_video:
+                raise MediaError("Plik nie zawiera obrazu")
+            dw, dh = info.display_size
+            th = THUMB_H
+            tw = max(2, int(round(th * dw / max(1, dh) / 2)) * 2)
+            times, tiles = [], []
+            with _open(path) as c:
+                vs = next(s for s in c.streams.video if not (s.disposition & 1024))
+                vs.codec_context.skip_frame = "NONKEY"
+                vs.thread_type = "AUTO"
+                start = float(vs.start_time * vs.time_base) if vs.start_time is not None else 0.0
+                try:
+                    for fr in c.decode(vs):
+                        tiles.append(_to_image(fr, info.color_space, tw, th, info.rotation).resize((tw, th)))
+                        times.append(max(0.0, (fr.time or 0.0) - start))
+                except Exception:  # noqa: BLE001 – uszkodzony koniec nagrania: zostaje to, co się udało
+                    pass
+            if not tiles:
+                raise MediaError("Nie udało się zdekodować klatki")
+            rows = (len(tiles) + THUMB_COLS - 1) // THUMB_COLS
+            atlas = Image.new("RGB", (tw * min(THUMB_COLS, len(tiles)), th * rows), (0, 0, 0))
+            for i, im in enumerate(tiles):
+                atlas.paste(im, ((i % THUMB_COLS) * tw, (i // THUMB_COLS) * th))
+            atlas.save(f, "JPEG", quality=80)
+            meta = np.array([tw, th, *times], dtype=np.float64)
+            np.save(ft, meta)
+            return meta[2:], f, tw, th
 
     def wave(self, path: str | Path, track: int = 0, progress=None) -> np.ndarray:
         f = self.dir / f"wave_{track}.npy"

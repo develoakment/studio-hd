@@ -292,10 +292,12 @@ def test_main_window_media_asset_not_inserted_on_canvas(qtbot, clip, tmp_path):
     qtbot.addWidget(w)
     aid = w.lib.import_file(str(clip)).aid
     before = len(w.scene.design_items())
-    w.insert_asset(aid)
-    w._on_assets_dropped([aid], w.scene.artboard_rect().center())
-    assert len(w.scene.design_items()) == before
+    w._on_assets_dropped([aid], w.scene.artboard_rect().center())   # upuszczenie na płótno: tylko podpowiedź
+    assert len(w.scene.design_items()) == before and w.mode == "graphics"
     assert "trybie Wideo" in w.statusBar().currentMessage()
+    w.insert_asset(aid)                                              # dwuklik w bibliotece: oś czasu trybu Wideo
+    assert len(w.scene.design_items()) == before
+    assert w.mode == "video" and w.video.seq.duration > 0
     w.project.mark_saved()
     w.close()
 

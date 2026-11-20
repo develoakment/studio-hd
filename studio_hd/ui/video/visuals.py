@@ -1,0 +1,94 @@
+"""Miniatury i fale dźwięku klipów na osi czasu – liczone w tle i trzymane w pamięci."""
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
+from PySide6.QtGui import QImage
+
+from studio_hd.video.media import MediaCache, MediaError
+from studio_hd.video.timeline import MediaRef
+
+
+class _Signals(QObject):
+    done = Signal(str, object)
+
+
+class _Job(QRunnable):
+    def __init__(self, key: str, fn, signals: _Signals):
+        super().__init__()
+        self.key, self.fn, self.signals = key, fn, signals
+
+    def run(self) -> None:
+        try:
+            result = self.fn()
+        except (MediaError, OSError, ValueError, StopIteration):
+            result = None
+        self.signals.done.emit(self.key, result)
+
+
+class Thumbs:
+    """Atlas miniatur (klatki kluczowe) jednego pliku."""
+
+    def __init__(self, times: np.ndarray, atlas: QImage, tw: int, th: int, cols: int):
+        self.times, self.atlas, self.tw, self.th, self.cols = times, atlas, tw, th, cols
+
+    def index_at(self, t: float) -> int:
+        """Najbliższa wcześniejsza klatka kluczowa (miniatura „z tego momentu”)."""
+        i = int(np.searchsorted(self.times, t, side="right")) - 1
+        return max(0, min(i, len(self.times) - 1))
+
+    def source_rect(self, i: int) -> tuple[int, int, int, int]:
+        return (i % self.cols) * self.tw, (i // self.cols) * self.th, self.tw, self.th
+
+
+class MediaVisuals(QObject):
+    """Wspólny magazyn wizualizacji dla wszystkich widoków osi czasu."""
+
+    updated = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._pool = QThreadPool(self)
+        self._pool.setMaxThreadCount(2)
+        self._signals = _Signals()
+        self._signals.done.connect(self._done)
+        self._data: dict[str, object] = {}
+        self._pending: set[str] = set()
+
+    def _get(self, key: str, fn):
+        if key in self._data:
+            return self._data[key]
+        if key not in self._pending:
+            self._pending.add(key)
+            self._pool.start(_Job(key, fn, self._signals))
+        return None
+
+    def thumbs(self, ref: MediaRef) -> Thumbs | None:
+        if ref.missing or not ref.info.has_video:
+            return None
+        from studio_hd.video.media import THUMB_COLS
+
+        def job():
+            times, path, tw, th = MediaCache(ref.signature).thumbs(ref.path, ref.info)
+            img = QImage(str(path))
+            return Thumbs(np.asarray(times), img, tw, th, THUMB_COLS) if not img.isNull() else None
+        return self._get("t:" + ref.signature, job)
+
+    def wave(self, ref: MediaRef, track: int) -> np.ndarray | None:
+        if ref.missing or not ref.info.has_audio:
+            return None
+
+        def job():
+            peaks = np.asarray(MediaCache(ref.signature).wave(ref.path, track), dtype=np.float32)
+            top = float(np.percentile(peaks, 99.5)) if len(peaks) else 0.0
+            return np.clip(peaks / max(top, 1e-3), 0.0, 1.0)
+        return self._get(f"w:{ref.signature}:{track}", job)
+
+    def _done(self, key: str, result) -> None:
+        self._pending.discard(key)
+        self._data[key] = result
+        self.updated.emit()
+
+    def wait(self, ms: int = 30000) -> bool:
+        """Do testów: czeka na zakończenie zadań w tle."""
+        return self._pool.waitForDone(ms)

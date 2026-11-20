@@ -13,6 +13,9 @@ if not os.environ.get("STUDIOHD_TEST_VISIBLE"):
     if _fonts.is_dir():
         os.environ.setdefault("QT_QPA_FONTDIR", str(_fonts))
 
+# odtwarzanie w testach bez urządzenia audio (zegar ścienny) – testy nie grają dźwięku
+os.environ.setdefault("STUDIOHD_NO_AUDIO", "1")
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 

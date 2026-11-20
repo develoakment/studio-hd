@@ -1,0 +1,45 @@
+"""Skróty trybu Wideo: schemat jak w Filmorze (domyślny) albo jak w Camtasii."""
+from __future__ import annotations
+
+SCHEMES = {"filmora": "Filmora", "camtasia": "Camtasia"}
+DEFAULT_SCHEME = "filmora"
+
+# id: (etykieta, Filmora, Camtasia)
+KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
+    "play": ("Odtwórz / pauza", "Space", "Space"),
+    "split": ("Podziel w miejscu głowicy", "Ctrl+B", "S"),
+    "delete": ("Usuń klip", ("Delete", "Backspace"), ("Delete", "Backspace")),
+    "ripple_delete": ("Usuń i zamknij lukę", "Shift+Delete", ("Ctrl+Delete", "Shift+Delete")),
+    "marker": ("Dodaj znacznik", "M", "M"),
+    "next_marker": ("Następny znacznik", "Shift+M", "Ctrl+]"),
+    "prev_marker": ("Poprzedni znacznik", "Ctrl+Shift+M", "Ctrl+["),
+    "mark_in": ("Początek zakresu", "I", "I"),
+    "mark_out": ("Koniec zakresu", "O", "O"),
+    "clear_range": ("Wyczyść zakres", "Alt+X", "Alt+X"),
+    "shuttle_back": ("Odtwarzaj do tyłu (J)", "J", "J"),
+    "shuttle_stop": ("Zatrzymaj (K)", "K", "K"),
+    "shuttle_fwd": ("Odtwarzaj / przyspiesz (L)", "L", "L"),
+    "prev_frame": ("Poprzednia klatka", "Left", "Left"),
+    "next_frame": ("Następna klatka", "Right", "Right"),
+    "prev_edit": ("Poprzednie cięcie", "Up", "Ctrl+Left"),
+    "next_edit": ("Następne cięcie", "Down", "Ctrl+Right"),
+    "go_start": ("Na początek", "Home", "Home"),
+    "go_end": ("Na koniec", "End", "End"),
+    "zoom_in": ("Przybliż oś czasu", ("Ctrl+=", "Ctrl++"), ("Ctrl+=", "Ctrl++")),
+    "zoom_out": ("Oddal oś czasu", "Ctrl+-", "Ctrl+-"),
+    "zoom_fit": ("Cała oś czasu", "Shift+Z", "Ctrl+9"),
+    "trim_start": ("Przytnij początek do głowicy", "Alt+[", "Alt+["),
+    "trim_end": ("Przytnij koniec do głowicy", "Alt+]", "Alt+]"),
+    "snapping": ("Przyciąganie", "N", "N"),
+    "linking": ("Łączenie obrazu i dźwięku", "Ctrl+Alt+L", "Ctrl+Alt+L"),
+    "unlink": ("Odłącz dźwięk od obrazu", "Ctrl+Alt+D", "Ctrl+Alt+D"),
+    "toggle_clip": ("Włącz / wyłącz klip", "Shift+E", "Shift+E"),
+    "select_all": ("Zaznacz wszystkie klipy", "Ctrl+A", "Ctrl+A"),
+    "fullscreen": ("Pełny ekran", "Alt+Return", "Alt+Return"),
+}
+
+
+def keys_for(action: str, scheme: str) -> list[str]:
+    _label, filmora, camtasia = KEYS[action]
+    k = camtasia if scheme == "camtasia" else filmora
+    return list(k) if isinstance(k, tuple) else [k]

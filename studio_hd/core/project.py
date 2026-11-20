@@ -39,6 +39,7 @@ class Project:
         # tryb Wideo: pliki są linkowane (nie trafiają do zipa .shd), sekwencje to filmy projektu
         self.media: MediaPool = media or MediaPool()
         self.sequences: list[Sequence] = sequences or []
+        self.sequence_stacks: list = []     # QUndoStack edytowanych sekwencji (rejestruje tryb Wideo)
         self.scenes: list[ArtboardScene] = []
         for d in artboards or [new_artboard_data("yt_thumb", master=True)]:
             self.scenes.append(ArtboardScene(d))
@@ -66,13 +67,16 @@ class Project:
     def mark_saved(self) -> None:
         for s in self.scenes:
             s.undo_stack.setClean()
+        for st in getattr(self, "sequence_stacks", []):
+            st.setClean()
         self._structure_dirty = False
 
     def mark_structure_dirty(self) -> None:
         self._structure_dirty = True
 
     def is_dirty(self) -> bool:
-        return self._structure_dirty or any(not s.undo_stack.isClean() for s in self.scenes)
+        return (self._structure_dirty or any(not s.undo_stack.isClean() for s in self.scenes)
+                or any(not st.isClean() for st in self.sequence_stacks))
 
     def to_dict(self) -> dict:
         return {"app": "Studio-HD", "version": __version__, "uid": self.uid, "name": self.name,

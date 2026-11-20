@@ -1,0 +1,796 @@
+"""Obszar roboczy trybu Wideo: podgląd + transport, znaczniki, pasek narzędzi i oś czasu."""
+from __future__ import annotations
+
+import os
+from fractions import Fraction
+
+from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog,
+                               QLineEdit, QMenu, QMessageBox, QSizePolicy, QSpinBox, QSplitter, QTabWidget,
+                               QToolBar, QToolButton, QVBoxLayout, QWidget)
+
+from studio_hd.i18n import tr
+from studio_hd.ui.icons import icon
+from studio_hd.ui.tips import set_tip
+from studio_hd.ui.video.keymap import DEFAULT_SCHEME, KEYS, keys_for
+from studio_hd.ui.video.markers_panel import MarkersPanel
+from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, TransportBar
+from studio_hd.ui.video.timeline_view import TimelinePanel
+from studio_hd.ui.video.visuals import MediaVisuals
+from studio_hd.video import edit
+from studio_hd.video.document import SequenceDocument
+from studio_hd.video.media import MediaError, format_duration
+from studio_hd.video.playback import Player
+from studio_hd.video.timeline import MediaRef, Sequence, frame_ticks, ticks_to_s
+
+SEQ_PRESETS = [
+    ("YouTube 16:9 – 1080p 60 kl/s", 1920, 1080, Fraction(60)),
+    ("Shorts / TikTok / Reels 9:16 – 1080×1920 60 kl/s", 1080, 1920, Fraction(60)),
+    ("YouTube 16:9 – 1440p 60 kl/s", 2560, 1440, Fraction(60)),
+    ("YouTube 16:9 – 1080p 30 kl/s", 1920, 1080, Fraction(30)),
+    ("Kwadrat 1:1 – 1080×1080 30 kl/s", 1080, 1080, Fraction(30)),
+]
+FPS_CHOICES = [("23,976", Fraction(24000, 1001)), ("24", Fraction(24)), ("25", Fraction(25)),
+               ("29,97", Fraction(30000, 1001)), ("30", Fraction(30)), ("50", Fraction(50)),
+               ("59,94", Fraction(60000, 1001)), ("60", Fraction(60))]
+
+
+def fps_label(fps: Fraction) -> str:
+    for label, v in FPS_CHOICES:
+        if v == fps:
+            return label
+    return f"{float(fps):.3f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+class SequenceDialog(QDialog):
+    """Nowa sekwencja albo jej ustawienia (nazwa, rozdzielczość, klatki na sekundę)."""
+
+    def __init__(self, parent=None, seq: Sequence | None = None, name: str = ""):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Ustawienia sekwencji") if seq else tr("Nowa sekwencja"))
+        form = QFormLayout(self)
+        self.name = QLineEdit(seq.name if seq else name)
+        form.addRow(tr("Nazwa"), self.name)
+        self.preset = QComboBox()
+        self.preset.addItem(tr("Własne"), None)
+        for label, w, h, fps in SEQ_PRESETS:
+            self.preset.addItem(tr(label), (w, h, fps))
+        set_tip(self.preset, "Format sekwencji")
+        form.addRow(tr("Format"), self.preset)
+        self.w = QSpinBox()
+        self.h = QSpinBox()
+        for s in (self.w, self.h):
+            s.setRange(16, 7680)
+            s.setSingleStep(2)
+        row = QHBoxLayout()
+        row.addWidget(self.w)
+        row.addWidget(self.h)
+        form.addRow(tr("Rozdzielczość"), row)
+        self.fps = QComboBox()
+        for label, v in FPS_CHOICES:
+            self.fps.addItem(label, v)
+        form.addRow(tr("Klatki na sekundę"), self.fps)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+        self.preset.currentIndexChanged.connect(self._apply_preset)
+        if seq:
+            self.w.setValue(seq.width)
+            self.h.setValue(seq.height)
+            self._set_fps(seq.fps)
+            self._match_preset()
+        else:
+            self.preset.setCurrentIndex(1)
+        self.w.valueChanged.connect(self._match_preset)
+        self.h.valueChanged.connect(self._match_preset)
+        self.fps.currentIndexChanged.connect(self._match_preset)
+
+    def _set_fps(self, fps: Fraction) -> None:
+        i = self.fps.findData(fps)
+        if i < 0:
+            self.fps.addItem(fps_label(fps), fps)
+            i = self.fps.count() - 1
+        self.fps.setCurrentIndex(i)
+
+    def _apply_preset(self, i: int) -> None:
+        d = self.preset.itemData(i)
+        if d:
+            w, h, fps = d
+            for s in (self.w, self.h, self.fps):
+                s.blockSignals(True)
+            self.w.setValue(w)
+            self.h.setValue(h)
+            self._set_fps(fps)
+            for s in (self.w, self.h, self.fps):
+                s.blockSignals(False)
+
+    def _match_preset(self, *_a) -> None:
+        cur = (self.w.value(), self.h.value(), self.fps.currentData())
+        self.preset.blockSignals(True)
+        i = self.preset.findData(cur)
+        self.preset.setCurrentIndex(i if i >= 0 else 0)
+        self.preset.blockSignals(False)
+
+    def values(self) -> tuple[str, int, int, Fraction]:
+        w, h = self.w.value(), self.h.value()
+        return (self.name.text().strip() or tr("Sekwencja"), w - w % 2, h - h % 2, self.fps.currentData())
+
+
+class VideoWorkspace(QWidget):
+    status = Signal(str)
+    active_stack_changed = Signal(object)        # QUndoStack bieżącej sekwencji
+    dirty_changed = Signal()
+    sequences_changed = Signal()                 # dodanie/usunięcie sekwencji (zmiana struktury projektu)
+
+    def __init__(self, lib=None, settings: QSettings | None = None, parent=None, audio: bool | None = None):
+        super().__init__(parent)
+        self.lib = lib
+        self.settings = settings or QSettings("StudioHD", "StudioHD")
+        self.audio = (os.environ.get("STUDIOHD_NO_AUDIO") != "1") if audio is None else audio
+        self.project = None
+        self.undo_group = None
+        self.docs: dict[str, SequenceDocument] = {}
+        self.doc: SequenceDocument | None = None
+        self.player: Player | None = None
+        self.visuals = MediaVisuals(self)
+        self.auto_match: set[str] = set()       # sekwencje utworzone automatycznie – dopasowanie bez pytania
+        self.ask_match = True
+        self.ranges: dict[str, tuple] = {}
+        self._fullscreen: FullscreenPreview | None = None
+        self._resume_after_scrub = False
+        self.scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
+        self.actions_by_id: dict[str, QAction] = {}
+        self._build_ui()
+        self._build_actions()
+        self._build_toolbar()
+
+    # ================================================================ budowa
+    def _build_ui(self) -> None:
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.split = QSplitter(Qt.Orientation.Vertical)
+        top = QSplitter(Qt.Orientation.Horizontal)
+        pv = QWidget()
+        pl = QVBoxLayout(pv)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(0)
+        self.preview = PreviewWidget()
+        self.preview.double_clicked.connect(self.toggle_fullscreen)
+        self.transport = TransportBar()
+        self.transport.play_toggled.connect(lambda: self.player and self.player.toggle())
+        self.transport.step.connect(lambda n: self.player and self.player.step(n))
+        self.transport.go_start.connect(lambda: self.seek(0))
+        self.transport.go_end.connect(self.go_end)
+        self.transport.quality_changed.connect(lambda s: self.player and self.player.set_scale(s))
+        self.transport.fullscreen.connect(self.toggle_fullscreen)
+        pl.addWidget(self.preview, 1)
+        pl.addWidget(self.transport)
+        top.addWidget(pv)
+        self.side = QTabWidget()
+        self.markers = MarkersPanel()
+        self.markers.seek_requested.connect(self.seek)
+        self.side.addTab(self.markers, icon("flag"), tr("Znaczniki"))
+        top.addWidget(self.side)
+        top.setStretchFactor(0, 4)
+        top.setStretchFactor(1, 1)
+        top.setSizes([900, 260])
+        self.split.addWidget(top)
+        bottom = QWidget()
+        bl = QVBoxLayout(bottom)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(0)
+        self.toolbar = QToolBar()
+        self.toolbar.setIconSize(self.toolbar.iconSize() * 0.85)
+        bl.addWidget(self.toolbar)
+        self.timeline_panel = TimelinePanel(self.visuals)
+        self.timeline = self.timeline_panel.canvas
+        bl.addWidget(self.timeline_panel, 1)
+        self.split.addWidget(bottom)
+        self.split.setStretchFactor(0, 3)
+        self.split.setStretchFactor(1, 2)
+        self.split.setSizes([520, 380])
+        lay.addWidget(self.split)
+        t = self.timeline
+        t.seek_requested.connect(self.seek)
+        t.peek_requested.connect(lambda tt: self.player and self.player.peek(tt))
+        t.scrub_active.connect(self._on_scrub)
+        t.context_requested.connect(self._context_menu)
+        t.media_dropped.connect(self._on_drop)
+        t.marker_activated.connect(self.rename_marker)
+        t.selection_changed.connect(self._update_actions)
+
+    def _va(self, aid: str, slot, ic: str | None = None, checkable: bool = False) -> QAction:
+        label = KEYS[aid][0]
+        a = QAction(tr(label), self)
+        if ic:
+            a.setIcon(icon(ic))
+        a.setCheckable(checkable)
+        a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        a.setProperty("tip_key", label)
+        if checkable:
+            a.toggled.connect(slot)
+        else:
+            a.triggered.connect(lambda _=False: slot())
+        self.addAction(a)
+        self.actions_by_id[aid] = a
+        return a
+
+    def _build_actions(self) -> None:
+        V = self._va
+        V("play", lambda: self.player and self.player.toggle(), "play")
+        V("split", self.split_clips, "scissors")
+        V("delete", lambda: self.delete_clips(False), "trash")
+        V("ripple_delete", lambda: self.delete_clips(True))
+        V("marker", self.add_marker, "flag")
+        V("next_marker", lambda: self.jump_marker(1))
+        V("prev_marker", lambda: self.jump_marker(-1))
+        V("mark_in", lambda: self.set_range_point(0), "in_point")
+        V("mark_out", lambda: self.set_range_point(1), "out_point")
+        V("clear_range", self.clear_range)
+        V("shuttle_back", lambda: self.player and self.player.shuttle(-1))
+        V("shuttle_stop", lambda: self.player and self.player.shuttle(0))
+        V("shuttle_fwd", lambda: self.player and self.player.shuttle(1))
+        V("prev_frame", lambda: self.player and self.player.step(-1))
+        V("next_frame", lambda: self.player and self.player.step(1))
+        V("prev_edit", lambda: self.jump_edit(-1))
+        V("next_edit", lambda: self.jump_edit(1))
+        V("go_start", lambda: self.seek(0))
+        V("go_end", self.go_end)
+        V("zoom_in", self.timeline.zoom_in, "zoom_in")
+        V("zoom_out", self.timeline.zoom_out, "zoom_out")
+        V("zoom_fit", self.timeline.zoom_fit, "fit")
+        V("trim_start", lambda: self.trim_to_playhead("start"))
+        V("trim_end", lambda: self.trim_to_playhead("end"))
+        V("snapping", self._set_snapping, "magnet", checkable=True).setChecked(True)
+        V("linking", self._set_linking, "link", checkable=True).setChecked(True)
+        V("unlink", self.unlink_clips, "link_off")
+        V("toggle_clip", self.toggle_clips, "eye")
+        V("select_all", self.select_all)
+        V("fullscreen", self.toggle_fullscreen, "fullscreen")
+        self.apply_scheme(self.scheme)
+
+    def apply_scheme(self, scheme: str) -> None:
+        self.scheme = scheme if scheme in ("filmora", "camtasia") else DEFAULT_SCHEME
+        self.settings.setValue("video/keymap", self.scheme)
+        for aid, a in self.actions_by_id.items():
+            keys = [QKeySequence(k) for k in keys_for(aid, self.scheme)]
+            a.setShortcuts(keys)
+            set_tip(a, KEYS[aid][0])
+            if keys:
+                a.setToolTip(f"{a.toolTip()}  ({keys[0].toString(QKeySequence.SequenceFormat.NativeText)})")
+
+    def _build_toolbar(self) -> None:
+        tb = self.toolbar
+        self.seq_combo = QComboBox()
+        self.seq_combo.setMinimumWidth(180)
+        set_tip(self.seq_combo, "Sekwencja")
+        self.seq_combo.activated.connect(self.set_current)
+        tb.addWidget(self.seq_combo)
+        b = QToolButton()
+        b.setIcon(icon("plus"))
+        set_tip(b, "Nowa sekwencja")
+        b.clicked.connect(self.new_sequence)
+        tb.addWidget(b)
+        b = QToolButton()
+        b.setIcon(icon("settings"))
+        set_tip(b, "Ustawienia sekwencji")
+        b.clicked.connect(self.sequence_settings)
+        tb.addWidget(b)
+        tb.addSeparator()
+        A = self.actions_by_id
+        for aid in ("split", "delete", "unlink", None, "marker", "mark_in", "mark_out", None, "snapping", "linking"):
+            tb.addSeparator() if aid is None else tb.addAction(A[aid])
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        tb.addWidget(spacer)
+        for aid in ("zoom_out", "zoom_in", "zoom_fit"):
+            tb.addAction(A[aid])
+        for btn in tb.findChildren(QToolButton):
+            if btn.defaultAction() is not None:
+                key = btn.defaultAction().property("tip_key")
+                if key:
+                    set_tip(btn, key)
+
+    def fill_menu(self, m: QMenu) -> None:
+        """Menu „Wideo” w głównym oknie."""
+        A = self.actions_by_id
+        m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
+        m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
+        m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
+        m.addSeparator()
+        for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", None, "split", "delete", "ripple_delete",
+                    "trim_start", "trim_end", "unlink", "toggle_clip", "select_all", None, "marker", "next_marker",
+                    "prev_marker", "mark_in", "mark_out", "clear_range", None, "prev_edit", "next_edit",
+                    None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
+            m.addSeparator() if aid is None else m.addAction(A[aid])
+        m.addSeparator()
+        tm = m.addMenu(tr("Dodaj ścieżkę"))
+        tm.addAction(icon("film"), tr("Wideo"), lambda: self.add_track("video"))
+        tm.addAction(icon("layers"), tr("Nakładki"), lambda: self.add_track("overlay"))
+        tm.addAction(icon("music"), tr("Audio"), lambda: self.add_track("audio"))
+        km = m.addMenu(tr("Schemat skrótów"))
+        for key, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
+            a = km.addAction(tr(label), lambda k=key: self.apply_scheme(k))
+            a.setCheckable(True)
+            km.aboutToShow.connect(lambda a=a, k=key: a.setChecked(self.scheme == k))
+
+    # ================================================================ projekt i sekwencje
+    def set_project(self, project, undo_group=None) -> None:
+        if self.player is not None:
+            self.player.close()
+            self.player = None
+        if self.undo_group is not None:
+            for d in self.docs.values():
+                self.undo_group.removeStack(d.undo_stack)
+        self.project, self.undo_group = project, undo_group
+        self.docs = {}
+        self.doc = None
+        self.auto_match = set()
+        self.ranges = {}
+        if project is None:
+            self.timeline.set_document(None)
+            self.markers.set_document(None)
+            return
+        self.player = Player(project.media, self, audio=self.audio)
+        self.player.set_scale(self.transport.quality.currentData())
+        self.player.position_changed.connect(self._on_position)
+        self.player.frame_ready.connect(self._on_frame)
+        self.player.playing_changed.connect(self.transport.set_playing)
+        self.player.audio_available.connect(
+            lambda ok: None if ok else self.status.emit(tr("Brak urządzenia audio – odtwarzanie bez dźwięku.")))
+        if not project.sequences:
+            seq = Sequence.create(tr("Sekwencja 1"))
+            project.sequences.append(seq)
+            self.auto_match.add(seq.uid)
+        for seq in project.sequences:
+            self._add_doc(seq)
+        self._fill_combo()
+        self.set_current(0)
+
+    def _add_doc(self, seq: Sequence) -> SequenceDocument:
+        doc = SequenceDocument(seq, self.project.media, self)
+        self.docs[seq.uid] = doc
+        if doc.undo_stack not in self.project.sequence_stacks:
+            self.project.sequence_stacks.append(doc.undo_stack)
+        if self.undo_group is not None:
+            self.undo_group.addStack(doc.undo_stack)
+        doc.undo_stack.cleanChanged.connect(self.dirty_changed)
+        doc.changed.connect(self._on_doc_changed)
+        return doc
+
+    def _fill_combo(self) -> None:
+        self.seq_combo.blockSignals(True)
+        self.seq_combo.clear()
+        for s in self.project.sequences if self.project else []:
+            self.seq_combo.addItem(f"{s.name}  ·  {s.width}×{s.height} {fps_label(s.fps)}")
+        if self.doc is not None:
+            self.seq_combo.setCurrentIndex(self.project.sequences.index(self.doc.seq))
+        self.seq_combo.blockSignals(False)
+
+    def set_current(self, i: int) -> None:
+        if not self.project or not 0 <= i < len(self.project.sequences):
+            return
+        seq = self.project.sequences[i]
+        self.doc = self.docs[seq.uid]
+        self.timeline.set_document(self.doc)
+        self.markers.set_document(self.doc)
+        rng = self.ranges.get(seq.uid, (None, None))
+        self.timeline.set_in_out(*rng)
+        self.player.set_sequence(seq)
+        self.preview.set_aspect(seq.width, seq.height)
+        self._fill_combo()
+        self._on_position(0)
+        self._update_actions()
+        self.active_stack_changed.emit(self.doc.undo_stack)
+
+    @property
+    def seq(self) -> Sequence | None:
+        return self.doc.seq if self.doc else None
+
+    def new_sequence(self) -> None:
+        if not self.project:
+            return
+        dlg = SequenceDialog(self, name=tr("Sekwencja {n}").format(n=len(self.project.sequences) + 1))
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        name, w, h, fps = dlg.values()
+        seq = Sequence.create(name, w, h, fps)
+        self.project.sequences.append(seq)
+        self.project.mark_structure_dirty()
+        self._add_doc(seq)
+        self.set_current(len(self.project.sequences) - 1)
+        self.sequences_changed.emit()
+
+    def sequence_settings(self) -> None:
+        if not self.doc:
+            return
+        dlg = SequenceDialog(self, self.seq)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        name, w, h, fps = dlg.values()
+
+        def fn():
+            s = self.seq
+            s.name, s.width, s.height, s.fps_num, s.fps_den = name, w, h, fps.numerator, fps.denominator
+        self.doc.edit(tr("Ustawienia sekwencji"), fn)
+        self.auto_match.discard(self.seq.uid)
+
+    def delete_sequence(self) -> None:
+        if not self.project or not self.doc or len(self.project.sequences) < 2:
+            self.status.emit(tr("Projekt musi mieć co najmniej jedną sekwencję."))
+            return
+        if QMessageBox.question(self, tr("Usuń sekwencję"),
+                                tr("Usunąć sekwencję „{name}”? Tej operacji nie można cofnąć.").format(
+                                    name=self.seq.name)) != QMessageBox.StandardButton.Yes:
+            return
+        doc = self.doc
+        i = self.project.sequences.index(doc.seq)
+        self.project.sequences.remove(doc.seq)
+        if doc.undo_stack in self.project.sequence_stacks:
+            self.project.sequence_stacks.remove(doc.undo_stack)
+        if self.undo_group is not None:
+            self.undo_group.removeStack(doc.undo_stack)
+        self.docs.pop(doc.seq.uid, None)
+        self.project.mark_structure_dirty()
+        self.doc = None
+        self.set_current(max(0, i - 1))
+        self.sequences_changed.emit()
+
+    def add_track(self, kind: str) -> None:
+        if self.doc:
+            self.doc.edit(tr("Dodaj ścieżkę"), lambda: self.seq.add_track(kind))
+
+    def close(self) -> bool:
+        if self._fullscreen is not None:
+            self._fullscreen.close()
+        if self.player is not None:
+            self.player.close()
+            self.player = None
+        return super().close()
+
+    # ================================================================ wstawianie
+    def insert_asset(self, aid: int, at: int | None = None, track_uid: str | None = None) -> list:
+        if self.lib is None or not self.project:
+            return []
+        a = self.lib.get(aid)
+        if a is None or not a.is_media:
+            return []
+        if a.missing:
+            self.status.emit(tr("Brak pliku: {name}").format(name=a.name))
+            return []
+        try:
+            ref = self.project.media.add(a.path, a.media_info, a.signature or None)
+        except (MediaError, OSError):
+            self.status.emit(tr("Nie można otworzyć pliku multimedialnego"))
+            return []
+        if a.name and not ref.name:
+            ref.name = a.name
+        return self.insert_ref(ref, at, track_uid)
+
+    def insert_paths(self, paths: list[str], at: int | None = None, track_uid: str | None = None) -> list:
+        clips = []
+        for p in paths:
+            if self.lib is not None:
+                res = self.lib.import_file(p)
+                if res.aid is None:
+                    self.status.emit(res.reason or tr("Nie udało się zaimportować pliku."))
+                    continue
+                new = self.insert_asset(res.aid, at, track_uid)
+            else:
+                new = self.insert_ref(self.project.media.add(p), at, track_uid)
+            if new:
+                clips += new
+                at = max(c.end for c in new)
+        return clips
+
+    def _should_match(self, ref: MediaRef) -> bool:
+        seq = self.seq
+        if any(t.clips for t in seq.tracks) or not ref.info.has_video:
+            return False
+        w, h = ref.info.display_size
+        fps = Fraction(ref.info.fps_num, ref.info.fps_den or 1) if ref.info.fps_num else seq.fps
+        if (w, h, fps) == (seq.width, seq.height, seq.fps):
+            return False
+        if seq.uid in self.auto_match:
+            return True
+        if not self.ask_match:
+            return False
+        txt = tr("Dopasować sekwencję do klipu ({w}×{h}, {fps} kl/s)?").format(w=w, h=h, fps=fps_label(fps))
+        return QMessageBox.question(self, tr("Ustawienia sekwencji"), txt) == QMessageBox.StandardButton.Yes
+
+    def insert_ref(self, ref: MediaRef, at: int | None = None, track_uid: str | None = None) -> list:
+        if self.doc is None:
+            return []
+        seq = self.seq
+        match = self._should_match(ref)
+        t = self.player.position if at is None and self.player else (at or 0)
+
+        def fn():
+            if match:
+                edit.match_media(seq, ref)
+            clips = seq.insert_media(ref, at=t)
+            self._prefer_track(clips, track_uid)
+            return clips
+        clips = self.doc.edit(tr("Dodaj klip"), fn) or []
+        self.auto_match.discard(seq.uid)
+        if clips:
+            self.timeline.select([c.uid for c in clips])
+            self.status.emit(tr("Dodano: {name} ({dur})").format(
+                name=ref.display_name, dur=format_duration(ticks_to_s(clips[0].duration))))
+            if match:
+                self.preview.set_aspect(seq.width, seq.height)
+                self._fill_combo()
+        return clips
+
+    def _prefer_track(self, clips, track_uid: str | None) -> None:
+        """Upuszczony na konkretną ścieżkę: przenosi tam klip, jeżeli jest miejsce."""
+        if not track_uid or not clips:
+            return
+        want = next((t for t in self.seq.tracks if t.uid == track_uid), None)
+        if want is None:
+            return
+        for c in clips:
+            tr_, _c = edit.find_clip(self.seq, c.uid)
+            if tr_ is None or tr_.kind != want.kind or tr_ is want:
+                continue
+            group = self.seq.tracks_of(want.kind)
+            edit.move(self.seq, [c.uid], 0, group.index(want) - group.index(tr_), linked=False, dtrack_kind=want.kind)
+            break
+
+    def _on_drop(self, payload, t, track_uid) -> None:
+        kind, items = payload
+        if kind == "assets":
+            for aid in items:
+                new = self.insert_asset(aid, t, track_uid)
+                if new:
+                    t = max(c.end for c in new)
+        else:
+            self.insert_paths(items, t, track_uid)
+
+    # ================================================================ transport
+    def seek(self, t: int) -> None:
+        if self.player:
+            self.player.seek(t)
+
+    def go_end(self) -> None:
+        if self.player and self.seq:
+            self.player.pause()
+            self.player.seek(self.seq.duration)
+
+    def _on_position(self, t: int) -> None:
+        self.timeline.set_playhead(t)
+        if self.seq is not None:
+            self.transport.set_time(t, self.seq.duration, self.seq.fps)
+        if self.player is not None and self.player.playing:
+            self.timeline.ensure_visible(t)
+
+    def _on_frame(self, img) -> None:
+        self.preview.set_image(img)
+        if self._fullscreen is not None:
+            self._fullscreen.set_image(img)
+
+    def _on_scrub(self, active: bool) -> None:
+        if active and self.player and self.player.playing:
+            self._resume_after_scrub = True
+            self.player.pause()
+        elif not active and self._resume_after_scrub:
+            self._resume_after_scrub = False
+            self.player.play()
+
+    def _on_doc_changed(self) -> None:
+        if self.player is not None and self.doc is not None and self.sender() is self.doc:
+            self.player.refresh()
+            self.transport.set_time(self.player.position, self.seq.duration, self.seq.fps)
+            self.preview.set_aspect(self.seq.width, self.seq.height)
+        self._update_actions()
+
+    def toggle_fullscreen(self) -> None:
+        if self._fullscreen is not None:
+            self._fullscreen.close()
+            return
+        fs = FullscreenPreview()
+        fs.set_aspect(self.seq.width if self.seq else 16, self.seq.height if self.seq else 9)
+        fs.set_image(self.preview.image)
+        fs.key_pressed.connect(self._fullscreen_key)
+        fs.closed.connect(self._fullscreen_closed)
+        scr = self.window().screen() if self.window() else None
+        if scr is not None:
+            fs.setGeometry(scr.geometry())
+        self._fullscreen = fs
+        fs.showFullScreen()
+        if self.player:
+            self.player.set_scale(1.0)
+
+    def _fullscreen_closed(self) -> None:
+        self._fullscreen = None
+        if self.player:
+            self.player.set_scale(self.transport.quality.currentData())
+
+    def _fullscreen_key(self, e) -> None:
+        seq = QKeySequence(e.keyCombination())
+        for a in self.actions_by_id.values():
+            if any(s.matches(seq) == QKeySequence.SequenceMatch.ExactMatch for s in a.shortcuts()) and a.isEnabled():
+                a.trigger()
+                return
+
+    # ================================================================ edycja
+    def _sel(self) -> list[str]:
+        return sorted(self.timeline.selection)
+
+    def _t(self) -> int:
+        return self.player.position if self.player else 0
+
+    def split_clips(self) -> None:
+        if not self.doc:
+            return
+        sel = self._sel() or None
+        new = self.doc.edit(tr("Podziel klip"), lambda: edit.split(self.seq, self._t(), sel))
+        if not new:
+            self.status.emit(tr("Pod głowicą nie ma klipu do podzielenia."))
+
+    def delete_clips(self, ripple: bool) -> None:
+        if not self.doc:
+            return
+        sel = self._sel()
+        if not sel:
+            return
+        label = tr("Usuń i zamknij lukę") if ripple else tr("Usuń klip")
+        self.doc.edit(label, lambda: edit.delete(self.seq, sel, ripple, self.timeline.linked))
+        self.timeline.clear_selection()
+
+    def trim_to_playhead(self, edge: str) -> None:
+        if not self.doc:
+            return
+        n = self.doc.edit(tr("Przytnij do głowicy"),
+                          lambda: edit.trim_to_playhead(self.seq, self._sel(), self._t(), edge, self.doc.pool))
+        if not n:
+            self.status.emit(tr("Pod głowicą nie ma klipu do przycięcia."))
+
+    def unlink_clips(self) -> None:
+        sel = self._sel()
+        if not self.doc or not sel:
+            return
+
+        def fn():
+            for u in sel:
+                _t, c = edit.find_clip(self.seq, u)
+                if c is not None:
+                    c.link = ""
+        self.doc.edit(tr("Odłącz dźwięk od obrazu"), fn)
+        self.timeline.selection = set(sel)
+        self.timeline.update()
+
+    def toggle_clips(self) -> None:
+        sel = self._sel()
+        if not self.doc or not sel:
+            return
+
+        def fn():
+            clips = [edit.find_clip(self.seq, u)[1] for u in sel]
+            on = not all(c.enabled for c in clips if c)
+            for c in clips:
+                if c:
+                    c.enabled = on
+        self.doc.edit(tr("Włącz / wyłącz klip"), fn)
+
+    def select_all(self) -> None:
+        if self.seq:
+            self.timeline.select([c.uid for _t, c in edit.all_clips(self.seq)])
+
+    def add_marker(self, t: int | None = None) -> None:
+        if not self.doc:
+            return
+        t = self._t() if t is None else t
+        if any(abs(int(m["time"]) - t) < int(frame_ticks(self.seq.fps)) for m in self.seq.markers):
+            return
+        n = len(self.seq.markers) + 1
+        self.doc.edit(tr("Dodaj znacznik"), lambda: edit.add_marker(self.seq, t, tr("Znacznik {n}").format(n=n)))
+        self.status.emit(tr("Znacznik dodany ({n})").format(n=n))
+
+    def rename_marker(self, uid: str) -> None:
+        m = next((m for m in self.seq.markers if m["uid"] == uid), None) if self.seq else None
+        if m is None:
+            return
+        name, ok = QInputDialog.getText(self, tr("Znacznik"), tr("Nazwa"), text=m.get("name", ""))
+        if ok:
+            self.doc.edit(tr("Zmień nazwę znacznika"), lambda: edit.update_marker(self.seq, uid, name=name.strip()))
+
+    def jump_marker(self, direction: int) -> None:
+        if not self.seq:
+            return
+        t = self._t()
+        times = sorted(int(m["time"]) for m in self.seq.markers)
+        cand = [x for x in times if (x > t if direction > 0 else x < t)]
+        if cand:
+            self.seek(cand[0] if direction > 0 else cand[-1])
+
+    def jump_edit(self, direction: int) -> None:
+        if not self.seq:
+            return
+        t = self._t()
+        pts = edit.edit_points(self.seq)
+        cand = [x for x in pts if (x > t if direction > 0 else x < t)]
+        if cand:
+            if self.player:
+                self.player.pause()
+            self.seek(cand[0] if direction > 0 else cand[-1])
+
+    def set_range_point(self, which: int) -> None:
+        if not self.seq:
+            return
+        a, b = self.ranges.get(self.seq.uid, (None, None))
+        t = self._t()
+        if which == 0:
+            a = t
+            if b is not None and b <= a:
+                b = None
+        else:
+            b = t
+            if a is not None and a >= b:
+                a = None
+        self.ranges[self.seq.uid] = (a, b)
+        self.timeline.set_in_out(a, b)
+
+    def clear_range(self) -> None:
+        if self.seq:
+            self.ranges.pop(self.seq.uid, None)
+            self.timeline.set_in_out(None, None)
+
+    def _set_snapping(self, on: bool) -> None:
+        self.timeline.snapping = on
+
+    def _set_linking(self, on: bool) -> None:
+        self.timeline.linked = on
+
+    def _update_actions(self) -> None:
+        has = bool(self.timeline.selection)
+        for aid in ("delete", "ripple_delete", "unlink", "toggle_clip"):
+            self.actions_by_id[aid].setEnabled(has)
+
+    # ================================================================ menu kontekstowe
+    def _context_menu(self, gpos, clip_uid, track_uid, t) -> None:
+        if not self.doc:
+            return
+        m = QMenu(self)
+        A = self.actions_by_id
+        if isinstance(t, tuple) and t[0] == "marker":
+            uid = t[1]
+            m.addAction(tr("Zmień nazwę…"), lambda: self.rename_marker(uid))
+            m.addAction(icon("trash"), tr("Usuń znacznik"),
+                        lambda: self.doc.edit(tr("Usuń znacznik"), lambda: edit.remove_marker(self.seq, uid)))
+        elif clip_uid:
+            for aid in ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "unlink", "toggle_clip"):
+                m.addSeparator() if aid is None else m.addAction(A[aid])
+            _tr, c = edit.find_clip(self.seq, clip_uid)
+            ref = self.doc.pool.get(c.media) if c else None
+            if ref is not None and not ref.missing:
+                from studio_hd.ui.asset_browser import reveal_in_explorer
+                m.addSeparator()
+                m.addAction(icon("folder_open"), tr("Pokaż w folderze"), lambda: reveal_in_explorer(ref.path))
+        elif track_uid and t is None:
+            track = self.doc.track(track_uid)
+            m.addAction(tr("Zmień nazwę ścieżki…"), lambda: self._rename_track(track_uid))
+            tm = m.addMenu(tr("Dodaj ścieżkę"))
+            tm.addAction(icon("film"), tr("Wideo"), lambda: self.add_track("video"))
+            tm.addAction(icon("layers"), tr("Nakładki"), lambda: self.add_track("overlay"))
+            tm.addAction(icon("music"), tr("Audio"), lambda: self.add_track("audio"))
+            a = m.addAction(icon("trash"), tr("Usuń ścieżkę"),
+                            lambda: self.doc.edit(tr("Usuń ścieżkę"), lambda: edit.remove_track(self.seq, track_uid)))
+            a.setEnabled(track is not None and not track.clips)
+        elif track_uid:
+            m.addAction(tr("Zamknij lukę"),
+                        lambda: self.doc.edit(tr("Zamknij lukę"), lambda: edit.close_gap(self.seq, track_uid, t)))
+            m.addAction(icon("flag"), tr("Dodaj znacznik tutaj"), lambda: self.add_marker(t))
+        if not m.isEmpty():
+            m.exec(gpos)
+
+    def _rename_track(self, uid: str) -> None:
+        track = self.doc.track(uid) if self.doc else None
+        if track is None:
+            return
+        name, ok = QInputDialog.getText(self, tr("Ścieżka"), tr("Nazwa"), text=track.name)
+        if ok and name.strip():
+            self.doc.edit(tr("Zmień nazwę ścieżki"), lambda: setattr(self.doc.track(uid), "name", name.strip()))

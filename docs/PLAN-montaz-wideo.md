@@ -139,12 +139,29 @@ z listą źródeł.
 - Testy: `tests/test_video_media.py` (21).
 - Do sprawdzenia przy pakowaniu (etap 11): PyAV w wersji z instalatora (hook PyInstallera istnieje).
 
-### Etap 2 – Oś czasu i odtwarzacz (≈3 tyg.)
-- Tryb Wideo: podgląd na środku, oś czasu pod spodem, zakładki w stylu Filmory z lewej.
-- Ścieżki wideo/nakładek (**10+** bez spadku płynności osi), ścieżki audio; mute/blokada/ukrycie, zwijanie ścieżek.
-- Cięcie, przycinanie krawędzi, ripple delete, przyciąganie, powiększanie osi, klatka po klatce, cofanie.
-- **Znaczniki skrótem w trakcie odtwarzania** (bez zatrzymywania), panel znaczników z nazwą/kolorem, skok do znacznika.
-- Odtwarzanie z dźwiękiem, synchronizacja A/V, pełny ekran, jakość podglądu.
+### Etap 2 – Oś czasu i odtwarzacz ✅ zrobiony 2026-11-20
+- ✅ Tryb Wideo w tym samym oknie i projekcie: przełącznik *Tryb Grafika / Tryb Wideo* (pasek, menu Widok),
+  menu **Wideo**; w trybie Wideo akcje grafiki są ukryte (ich skróty nie kolidują). Dwuklik na wideo w bibliotece
+  przełącza tryb i wstawia klip w miejscu głowicy; przeciąganie z biblioteki i z Eksploratora na oś czasu.
+- ✅ Sekwencje: kilka w projekcie (np. odcinek 16:9 i Shorts 9:16), presety, ustawienia, automatyczne dopasowanie
+  pierwszej sekwencji do pierwszego klipu (dla sekwencji ustawionej ręcznie – pytanie).
+- ✅ Edycja (`video/edit.py`, `video/document.py`): podział, usuwanie, ripple delete, przesuwanie (także między
+  ścieżkami), przycinanie krawędzi (Shift = ripple) i do głowicy, zamykanie luk, odłączanie dźwięku, wyłączanie klipu,
+  przyciąganie (krawędzie, głowica, znaczniki, zakres), łączenie obraz+dźwięk. Cofanie: jedna zmiana = jeden wpis
+  (przeciąganie liczy się od stanu sprzed chwytu).
+- ✅ Oś czasu (`ui/video/timeline_view.py`): miniatury z klatek kluczowych (atlas w cache, ~7 s na 47 min),
+  fale dźwięku, nagłówki (ukryj/wycisz/blokada/głos), linijka z timecode, zakres I/O, zaznaczanie ramką,
+  Ctrl+kółko = zoom. 12 ścieżek / 1200 klipów: rysowanie ≤ 9 ms.
+- ✅ **Znaczniki skrótem M w trakcie odtwarzania** (bez zatrzymywania), panel znaczników (nazwa, kolor, usuwanie),
+  skok do następnego/poprzedniego.
+- ✅ Odtwarzanie (`video/decoder.py`, `compositor.py`, `playback.py`): dekodowanie sekwencyjne (seek tylko przy skoku),
+  wątek renderujący, dźwięk w osobnym wątku (QAudioSink) jako zegar – synchronizacja A/V; J/K/L, klatka po klatce,
+  pełny ekran (Alt+Enter), jakość podglądu Pełna/½/¼. Pomiar na nagraniu OBS 1080p60: render 254 kl/s (pełna)
+  / 640 kl/s (½), skok 65 ms, odtwarzanie równe 60 kl/s.
+- ✅ Skróty: schemat Filmora (domyślny) i Camtasia (menu Wideo → Schemat skrótów).
+- Testy: `test_video_edit.py` (13), `test_video_decoder.py` (6), `test_video_ui.py` (10); cały zestaw 120.
+- Przesunięte: zwijanie/wysokość ścieżek i dźwięk przy przewijaniu (scrub audio) → etap 5; zakres I/O jest na razie
+  tylko w sesji (zapis w projekcie razem z eksportem zakresu – etap 3).
 
 ### Etap 3 – Eksport MP4 1080p60 (≈1,5 tyg.)
 - Presety: YouTube 1080p60 (16:9), Shorts/Rolki 1080×1920 60 fps; jakość, szacowany rozmiar pliku.
