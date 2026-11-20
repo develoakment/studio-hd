@@ -464,6 +464,15 @@ class SettingsDialog(QDialog):
         self.rulers = QCheckBox(tr("Pokaż linijki"))
         self.rulers.setChecked(settings.value("rulers", True) in (True, "true"))
         form.addRow("", self.rulers)
+        self.video_limit = QSpinBox()
+        self.video_limit.setRange(0, 100_000)
+        self.video_limit.setSingleStep(50)
+        self.video_limit.setSuffix(" MB")
+        self.video_limit.setSpecialValueText(tr("bez limitu"))
+        self.video_limit.setValue(int(float(settings.value("video/limit_mb", 0) or 0)))
+        self.video_limit.setToolTip(tr("Domyślny limit rozmiaru pliku przy eksporcie wideo (0 = bez limitu). "
+                                       "Można go zmienić w oknie eksportu."))
+        form.addRow(tr("Eksport wideo – limit rozmiaru"), self.video_limit)
         lay.addLayout(form)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
@@ -477,6 +486,7 @@ class SettingsDialog(QDialog):
         s.setValue("autosave_min", self.autosave.value())
         s.setValue("snap", self.snap.isChecked())
         s.setValue("rulers", self.rulers.isChecked())
+        s.setValue("video/limit_mb", self.video_limit.value())
 
 
 # ---------------------------------------------------------------- batch tools

@@ -48,6 +48,8 @@ from studio_hd.ui.widgets import ColorButton, SliderSpin, push_recent_color
 log = logging.getLogger(__name__)
 
 ITEMS_MIME = "application/x-studiohd-items"
+EXPORT_BTN_CSS = ("QToolButton{background:#7c5cff;color:white;font-weight:600;padding:5px 12px;}"
+                  "QToolButton:hover{background:#8f74ff;}")
 
 SHORTCUTS_HELP = [
     ("V", "Zaznaczanie"), ("H / Spacja", "Rączka (przesuwanie widoku)"), ("U", "Kształty"), ("T", "Tekst"),
@@ -399,7 +401,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_about)
 
     def _build_toolbars(self):
-        top = QToolBar(tr("Główny pasek"))
+        top = self.top_bar = QToolBar(tr("Główny pasek"))
         top.setObjectName("TopBar")
         top.setMovable(False)
         top.setIconSize(QSize(20, 20))
@@ -431,8 +433,7 @@ class MainWindow(QMainWindow):
         exp = QToolButton()
         exp.setDefaultAction(self.a_export)
         exp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        exp.setStyleSheet("QToolButton{background:#7c5cff;color:white;font-weight:600;padding:5px 12px;}"
-                          "QToolButton:hover{background:#8f74ff;}")
+        exp.setStyleSheet(EXPORT_BTN_CSS)
         self.export_btn_action = top.addWidget(exp)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, top)
         self.addToolBarBreak()
@@ -653,10 +654,26 @@ class MainWindow(QMainWindow):
             self.video.dirty_changed.connect(self._update_title)
             self.video.sequences_changed.connect(self._update_title)
             self.video.fill_menu(self.video_menu)
+            self.video.frame_to_graphics.connect(self._frame_to_graphics)
+            vexp = QToolButton()
+            vexp.setDefaultAction(self.video.actions_by_id["export"])
+            vexp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            vexp.setText(tr("Eksportuj wideo"))
+            vexp.setStyleSheet(EXPORT_BTN_CSS)
+            set_tip(vexp, "Eksportuj wideo…")
+            self.video_export_btn_action = self.top_bar.insertWidget(self.export_btn_action, vexp)
+            self.video_export_btn_action.setVisible(self.mode == "video")
             self.center_stack.addWidget(self.video)
             if self.project is not None:
                 self.video.set_project(self.project, self.undo_group)
         return self.video
+
+    def _frame_to_graphics(self, aid: int) -> None:
+        """Klatka z filmu jako tło miniatury: przejście do trybu Grafika i wstawienie obrazu."""
+        self.set_mode("graphics")
+        if self.scene is not None:
+            self.insert_asset(aid)
+            self.statusBar().showMessage(tr("Klatka wstawiona do miniatury – jest też w bibliotece."), 5000)
 
     def set_mode(self, mode: str) -> None:
         """Przełącza tryb Grafika / Wideo (ten sam projekt .shd)."""
@@ -686,6 +703,8 @@ class MainWindow(QMainWindow):
         self.zoom_label.setVisible(not video)
         self.pos_label.setVisible(not video)
         self.video_menu.menuAction().setVisible(video)
+        if getattr(self, "video_export_btn_action", None) is not None:
+            self.video_export_btn_action.setVisible(video)
         self.center_stack.setCurrentIndex(1 if video else 0)
         (self.a_mode_video if video else self.a_mode_gfx).setChecked(True)
         if video:

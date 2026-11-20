@@ -36,10 +36,14 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "toggle_clip": ("Włącz / wyłącz klip", "Shift+E", "Shift+E"),
     "select_all": ("Zaznacz wszystkie klipy", "Ctrl+A", "Ctrl+A"),
     "fullscreen": ("Pełny ekran", "Alt+Return", "Alt+Return"),
+    "export": ("Eksportuj wideo…", "Ctrl+E", ("Ctrl+E", "Ctrl+Shift+P")),
+    "save_frame": ("Zapisz klatkę jako PNG…", "Ctrl+Alt+S", "Ctrl+Alt+S"),
+    "frame_to_thumb": ("Wyślij klatkę do miniatury", "Ctrl+Alt+T", "Ctrl+Alt+T"),
+    "export_voice": ("Eksportuj głos do WAV…", "", ""),
 }
 
 
 def keys_for(action: str, scheme: str) -> list[str]:
     _label, filmora, camtasia = KEYS[action]
     k = camtasia if scheme == "camtasia" else filmora
-    return list(k) if isinstance(k, tuple) else [k]
+    return [x for x in (k if isinstance(k, tuple) else (k,)) if x]

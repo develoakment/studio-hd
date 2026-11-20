@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import os
+import tempfile
+import threading
 from fractions import Fraction
+from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog,
-                               QLineEdit, QMenu, QMessageBox, QSizePolicy, QSpinBox, QSplitter, QTabWidget,
-                               QToolBar, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+                               QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QProgressDialog, QSizePolicy,
+                               QSpinBox, QSplitter, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
@@ -19,10 +22,12 @@ from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, Transpo
 from studio_hd.ui.video.timeline_view import TimelinePanel
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import edit
+from studio_hd.video import export as vexport
+from studio_hd.video.compositor import Compositor
 from studio_hd.video.document import SequenceDocument
 from studio_hd.video.media import MediaError, format_duration
 from studio_hd.video.playback import Player
-from studio_hd.video.timeline import MediaRef, Sequence, frame_ticks, ticks_to_s
+from studio_hd.video.timeline import MediaRef, Sequence, frame_ticks, snap_to_frame, ticks_to_s
 
 SEQ_PRESETS = [
     ("YouTube 16:9 – 1080p 60 kl/s", 1920, 1080, Fraction(60)),
@@ -123,6 +128,7 @@ class VideoWorkspace(QWidget):
     active_stack_changed = Signal(object)        # QUndoStack bieżącej sekwencji
     dirty_changed = Signal()
     sequences_changed = Signal()                 # dodanie/usunięcie sekwencji (zmiana struktury projektu)
+    frame_to_graphics = Signal(int)              # id assetu z klatką – główne okno wstawia ją do miniatury
 
     def __init__(self, lib=None, settings: QSettings | None = None, parent=None, audio: bool | None = None):
         super().__init__(parent)
@@ -137,7 +143,6 @@ class VideoWorkspace(QWidget):
         self.visuals = MediaVisuals(self)
         self.auto_match: set[str] = set()       # sekwencje utworzone automatycznie – dopasowanie bez pytania
         self.ask_match = True
-        self.ranges: dict[str, tuple] = {}
         self._fullscreen: FullscreenPreview | None = None
         self._resume_after_scrub = False
         self.scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
@@ -250,6 +255,10 @@ class VideoWorkspace(QWidget):
         V("toggle_clip", self.toggle_clips, "eye")
         V("select_all", self.select_all)
         V("fullscreen", self.toggle_fullscreen, "fullscreen")
+        V("export", self.export_video, "export")
+        V("save_frame", self.save_frame, "image")
+        V("frame_to_thumb", self.frame_to_thumbnail, "image")
+        V("export_voice", self.export_voice, "mic")
         self.apply_scheme(self.scheme)
 
     def apply_scheme(self, scheme: str) -> None:
@@ -297,6 +306,9 @@ class VideoWorkspace(QWidget):
     def fill_menu(self, m: QMenu) -> None:
         """Menu „Wideo” w głównym oknie."""
         A = self.actions_by_id
+        for aid in ("export", "export_voice", "save_frame", "frame_to_thumb"):
+            m.addAction(A[aid])
+        m.addSeparator()
         m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
         m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
         m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
@@ -329,7 +341,6 @@ class VideoWorkspace(QWidget):
         self.docs = {}
         self.doc = None
         self.auto_match = set()
-        self.ranges = {}
         if project is None:
             self.timeline.set_document(None)
             self.markers.set_document(None)
@@ -349,6 +360,8 @@ class VideoWorkspace(QWidget):
             self._add_doc(seq)
         self._fill_combo()
         self.set_current(0)
+        # sprawdzenie koderów (ok. 1–2 s) w tle, żeby okno eksportu otwierało się od razu
+        threading.Thread(target=vexport.available_encoders, name="studiohd-encoders", daemon=True).start()
 
     def _add_doc(self, seq: Sequence) -> SequenceDocument:
         doc = SequenceDocument(seq, self.project.media, self)
@@ -377,8 +390,7 @@ class VideoWorkspace(QWidget):
         self.doc = self.docs[seq.uid]
         self.timeline.set_document(self.doc)
         self.markers.set_document(self.doc)
-        rng = self.ranges.get(seq.uid, (None, None))
-        self.timeline.set_in_out(*rng)
+        self.timeline.set_in_out(seq.in_point, seq.out_point)
         self.player.set_sequence(seq)
         self.preview.set_aspect(seq.width, seq.height)
         self._fill_combo()
@@ -721,7 +733,7 @@ class VideoWorkspace(QWidget):
     def set_range_point(self, which: int) -> None:
         if not self.seq:
             return
-        a, b = self.ranges.get(self.seq.uid, (None, None))
+        a, b = self.seq.in_point, self.seq.out_point
         t = self._t()
         if which == 0:
             a = t
@@ -731,13 +743,20 @@ class VideoWorkspace(QWidget):
             b = t
             if a is not None and a >= b:
                 a = None
-        self.ranges[self.seq.uid] = (a, b)
-        self.timeline.set_in_out(a, b)
+        self._store_range(a, b)
 
     def clear_range(self) -> None:
         if self.seq:
-            self.ranges.pop(self.seq.uid, None)
-            self.timeline.set_in_out(None, None)
+            self._store_range(None, None)
+
+    def _store_range(self, a, b) -> None:
+        """Zakres I/O jest zapisywany w projekcie, ale nie w historii cofania (jak w Filmorze)."""
+        if (a, b) != (self.seq.in_point, self.seq.out_point):
+            self.seq.in_point, self.seq.out_point = a, b
+            if self.project is not None:
+                self.project.mark_structure_dirty()
+                self.dirty_changed.emit()
+        self.timeline.set_in_out(a, b)
 
     def _set_snapping(self, on: bool) -> None:
         self.timeline.snapping = on
@@ -786,6 +805,142 @@ class VideoWorkspace(QWidget):
             m.addAction(icon("flag"), tr("Dodaj znacznik tutaj"), lambda: self.add_marker(t))
         if not m.isEmpty():
             m.exec(gpos)
+
+    # ================================================================ eksport
+    def _pause(self) -> None:
+        if self.player is not None:
+            self.player.pause()
+
+    def export_video(self) -> None:
+        if not self.doc or not self.project:
+            return
+        self._pause()
+        if self.seq.duration <= 0:
+            self.status.emit(tr("Sekwencja jest pusta – nie ma czego eksportować."))
+            return
+        from studio_hd.ui.video.export_dialog import VideoExportDialog
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            dlg = VideoExportDialog(self.seq, self.project.media, self.project.name, self.settings, self)
+        finally:
+            QApplication.restoreOverrideCursor()
+        dlg.exec()
+        if dlg.result_info is not None:
+            self.status.emit(tr("Wyeksportowano: {path}").format(path=dlg.result_info.path))
+
+    def render_frame(self, t: int | None = None):
+        """Klatka sekwencji w pełnej rozdzielczości (QImage) – tak jak w eksporcie."""
+        seq = self.seq
+        t = snap_to_frame(self._t() if t is None else t, seq.fps)
+        t = min(t, max(0, seq.duration - frame_ticks(seq.fps)))
+        comp = Compositor(self.project.media, export=True)
+        try:
+            return comp.render(seq, t, size=(seq.width, seq.height))
+        finally:
+            comp.close()
+
+    def _frame_name(self) -> str:
+        from studio_hd.ui.video.export_dialog import safe_name
+        tc = format_duration(ticks_to_s(self._t())).replace(":", ".")
+        base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
+        return safe_name(f"{base} - {tc}")
+
+    def save_frame(self) -> None:
+        if not self.doc:
+            return
+        self._pause()
+        from studio_hd.ui.video.export_dialog import default_dir
+        d = self.settings.value("video/frame_dir", "") or default_dir(self.settings)
+        path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz klatkę jako PNG"),
+                                              str(Path(d) / f"{self._frame_name()}.png"), "PNG (*.png)")
+        if path:
+            self.save_frame_to(path)
+
+    def save_frame_to(self, path: str) -> bool:
+        if not path.lower().endswith(".png"):
+            path += ".png"
+        if self.render_frame().save(path, "PNG"):
+            self.settings.setValue("video/frame_dir", str(Path(path).parent))
+            self.status.emit(tr("Zapisano klatkę: {path}").format(path=path))
+            return True
+        QMessageBox.warning(self, tr("Zapisz klatkę jako PNG"), tr("Nie udało się zapisać pliku."))
+        return False
+
+    def frame_to_thumbnail(self) -> None:
+        """Bieżąca klatka trafia do biblioteki (jako tło) i do edytora grafiki."""
+        if not self.doc or self.lib is None:
+            return
+        self._pause()
+        fd, tmp = tempfile.mkstemp(suffix=".png", prefix="studiohd_frame_")
+        os.close(fd)
+        try:
+            if not self.render_frame().save(tmp, "PNG"):
+                self.status.emit(tr("Nie udało się zapisać pliku."))
+                return
+            aid = self.lib.add_file(tmp, kind="background", name=self._frame_name(), tags=("klatka",))
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        if aid is None:
+            self.status.emit(tr("Nie udało się dodać klatki do biblioteki."))
+            return
+        self.frame_to_graphics.emit(aid)
+
+    def voice_tracks(self) -> set[str]:
+        return {t.uid for t in self.seq.tracks_of("audio") if t.voice} if self.seq else set()
+
+    def export_voice(self) -> None:
+        """Ścieżki oznaczone jako głos → WAV (np. do tłumaczenia albo napisów w zewnętrznym programie)."""
+        if not self.doc:
+            return
+        self._pause()
+        if not self.voice_tracks():
+            QMessageBox.information(self, tr("Eksportuj głos do WAV"), tr(
+                "Żadna ścieżka nie jest oznaczona jako głos. Kliknij ikonę mikrofonu w nagłówku ścieżki audio "
+                "z Twoim głosem i spróbuj ponownie."))
+            return
+        from studio_hd.ui.video.export_dialog import default_dir, safe_name
+        base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
+        name = safe_name(f"{base} - " + tr("głos"))
+        path, _ = QFileDialog.getSaveFileName(self, tr("Eksportuj głos do WAV"),
+                                              str(Path(default_dir(self.settings)) / f"{name}.wav"), "WAV (*.wav)")
+        if path:
+            self.export_voice_to(path)
+
+    def export_voice_to(self, path: str) -> str | None:
+        """Eksport głosu z oknem postępu (zakres I/O, gdy jest ustawiony). Zwraca ścieżkę pliku albo None."""
+        from studio_hd.ui.video.export_dialog import ExportRunner
+        if not path.lower().endswith(".wav"):
+            path += ".wav"
+        seq = self.seq
+        a = seq.in_point or 0
+        b = seq.out_point if seq.out_point is not None else seq.duration
+        pd = QProgressDialog(tr("Eksport głosu…"), tr("Anuluj"), 0, 1000, self)
+        pd.setWindowTitle(tr("Eksportuj głos do WAV"))
+        pd.setWindowModality(Qt.WindowModality.WindowModal)
+        pd.setMinimumDuration(400)
+        runner = ExportRunner(self)
+        result: dict = {}
+        runner.progress.connect(lambda f, n, _e, _s: pd.setValue(int(1000 * f / max(1, n))))
+        runner.finished.connect(lambda p: result.update(path=p))
+        runner.failed.connect(lambda m: result.update(error=m))
+        runner.cancelled.connect(lambda: result.update(cancelled=True))
+        pd.canceled.connect(runner.cancel_event.set)
+        voice, media = self.voice_tracks(), self.project.media
+        runner.start(lambda progress, cancel: vexport.export_audio_wav(
+            seq, media, path, voice, a, b, cancel=cancel, progress=progress))
+        while runner.running:
+            QApplication.processEvents()
+            runner.thread.join(0.02)
+        QApplication.processEvents()
+        pd.reset()
+        pd.deleteLater()
+        runner.deleteLater()
+        if "path" in result:
+            self.status.emit(tr("Zapisano głos: {path}").format(path=result["path"]))
+            return result["path"]
+        if "error" in result:
+            QMessageBox.warning(self, tr("Eksportuj głos do WAV"), result["error"])
+        return None
 
     def _rename_track(self, uid: str) -> None:
         track = self.doc.track(uid) if self.doc else None

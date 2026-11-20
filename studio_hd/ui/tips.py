@@ -220,6 +220,23 @@ TIPS: dict[str, str] = {
     "Zablokuj ścieżkę": "Blokuje ścieżkę – jej klipów nie można przesuwać ani przycinać.",
     "Wycisz ścieżkę": "Wycisza dźwięk ścieżki.",
     "Ścieżka z głosem": "Oznacza ścieżkę z głosem (mikrofon) – do napisów i eksportu głosu do tłumaczenia.",
+    # --- eksport wideo
+    "Eksportuj wideo": "Zapisuje sekwencję (albo zakres początek–koniec) jako film MP4 gotowy na YouTube.",
+    "Eksportuj głos do WAV": "Zapisuje same ścieżki oznaczone jako głos do pliku WAV – np. do tłumaczenia "
+                             "albo przygotowania napisów w innym programie.",
+    "Zapisz klatkę jako PNG": "Zapisuje bieżącą klatkę w pełnej rozdzielczości do pliku PNG.",
+    "Wyślij klatkę do miniatury": "Dodaje bieżącą klatkę do biblioteki i wstawia ją jako tło miniatury w trybie Grafika.",
+    "Wybierz plik wideo": "Wybierz folder i nazwę pliku MP4.",
+    "Zakres eksportu": "Cała sekwencja albo tylko zakres zaznaczony klawiszami I i O.",
+    "Rozdzielczość pliku": "Rozdzielczość filmu – jak sekwencja albo mniejsza (np. 720p na szybki podgląd).",
+    "Jakość eksportu": "Wysoka – najlepszy obraz; Standardowa – mniejszy plik; Mała – do szybkiego wysłania.",
+    "Koder wideo": "Automatycznie wybiera najszybszy działający koder: karta graficzna (NVENC, AMF, Quick Sync), "
+                   "potem procesor (x264) i Windows Media Foundation.",
+    "Limit rozmiaru pliku wideo": "Film zmieści się w podanym rozmiarze (np. limit Discorda) – jakość "
+                                  "dopasowuje się do długości filmu.",
+    "Odtwórz film": "Otwiera gotowy film w domyślnym odtwarzaczu.",
+    "Anuluj eksport": "Przerywa eksport (niedokończony plik jest usuwany) albo zamyka okno.",
+    "Pokaż w folderze": "Otwiera folder z plikiem i zaznacza go.",
 }
 for _label in ("Prostokąt", "Elipsa", "Trójkąt", "Linia", "Strzałka", "Strzałka podwójna", "Gwiazda", "Wielokąt",
                "Dymek", "Odznaka / wybuch", "Serce", "Ptaszek", "Krzyżyk"):

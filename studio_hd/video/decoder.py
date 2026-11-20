@@ -22,10 +22,11 @@ MAX_READERS = 16            # otwartych plików na pulę
 class VideoReader:
     """Klatki jednego pliku jako tablice BGRA (H×W×4, uint8), przeskalowane w swscale."""
 
-    def __init__(self, path: str | Path, info: MediaInfo):
+    def __init__(self, path: str | Path, info: MediaInfo, interpolation: str = "BILINEAR"):
         if not info.has_video:
             raise MediaError("Plik nie zawiera obrazu")
         self.path, self.info = str(path), info
+        self.interpolation = interpolation
         self.c = _open(path)
         self.vs = next(s for s in self.c.streams.video if not (s.disposition & 1024))
         self.vs.thread_type = "AUTO"
@@ -92,6 +93,13 @@ class VideoReader:
                 return fr
             prev = fr
 
+    def av_frame(self, t: float):
+        """Zdekodowana klatka (av.VideoFrame, YUV z pliku) widoczna w chwili ``t`` – do eksportu bez składania."""
+        fr = self._decode_to(t)
+        if fr is None:
+            raise MediaError("Nie udało się zdekodować klatki")
+        return fr
+
     def frame(self, t: float, width: int, height: int) -> np.ndarray:
         """Klatka w chwili ``t`` (sekundy od początku pliku) przeskalowana do ``width``×``height`` (przed obrotem)."""
         idx = self.index_of(t)
@@ -106,7 +114,7 @@ class VideoReader:
         rot = self.info.rotation % 360
         w, h = (height, width) if rot % 180 else (width, height)
         arr = fr.reformat(width=max(2, w), height=max(2, h), format="bgra", src_colorspace=self.cs,
-                          interpolation="BILINEAR").to_ndarray()
+                          interpolation=self.interpolation).to_ndarray()
         if rot:
             arr = np.rot90(arr, rot // 90)
         arr = np.ascontiguousarray(arr)          # wiersze z wyrównaniem → ciągła pamięć dla QImage i cache

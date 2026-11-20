@@ -1,0 +1,347 @@
+"""Okno eksportu wideo: plik, zakres, rozdzielczość, jakość, koder, limit rozmiaru; postęp i anulowanie."""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
+                               QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QToolButton, QVBoxLayout,
+                               QWidget)
+
+from studio_hd.i18n import tr
+from studio_hd.ui.icons import icon
+from studio_hd.ui.tips import set_tip
+from studio_hd.video import export as E
+from studio_hd.video.media import format_duration
+from studio_hd.video.timeline import MediaPool, Sequence, ticks_to_s
+
+
+def _fmt_size(n: int) -> str:
+    if n >= 1_000_000_000:
+        return f"{n / 1e9:.2f} GB".replace(".", ",")
+    return f"{n / 1e6:.0f} MB" if n >= 10_000_000 else f"{n / 1e6:.1f} MB".replace(".", ",")
+
+
+def _clock(seconds: float) -> str:
+    s = int(max(0, seconds) + 0.5)
+    h, rem = divmod(s, 3600)
+    m, sec = divmod(rem, 60)
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
+def safe_name(text: str) -> str:
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", text).strip(" .") or "film"
+
+
+def default_dir(settings: QSettings) -> str:
+    d = settings.value("video/export_dir", "") or ""
+    if d and Path(d).is_dir():
+        return d
+    return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation) or str(Path.home())
+
+
+class ExportRunner(QObject):
+    """Eksport w zwykłym wątku Pythona (Media Foundation wymaga COM w trybie MTA – inaczej niż wątek GUI Qt)."""
+
+    progress = Signal(int, int, float, float)       # klatka, wszystkie, pozostało (s), kl/s
+    finished = Signal(object)                       # ExportResult
+    failed = Signal(str)
+    cancelled = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cancel_event = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    @property
+    def running(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self, fn, *args) -> None:
+        self.cancel_event.clear()
+
+        def run():
+            try:
+                res = fn(*args, progress=lambda *a: self.progress.emit(*a), cancel=self.cancel_event)
+            except E.ExportCancelled:
+                self.cancelled.emit()
+            except E.ExportError as e:
+                self.failed.emit(tr(str(e)))
+            except Exception as e:  # noqa: BLE001
+                self.failed.emit(f"{type(e).__name__}: {e}")
+            else:
+                self.finished.emit(res)
+        self.thread = threading.Thread(target=run, name="studiohd-export", daemon=True)
+        self.thread.start()
+
+    def cancel(self, wait: float = 10.0) -> None:
+        self.cancel_event.set()
+        if self.thread is not None:
+            self.thread.join(wait)
+
+
+class VideoExportDialog(QDialog):
+    def __init__(self, seq: Sequence, pool: MediaPool, project_name: str, settings: QSettings, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Eksport wideo"))
+        self.setMinimumWidth(560)
+        self.seq, self.pool, self.settings = seq, pool, settings
+        self.result_info: E.ExportResult | None = None
+        self.runner = ExportRunner(self)
+        self.runner.progress.connect(self._on_progress)
+        self.runner.finished.connect(self._on_finished)
+        self.runner.failed.connect(self._on_failed)
+        self.runner.cancelled.connect(self._on_cancelled)
+        self._t0 = 0.0
+
+        lay = QVBoxLayout(self)
+        form = QFormLayout()
+        row = QHBoxLayout()
+        name = safe_name(f"{project_name} - {seq.name}" if project_name else seq.name)
+        self.path = QLineEdit(str(Path(default_dir(settings)) / f"{name}.mp4"))
+        row.addWidget(self.path, 1)
+        self.b_browse = QToolButton()
+        self.b_browse.setIcon(icon("open"))
+        set_tip(self.b_browse, "Wybierz plik wideo")
+        self.b_browse.clicked.connect(self._browse)
+        row.addWidget(self.b_browse)
+        form.addRow(tr("Plik"), row)
+
+        self.range = QComboBox()
+        self.range.addItem(tr("Cała sekwencja") + f"  ({format_duration(ticks_to_s(seq.duration))})", "all")
+        has_range = seq.in_point is not None or seq.out_point is not None
+        a, b_ = self._io()
+        self.range.addItem(tr("Zakres I/O") + (f"  ({format_duration(ticks_to_s(b_ - a))})" if has_range else ""), "io")
+        if not has_range:
+            self.range.model().item(1).setEnabled(False)
+        else:
+            self.range.setCurrentIndex(1)
+        set_tip(self.range, "Zakres eksportu")
+        form.addRow(tr("Zakres"), self.range)
+
+        self.res = QComboBox()
+        short = min(seq.width, seq.height)
+        self.res.addItem(tr("Jak sekwencja") + f" – {seq.width}×{seq.height}", None)
+        for hh in (2160, 1440, 1080, 720):
+            if hh < short:
+                w, h = E.output_size(seq, hh)
+                self.res.addItem(f"{w}×{h}", hh)
+        set_tip(self.res, "Rozdzielczość pliku")
+        form.addRow(tr("Rozdzielczość"), self.res)
+        from studio_hd.ui.video.workspace import fps_label
+        form.addRow(tr("Klatki na sekundę"), QLabel(f"{fps_label(seq.fps)} " + tr("(jak sekwencja)")))
+
+        self.quality = QComboBox()
+        for q in E.QUALITIES:
+            self.quality.addItem(tr(E.QUALITY_LABELS[q]), q)
+        self.quality.setCurrentIndex(max(0, self.quality.findData(settings.value("video/quality", "high"))))
+        set_tip(self.quality, "Jakość eksportu")
+        form.addRow(tr("Jakość"), self.quality)
+
+        self.encoder = QComboBox()
+        names = E.available_encoders()
+        best = names[0] if names else None
+        self.encoder.addItem(tr("Automatycznie") + (f" – {E.ENCODER_BY_NAME[best].label}" if best else ""), None)
+        for n in names:
+            self.encoder.addItem(tr(E.ENCODER_BY_NAME[n].label), n)
+        set_tip(self.encoder, "Koder wideo")
+        form.addRow(tr("Koder"), self.encoder)
+
+        lim_row = QHBoxLayout()
+        self.limit_on = QCheckBox(tr("Limit rozmiaru pliku"))
+        set_tip(self.limit_on, "Limit rozmiaru pliku wideo")
+        self.limit = QDoubleSpinBox()
+        self.limit.setRange(1, 100_000)
+        self.limit.setDecimals(0)
+        self.limit.setSuffix(" MB")
+        lim = float(settings.value("video/limit_mb", 0) or 0)
+        self.limit.setValue(lim or 500)
+        self.limit_on.setChecked(lim > 0)
+        self.limit.setEnabled(lim > 0)
+        self.limit_on.toggled.connect(self.limit.setEnabled)
+        lim_row.addWidget(self.limit_on)
+        lim_row.addWidget(self.limit)
+        lim_row.addStretch(1)
+        form.addRow("", lim_row)
+        self.estimate = QLabel()
+        self.estimate.setStyleSheet("color:#9a9aab;")
+        form.addRow(tr("Szacowany rozmiar"), self.estimate)
+        form.addRow(tr("Dźwięk"), QLabel("AAC 192 kb/s, 48 kHz " + tr("stereo")))
+        lay.addLayout(form)
+        for w in (self.range, self.res, self.quality):
+            w.currentIndexChanged.connect(self._update_estimate)
+        self.limit_on.toggled.connect(self._update_estimate)
+        self.limit.valueChanged.connect(self._update_estimate)
+
+        self.progress_box = QWidget()
+        pl = QVBoxLayout(self.progress_box)
+        pl.setContentsMargins(0, 8, 0, 0)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        pl.addWidget(self.bar)
+        pl.addWidget(self.status)
+        self.progress_box.setVisible(False)
+        lay.addWidget(self.progress_box)
+
+        btns = QHBoxLayout()
+        self.b_folder = QPushButton(icon("folder_open"), tr("Pokaż w folderze"))
+        set_tip(self.b_folder, "Pokaż w folderze")
+        self.b_folder.clicked.connect(self._reveal)
+        self.b_open = QPushButton(icon("play"), tr("Odtwórz film"))
+        set_tip(self.b_open, "Odtwórz film")
+        self.b_open.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.result_info.path)))
+        for b in (self.b_folder, self.b_open):
+            b.setVisible(False)
+            btns.addWidget(b)
+        btns.addStretch(1)
+        self.b_export = QPushButton(icon("export"), tr("Eksportuj"))
+        self.b_export.setObjectName("Primary")
+        set_tip(self.b_export, "Eksportuj wideo")
+        self.b_export.clicked.connect(self.start)
+        self.b_close = QPushButton(tr("Anuluj"))
+        set_tip(self.b_close, "Anuluj eksport")
+        self.b_close.clicked.connect(self._close_or_cancel)
+        btns.addWidget(self.b_export)
+        btns.addWidget(self.b_close)
+        lay.addLayout(btns)
+        self._form_widgets = [self.path, self.range, self.res, self.quality, self.encoder, self.limit_on, self.limit, self.b_browse]
+        self._update_estimate()
+        if not names:
+            self.b_export.setEnabled(False)
+            self.estimate.setText(tr("Nie znaleziono działającego kodera H.264."))
+
+    # ------------------------------------------------------------------ ustawienia
+    def _io(self) -> tuple[int, int]:
+        a = self.seq.in_point or 0
+        b = self.seq.out_point if self.seq.out_point is not None else self.seq.duration
+        return a, max(a, min(b, self.seq.duration))
+
+    def span(self) -> tuple[int, int]:
+        return self._io() if self.range.currentData() == "io" else (0, self.seq.duration)
+
+    def job(self) -> E.ExportJob:
+        a, b = self.span()
+        return E.ExportJob(self.seq, self.pool, self.path.text().strip(), a, b, self.res.currentData(),
+                           self.quality.currentData(), self.encoder.currentData(),
+                           self.limit.value() if self.limit_on.isChecked() else 0.0)
+
+    def _update_estimate(self, *_a) -> None:
+        a, b = self.span()
+        secs = ticks_to_s(b - a)
+        w, h = E.output_size(self.seq, self.res.currentData())
+        lim = self.limit.value() if self.limit_on.isChecked() else 0
+        est = E.estimate_bytes(w, h, float(self.seq.fps), secs, self.quality.currentData(), lim)
+        txt = ("≤ " if lim else "≈ ") + _fmt_size(est) + f"  ·  {format_duration(secs)}"
+        if not lim:
+            txt += "  ·  " + tr("przybliżony – zależy od treści")
+        self.estimate.setText(txt)
+
+    def _browse(self) -> None:
+        p, _ = QFileDialog.getSaveFileName(self, tr("Eksport wideo"), self.path.text(), "MP4 (*.mp4)")
+        if p:
+            if not p.lower().endswith(".mp4"):
+                p += ".mp4"
+            self.path.setText(p)
+
+    # ------------------------------------------------------------------ eksport
+    def start(self) -> None:
+        path = self.path.text().strip()
+        if not path:
+            return
+        if not path.lower().endswith(".mp4"):
+            path += ".mp4"
+            self.path.setText(path)
+        if Path(path).exists() and QMessageBox.question(
+                self, tr("Eksport wideo"), tr("Plik już istnieje. Zastąpić go?")) != QMessageBox.StandardButton.Yes:
+            return
+        self.settings.setValue("video/export_dir", str(Path(path).parent))
+        self.settings.setValue("video/quality", self.quality.currentData())
+        for w in self._form_widgets:
+            w.setEnabled(False)
+        self.b_export.setEnabled(False)
+        self.b_folder.setVisible(False)
+        self.b_open.setVisible(False)
+        self.b_close.setText(tr("Anuluj"))
+        self.progress_box.setVisible(True)
+        self.bar.setValue(0)
+        self.status.setText(tr("Przygotowanie…"))
+        self._t0 = time.perf_counter()
+        self.runner.start(E.export_sequence, self.job())
+
+    def _on_progress(self, frame: int, total: int, eta: float, fps: float) -> None:
+        self.bar.setValue(int(1000 * frame / max(1, total)))
+        speed = fps / float(self.seq.fps) if self.seq.fps else 0
+        self.status.setText(tr("Klatka {f} z {n}  ·  {speed}× czasu rzeczywistego  ·  zostało ok. {eta}").format(
+            f=frame, n=total, speed=f"{speed:.1f}".replace(".", ","), eta=_clock(eta)))
+
+    def _finish_ui(self) -> None:
+        for w in self._form_widgets:
+            w.setEnabled(True)
+        self.limit.setEnabled(self.limit_on.isChecked())
+        self.b_export.setEnabled(True)
+        self.b_close.setText(tr("Zamknij"))
+
+    def _on_finished(self, res: E.ExportResult) -> None:
+        self.result_info = res
+        self._finish_ui()
+        self.bar.setValue(1000)
+        speed = res.duration / res.seconds if res.seconds else 0
+        self.status.setText(tr("Gotowe: {name} – {size}, {w}×{h}, wyeksportowano w {t} ({speed}× czasu rzeczywistego, {enc}).")
+                            .format(name=Path(res.path).name, size=_fmt_size(res.size), w=res.width, h=res.height,
+                                    t=_clock(res.seconds), speed=f"{speed:.1f}".replace(".", ","),
+                                    enc=E.ENCODER_BY_NAME[res.encoder].label))
+        self.b_folder.setVisible(True)
+        self.b_open.setVisible(True)
+
+    def _on_failed(self, msg: str) -> None:
+        self._finish_ui()
+        self.status.setText(tr("Eksport nie powiódł się: {msg}").format(msg=msg))
+
+    def _on_cancelled(self) -> None:
+        self._finish_ui()
+        self.bar.setValue(0)
+        self.status.setText(tr("Eksport anulowany – niedokończony plik został usunięty."))
+
+    def _close_or_cancel(self) -> None:
+        if self.runner.running:
+            self.status.setText(tr("Anulowanie…"))
+            self.runner.cancel()
+            return
+        self.reject()
+
+    def _reveal(self) -> None:
+        if self.result_info:
+            from studio_hd.ui.asset_browser import reveal_in_explorer
+            reveal_in_explorer(self.result_info.path)
+
+    def closeEvent(self, e):
+        if self.runner.running:
+            if QMessageBox.question(self, tr("Eksport wideo"), tr("Przerwać eksport?")) != QMessageBox.StandardButton.Yes:
+                e.ignore()
+                return
+            self.runner.cancel()
+        super().closeEvent(e)
+
+    def reject(self):
+        if self.runner.running:
+            self._close_or_cancel()
+            return
+        super().reject()
+
+    def wait(self, timeout: float = 120.0) -> bool:
+        """Do testów: czeka na koniec eksportu (przetwarzając zdarzenia)."""
+        from PySide6.QtWidgets import QApplication
+        end = time.perf_counter() + timeout
+        while time.perf_counter() < end:
+            QApplication.processEvents()
+            if not self.runner.running:
+                QApplication.processEvents()
+                return True
+            time.sleep(0.01)
+        return False

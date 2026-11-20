@@ -1,0 +1,358 @@
+"""Eksport sekwencji do MP4 (H.264 + AAC) – ten sam kompozytor co podgląd, więc obraz jest identyczny.
+
+Kodery w kolejności: NVIDIA NVENC → AMD AMF → Intel QSV → x264 (procesor) → Media Foundation (Windows).
+Dostępność sprawdzamy krótkim zapisem próbnego MP4 w osobnym wątku (Media Foundation wymaga COM w trybie MTA).
+
+Kolory: każdemu koderowi podajemy YUV (NV12/YUV420) przeliczone przez swscale macierzą BT.709 – NVENC
+przy wejściu BGRA liczy BT.601 i przesuwa kolory (sprawdzone: błąd do 22 poziomów, po naszej konwersji 2).
+Dźwięk jest kodowany na bieżąco razem z obrazem (przeplot), więc 20-minutowy film nie zbiera się w pamięci.
+"""
+from __future__ import annotations
+
+import math
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+
+from studio_hd.video.compositor import AudioMixer, Compositor
+from studio_hd.video.timeline import (TICKS_PER_SECOND, MediaPool, Sequence, frame_ticks, snap_to_frame,
+                                      ticks_to_s)
+
+AUDIO_RATE = 48000
+AUDIO_BITRATE = 192_000
+AAC_FRAME = 1024
+QUALITIES = ("high", "standard", "small")
+QUALITY_LABELS = {"high": "Wysoka", "standard": "Standardowa", "small": "Mała"}
+# orientacyjna przepływność dla 1080p60 (Mb/s) – do szacowania rozmiaru pliku; skalowana pikselami i klatkami
+EST_MBPS_1080P60 = {"high": 16.0, "standard": 10.0, "small": 6.0}
+
+
+@dataclass(frozen=True)
+class Encoder:
+    name: str           # nazwa kodera FFmpeg
+    label: str          # nazwa dla użytkownika
+    pix_fmt: str
+    hardware: bool
+
+
+ENCODERS = [
+    Encoder("h264_nvenc", "NVIDIA NVENC", "nv12", True),
+    Encoder("h264_amf", "AMD AMF", "nv12", True),
+    Encoder("h264_qsv", "Intel Quick Sync", "nv12", True),
+    Encoder("libx264", "x264 (procesor)", "yuv420p", False),
+    Encoder("h264_mf", "Windows Media Foundation", "nv12", True),
+]
+ENCODER_BY_NAME = {e.name: e for e in ENCODERS}
+
+
+class ExportError(Exception):
+    pass
+
+
+class ExportCancelled(Exception):
+    pass
+
+
+def encoder_options(name: str, quality: str, bitrate: int | None = None) -> dict[str, str]:
+    """Opcje kodera: jakość stała (domyślnie) albo przepływność (gdy ustawiono limit rozmiaru pliku)."""
+    q = QUALITIES.index(quality) if quality in QUALITIES else 1
+    if bitrate:
+        b, mx, buf = str(bitrate), str(int(bitrate * 1.5)), str(int(bitrate * 2))
+        return {
+            "h264_nvenc": {"preset": "p5", "rc": "vbr", "b:v": b, "maxrate": mx, "bufsize": buf, "profile": "high"},
+            "h264_amf": {"rc": "vbr_peak", "b:v": b, "maxrate": mx, "quality": "quality"},
+            "h264_qsv": {"b:v": b, "maxrate": mx, "preset": "slow"},
+            "libx264": {"preset": "veryfast", "b:v": b, "maxrate": mx, "bufsize": buf},
+            "h264_mf": {"rate_control": "cbr", "b:v": b, "hw_encoding": "1"},
+        }[name]
+    return {
+        "h264_nvenc": {"preset": "p5", "rc": "vbr", "cq": ("19", "23", "27")[q], "b:v": "0", "profile": "high"},
+        "h264_amf": {"rc": "cqp", "qp_i": ("18", "22", "26")[q], "qp_p": ("20", "24", "28")[q],
+                     "qp_b": ("22", "26", "30")[q], "quality": "quality"},
+        "h264_qsv": {"global_quality": ("20", "24", "28")[q], "preset": "slow"},
+        "libx264": {"preset": "veryfast", "crf": ("18", "21", "25")[q]},
+        "h264_mf": {"rate_control": "quality", "quality": ("85", "72", "58")[q], "hw_encoding": "1"},
+    }[name]
+
+
+_available: list[str] | None = None
+_probe_lock = threading.Lock()
+
+
+def _try_encoder(name: str) -> bool:
+    import av
+    enc = ENCODER_BY_NAME[name]
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".mp4", prefix="studiohd_enc_")
+    os.close(fd)
+    try:
+        with av.open(tmp, "w", format="mp4") as out:
+            s = out.add_stream(name, rate=30, options=encoder_options(name, "standard"))
+            s.width, s.height, s.pix_fmt = 640, 360, enc.pix_fmt
+            f = av.VideoFrame(640, 360, enc.pix_fmt)
+            f.pts = 0
+            for pkt in s.encode(f):
+                out.mux(pkt)
+            for pkt in s.encode(None):
+                out.mux(pkt)
+        return os.path.getsize(tmp) > 0
+    except Exception:  # noqa: BLE001 – brak karty / sterownika / kodera w buildzie
+        return False
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def available_encoders(refresh: bool = False) -> list[str]:
+    """Nazwy koderów, które działają na tym komputerze (sprawdzane raz na uruchomienie)."""
+    global _available
+    with _probe_lock:
+        if _available is None or refresh:
+            forced = os.environ.get("STUDIOHD_ENCODERS")      # testy/diagnostyka: „libx264,h264_mf”
+            names = [n for n in forced.split(",") if n in ENCODER_BY_NAME] if forced else [e.name for e in ENCODERS]
+            # osobny wątek: w głównym wątku Qt ustawia COM jako STA, a Media Foundation potrzebuje MTA
+            found: list[str] = []
+            th = threading.Thread(target=lambda: found.extend(n for n in names if _try_encoder(n)), daemon=True)
+            th.start()
+            th.join(60)
+            _available = [n for n in names if n in found]
+        return list(_available)
+
+
+def best_encoder() -> str | None:
+    av_ = available_encoders()
+    return av_[0] if av_ else None
+
+
+def output_size(seq: Sequence, height: int | None) -> tuple[int, int]:
+    """Rozdzielczość pliku: jak sekwencja albo przeskalowana tak, by krótszy bok miał ``height`` px."""
+    w, h = seq.width, seq.height
+    if height and height != min(w, h):
+        s = height / min(w, h)
+        w, h = int(round(w * s / 2)) * 2, int(round(h * s / 2)) * 2
+    return max(2, w - w % 2), max(2, h - h % 2)
+
+
+def estimate_bytes(w: int, h: int, fps: float, seconds: float, quality: str, limit_mb: float = 0) -> int:
+    """Szacunek rozmiaru pliku (przybliżony – przy jakości stałej zależy od treści)."""
+    if limit_mb:
+        return int(limit_mb * 1_000_000)
+    mbps = EST_MBPS_1080P60.get(quality, 10.0) * (w * h) / (1920 * 1080) * (0.55 + 0.45 * fps / 60)
+    return int((mbps * 1e6 + AUDIO_BITRATE) / 8 * seconds)
+
+
+def limit_bitrate(limit_mb: float, seconds: float) -> int:
+    """Przepływność obrazu, przy której plik zmieści się w limicie (3% zapasu na kontener)."""
+    total = limit_mb * 1_000_000 * 8 * 0.97 / max(seconds, 0.1)
+    return max(200_000, int(total - AUDIO_BITRATE))
+
+
+@dataclass
+class ExportJob:
+    seq: Sequence
+    pool: MediaPool
+    path: str
+    start: int = 0                          # ticki (włącznie)
+    end: int | None = None                  # ticki (wyłącznie); None = koniec sekwencji
+    height: int | None = None               # krótszy bok pliku; None = jak sekwencja
+    quality: str = "standard"
+    encoder: str | None = None              # None = najlepszy dostępny
+    limit_mb: float = 0.0                   # 0 = bez limitu rozmiaru
+    audio: bool = True
+    direct: bool = True                     # szybka ścieżka bez składania, gdy to możliwe
+
+
+@dataclass
+class ExportResult:
+    path: str
+    encoder: str
+    frames: int
+    seconds: float                          # czas eksportu
+    duration: float                         # długość filmu
+    size: int
+    width: int
+    height: int
+    stats: dict = field(default_factory=dict)
+
+
+def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | None = None) -> ExportResult:
+    """Eksportuje sekwencję. ``progress(frame, total, eta_s, fps)`` wołane co kilka klatek.
+
+    Plik powstaje jako ``nazwa.part.mp4`` i dopiero po udanym końcu dostaje właściwą nazwę.
+    """
+    import av
+    from av.video.reformatter import Colorspace
+
+    seq = job.seq
+    ft = frame_ticks(seq.fps)
+    start = max(0, snap_to_frame(job.start, seq.fps))
+    end = seq.duration if job.end is None else min(job.end, seq.duration)
+    end = snap_to_frame(end, seq.fps)
+    total = int(math.ceil((end - start) / ft)) if end > start else 0
+    if total <= 0:
+        raise ExportError("Sekwencja jest pusta – nie ma czego eksportować.")
+    enc_name = job.encoder or best_encoder()
+    if enc_name is None or enc_name not in ENCODER_BY_NAME:
+        raise ExportError("Nie znaleziono działającego kodera H.264.")
+    enc = ENCODER_BY_NAME[enc_name]
+    w, h = output_size(seq, job.height)
+    duration = ticks_to_s(end - start)
+    bitrate = limit_bitrate(job.limit_mb, duration) if job.limit_mb else None
+
+    final = Path(job.path)
+    final.parent.mkdir(parents=True, exist_ok=True)
+    part = final.with_name(final.stem + ".part" + final.suffix)
+    comp = Compositor(job.pool, export=True)
+    mixer = AudioMixer(job.pool, AUDIO_RATE) if job.audio else None
+    t_begin = time.perf_counter()
+    stats = {"render": 0.0, "convert": 0.0, "encode": 0.0, "audio": 0.0}
+    direct = 0
+    try:
+        with av.open(str(part), "w", format="mp4", options={"movflags": "+faststart"}) as out:
+            vs = out.add_stream(enc.name, rate=Fraction(seq.fps_num, seq.fps_den),
+                                options=encoder_options(enc.name, job.quality, bitrate))
+            vs.width, vs.height, vs.pix_fmt = w, h, enc.pix_fmt
+            cc = vs.codec_context
+            cc.color_primaries, cc.color_trc, cc.colorspace, cc.color_range = 1, 1, 1, 1   # BT.709, zakres TV
+            if bitrate:
+                cc.bit_rate = bitrate
+            as_ = None
+            if mixer is not None:
+                as_ = out.add_stream("aac", rate=AUDIO_RATE)
+                as_.layout = "stereo"
+                as_.bit_rate = AUDIO_BITRATE
+            tb = Fraction(seq.fps_den, seq.fps_num)
+            a_start = int(round(start * AUDIO_RATE / TICKS_PER_SECOND))
+            a_total = int(round((end - start) * AUDIO_RATE / TICKS_PER_SECOND))
+            a_done = 0
+            last_report = 0.0
+            for i in range(total):
+                if cancel is not None and cancel.is_set():
+                    raise ExportCancelled()
+                t = start + int(round(i * ft))
+                t0 = time.perf_counter()
+                src = comp.direct_frame(seq, t, (w, h)) if job.direct else None
+                if src is not None:                       # szybka ścieżka: klatka z pliku prosto do kodera
+                    t1 = time.perf_counter()
+                    vf = src.reformat(format=enc.pix_fmt)
+                    direct += 1
+                else:
+                    img = comp.render(seq, t, size=(w, h))
+                    t1 = time.perf_counter()
+                    bpl = img.bytesPerLine()
+                    view = np.frombuffer(img.constBits(), np.uint8, count=bpl * h).reshape(h, bpl // 4, 4)
+                    vf = av.VideoFrame.from_ndarray(np.ascontiguousarray(view[:, :w]), format="bgra")
+                    vf = vf.reformat(format=enc.pix_fmt, dst_colorspace=Colorspace.ITU709)
+                vf.pts = i
+                vf.time_base = tb                         # klatka z pliku ma podstawę czasu strumienia źródłowego
+                vf.pict_type = 0                          # typ klatki z pliku nie wymusza klatki kluczowej
+                t2 = time.perf_counter()
+                for pkt in vs.encode(vf):
+                    out.mux(pkt)
+                t3 = time.perf_counter()
+                stats["render"] += t1 - t0
+                stats["convert"] += t2 - t1
+                stats["encode"] += t3 - t2
+                # dźwięk do tej samej chwili co obraz (przeplot w pliku)
+                if as_ is not None:
+                    want = min(a_total, int(round((i + 1) * ft * AUDIO_RATE / TICKS_PER_SECOND)))
+                    while a_done + AAC_FRAME <= want or (i == total - 1 and a_done < a_total):
+                        n = AAC_FRAME
+                        data = mixer.mix(seq, a_start + a_done, n)
+                        if a_done + n > a_total:          # ostatnia ramka: cisza po końcu zakresu
+                            data[a_total - a_done:] = 0
+                        af = av.AudioFrame.from_ndarray(np.ascontiguousarray(data.T), format="fltp", layout="stereo")
+                        af.sample_rate = AUDIO_RATE
+                        af.pts = a_done
+                        af.time_base = Fraction(1, AUDIO_RATE)
+                        for pkt in as_.encode(af):
+                            out.mux(pkt)
+                        a_done += n
+                    stats["audio"] += time.perf_counter() - t3
+                now = time.perf_counter()
+                if progress is not None and (now - last_report > 0.2 or i == total - 1):
+                    last_report = now
+                    el = now - t_begin
+                    fps = (i + 1) / el if el > 0 else 0.0
+                    progress(i + 1, total, (total - i - 1) / fps if fps else 0.0, fps)
+            for pkt in vs.encode(None):
+                out.mux(pkt)
+            if as_ is not None:
+                for pkt in as_.encode(None):
+                    out.mux(pkt)
+        if final.exists():
+            final.unlink()
+        part.replace(final)
+    except ExportCancelled:
+        part.unlink(missing_ok=True)
+        raise
+    except ExportError:
+        part.unlink(missing_ok=True)
+        raise
+    except OSError as e:
+        part.unlink(missing_ok=True)
+        raise ExportError(f"Błąd zapisu pliku: {e.strerror or e}") from e
+    except Exception as e:  # noqa: BLE001 – błędy kodera/PyAV
+        part.unlink(missing_ok=True)
+        raise ExportError(f"Błąd kodowania ({enc.label}): {e}") from e
+    finally:
+        comp.close()
+        if mixer is not None:
+            mixer.close()
+    secs = time.perf_counter() - t_begin
+    st = {k: round(1000 * v / total, 2) for k, v in stats.items()}
+    st["direct"] = direct
+    return ExportResult(str(final), enc.name, total, secs, duration, final.stat().st_size, w, h, st)
+
+
+def export_audio_wav(seq: Sequence, pool: MediaPool, path: str, tracks: set[str] | None = None,
+                     start: int = 0, end: int | None = None, cancel: threading.Event | None = None,
+                     progress=None) -> str:
+    """Miks wybranych ścieżek audio (np. tylko „głos”) do WAV 48 kHz 16 bit stereo."""
+    import wave
+    end = seq.duration if end is None else min(end, seq.duration)
+    a0 = int(round(start * AUDIO_RATE / TICKS_PER_SECOND))
+    n_total = int(round((end - start) * AUDIO_RATE / TICKS_PER_SECOND))
+    if n_total <= 0:
+        raise ExportError("Sekwencja jest pusta – nie ma czego eksportować.")
+    if tracks:                                   # wybrane ścieżki (np. głos) – także gdy są wyciszone w podglądzie
+        seq = Sequence.from_dict(seq.to_dict())
+        for t in seq.tracks:
+            if t.uid in tracks:
+                t.muted = False
+    mixer = AudioMixer(pool, AUDIO_RATE)
+    final = Path(path)
+    final.parent.mkdir(parents=True, exist_ok=True)
+    part = final.with_name(final.stem + ".part" + final.suffix)
+    chunk = AUDIO_RATE  # 1 s
+    try:
+        with wave.open(str(part), "wb") as wf:
+            wf.setnchannels(2)
+            wf.setsampwidth(2)
+            wf.setframerate(AUDIO_RATE)
+            done = 0
+            while done < n_total:
+                if cancel is not None and cancel.is_set():
+                    raise ExportCancelled()
+                n = min(chunk, n_total - done)
+                data = mixer.mix(seq, a0 + done, n, tracks or None)
+                wf.writeframes((np.clip(data, -1, 1) * 32767).astype("<i2").tobytes())
+                done += n
+                if progress is not None:
+                    progress(done, n_total, 0.0, 0.0)
+        if final.exists():
+            final.unlink()
+        part.replace(final)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    finally:
+        mixer.close()
+    return str(final)

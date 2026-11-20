@@ -56,6 +56,10 @@ def ticks_to_timecode(ticks: int, fps: Fraction) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}:{f:02d}"
 
 
+def _opt_int(v) -> int | None:
+    return None if v is None else int(v)
+
+
 # ---------------------------------------------------------------- media
 
 @dataclass
@@ -282,6 +286,8 @@ class Sequence:
     sample_rate: int = 48000
     tracks: list[Track] = field(default_factory=list)
     markers: list[dict] = field(default_factory=list)   # {"uid", "time", "name", "color", "note"} – etap 2/8
+    in_point: int | None = None     # zakres I/O (eksport zakresu) – ticki
+    out_point: int | None = None
 
     @classmethod
     def create(cls, name: str = "Sekwencja 1", width: int = 1920, height: int = 1080, fps: Fraction | int = 60,
@@ -360,10 +366,12 @@ class Sequence:
     def to_dict(self) -> dict:
         return {"v": SEQUENCE_VERSION, "uid": self.uid, "name": self.name, "width": self.width, "height": self.height,
                 "fps_num": self.fps_num, "fps_den": self.fps_den, "sample_rate": self.sample_rate,
-                "tracks": [t.to_dict() for t in self.tracks], "markers": list(self.markers)}
+                "tracks": [t.to_dict() for t in self.tracks], "markers": list(self.markers),
+                "in": self.in_point, "out": self.out_point}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Sequence":
         return cls(d["uid"], d.get("name", "Sekwencja"), int(d.get("width", 1920)), int(d.get("height", 1080)),
                    int(d.get("fps_num", 60)), int(d.get("fps_den", 1)), int(d.get("sample_rate", 48000)),
-                   [Track.from_dict(t) for t in d.get("tracks", [])], list(d.get("markers", [])))
+                   [Track.from_dict(t) for t in d.get("tracks", [])], list(d.get("markers", [])),
+                   _opt_int(d.get("in")), _opt_int(d.get("out")))

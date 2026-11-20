@@ -45,15 +45,16 @@ def preview_size(seq: Sequence, scale: float) -> tuple[int, int]:
 class Compositor:
     """Renderuje klatki sekwencji. Jeden obiekt na wątek (czytniki nie są współdzielone)."""
 
-    def __init__(self, pool: MediaPool):
+    def __init__(self, pool: MediaPool, export: bool = False):
         self.pool = pool
-        self.readers = ReaderPool(lambda path, info: VideoReader(path, info))
+        interp = "BICUBIC" if export else "BILINEAR"       # eksport: ostrzejsze skalowanie, podgląd: szybsze
+        self.readers = ReaderPool(lambda path, info: VideoReader(path, info, interp))
 
     def close(self) -> None:
         self.readers.close()
 
-    def render(self, seq: Sequence, t: int, scale: float = 1.0) -> QImage:
-        w, h = preview_size(seq, scale)
+    def render(self, seq: Sequence, t: int, scale: float = 1.0, size: tuple[int, int] | None = None) -> QImage:
+        w, h = size or preview_size(seq, scale)
         img = QImage(w, h, QImage.Format.Format_RGB32)
         img.fill(QColor(0, 0, 0))
         p = QPainter(img)
@@ -69,6 +70,39 @@ class Compositor:
         finally:
             p.end()
         return img
+
+    def direct_frame(self, seq: Sequence, t: int, size: tuple[int, int]):
+        """Klatka z pliku bez składania – gdy jedyny widoczny klip wypełnia kadr 1:1 (zwykły film z gry z cięciami).
+
+        Eksport pomija wtedy konwersję YUV→RGB→YUV (ok. 8 ms na klatkę 1080p). None = trzeba składać.
+        """
+        found = None
+        for track in visual_tracks(seq):
+            if track.hidden:
+                continue
+            c = clip_at(track, t)
+            if c is None:
+                continue
+            if found is not None:
+                return None
+            found = (c, track)
+        if found is None:
+            return None
+        c, track = found
+        if any(k != "volume" for k in c.props):          # kadr, efekty, przejścia (etapy 4–6) – składanie
+            return None
+        ref = self.pool.get(c.media)
+        if ref is None or ref.missing or not ref.info.has_video or ref.info.rotation % 360:
+            return None
+        if (ref.info.width, ref.info.height) != tuple(size) or ref.info.color_space != "bt709":
+            return None
+        reader = self.readers.get((c.media, track.uid), ref.path, ref.info)
+        if reader is None:
+            return None
+        fr = reader.av_frame(ticks_to_s(c.src_in + (t - c.start)))
+        if int(getattr(fr, "color_range", 1) or 1) == 2 or fr.format.name not in ("yuv420p", "nv12", "yuvj420p"):
+            return None                                   # pełny zakres / inny format – bezpieczniej przez RGB
+        return fr
 
     def _draw_clip(self, p: QPainter, seq: Sequence, c: Clip, track: Track, t: int, w: int, h: int) -> None:
         ref = self.pool.get(c.media)

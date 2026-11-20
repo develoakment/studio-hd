@@ -160,14 +160,28 @@ z listą źródeł.
   / 640 kl/s (½), skok 65 ms, odtwarzanie równe 60 kl/s.
 - ✅ Skróty: schemat Filmora (domyślny) i Camtasia (menu Wideo → Schemat skrótów).
 - Testy: `test_video_edit.py` (13), `test_video_decoder.py` (6), `test_video_ui.py` (10); cały zestaw 120.
-- Przesunięte: zwijanie/wysokość ścieżek i dźwięk przy przewijaniu (scrub audio) → etap 5; zakres I/O jest na razie
-  tylko w sesji (zapis w projekcie razem z eksportem zakresu – etap 3).
+- Przesunięte: zwijanie/wysokość ścieżek i dźwięk przy przewijaniu (scrub audio) → etap 5.
 
-### Etap 3 – Eksport MP4 1080p60 (≈1,5 tyg.)
-- Presety: YouTube 1080p60 (16:9), Shorts/Rolki 1080×1920 60 fps; jakość, szacowany rozmiar pliku.
-- Koder z listy (NVENC → Media Foundation), postęp z czasem do końca, anulowanie.
-- Eksport zakresu (I/O), stop-klatka do PNG, **„Wyślij klatkę do miniatury”** (otwiera ją w edytorze grafik).
-- *Ustawienia → Eksport*: opcjonalny limit rozmiaru pliku (domyślnie wyłączony).
+### Etap 3 – Eksport MP4 1080p60 ✅ zrobiony 2026-11-20
+- ✅ Eksporter (`video/export.py`): H.264 + AAC 192 kb/s 48 kHz w MP4 (`+faststart`), ten sam kompozytor co podgląd.
+  Plik powstaje jako `.part.mp4` i dostaje nazwę dopiero po udanym końcu (anulowanie/błąd – plik znika).
+- ✅ Koder z listy: NVENC → AMF → Quick Sync → x264 → Media Foundation; sprawdzany w tle po otwarciu projektu.
+  Każdy koder dostaje NV12/YUV420 przeliczone macierzą BT.709 (NVENC przy BGRA liczył BT.601 – błąd do 22 poziomów).
+  Media Foundation działa tylko poza głównym wątkiem Qt (COM MTA) – eksport zawsze w osobnym wątku.
+- ✅ Szybka ścieżka: gdy jeden klip wypełnia kadr 1:1, klatka idzie z dekodera prosto do kodera (bez RGB).
+  Prawdziwe nagranie 1080p60: NVENC ~300 kl/s (5× czas rzeczywisty), x264 ~180, Media Foundation ~200;
+  ze składaniem ~60 kl/s. Dokładnie tyle klatek co w sekwencji, PSNR do źródła 42–47 dB.
+- ✅ Okno eksportu (`ui/video/export_dialog.py`, Ctrl+E, przycisk *Eksportuj wideo* w górnym pasku): plik, zakres
+  (cała sekwencja / I–O), rozdzielczość (jak sekwencja lub mniejsza – Shorts 1080×1920 → 720×1280), jakość
+  (Wysoka/Standardowa/Mała), koder, limit rozmiaru, szacowany rozmiar; postęp z prędkością i czasem do końca,
+  anulowanie, *Pokaż w folderze* / *Odtwórz film*.
+- ✅ Zakres I/O zapisywany w projekcie (poza historią cofania, jak w Filmorze).
+- ✅ *Zapisz klatkę jako PNG* (Ctrl+Alt+S), **„Wyślij klatkę do miniatury”** (Ctrl+Alt+T): klatka trafia do
+  biblioteki jako tło i do artboardu w trybie Grafika.
+- ✅ *Eksportuj głos do WAV*: ścieżki oznaczone ikoną mikrofonu → WAV 48 kHz (do tłumaczenia / napisów).
+- ✅ *Ustawienia → Eksport wideo – limit rozmiaru* (domyślnie bez limitu); przy limicie koder pracuje
+  na przepływności wyliczonej z długości filmu.
+- Testy: `test_video_export.py` (10); cały zestaw 130.
 
 > **MVP** po etapach 0–3: wycinasz fragment gry, kładziesz na oś, eksportujesz MP4.
 
