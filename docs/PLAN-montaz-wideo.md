@@ -35,7 +35,7 @@ Przy wydaniu 2.0.0: merge do `main`, tag `v2.0.0`.
 | Klatka → miniatura | Tak, w etapie 3 |
 | Karty AMD/Intel, słabsze PC | Na koniec; architektura od razu na to gotowa (patrz 3.4) |
 | FFmpeg | **Dołączony do instalatora** |
-| Licencja | **Darmowe, publiczne** → tylko LGPL / CC0 / BSD, bez GPL-only (np. bez libx264) |
+| Licencja | **Open source, GPL-3.0-or-later** (decyzja 2026-11-20 po etapie 0) – PyAV z PyPI bez zmian, dźwięki CC0 |
 | Termin | Brak |
 
 ## 2. Co już mamy i da się wykorzystać
@@ -99,9 +99,9 @@ Dlatego odłożenie tego na koniec **nie jest problematyczne**.
 
 ### 3.5 FFmpeg i licencje
 FFmpeg jest **wewnątrz PyAV** (ok. 67 MB bibliotek) – osobny `ffmpeg.exe` niepotrzebny.
-**Do decyzji:** wheel PyAV z PyPI zawiera libx264/libx265 (GPL) → albo Studio-HD jako open source na GPL-3.0,
-albo własny build FFmpeg LGPL + PyAV ze źródeł (szczegóły w `docs/ETAP0-wyniki.md`).
-Plik `THIRD-PARTY-LICENSES.txt` w instalatorze. Pakiet dźwięków tylko CC0 (np. Kenney, Freesound CC0)
+**Decyzja:** Studio-HD jest open source na licencji **GPL-3.0-or-later** (`LICENSE`), więc wheel PyAV z PyPI
+(z libx264/libx265 na GPL) jest używany bez zmian. Lista licencji zależności: `THIRD-PARTY-LICENSES.md`
+(instalowana razem z programem). Przy wydaniu trzeba podać, gdzie jest kod źródłowy (publiczne repozytorium). Pakiet dźwięków tylko CC0 (np. Kenney, Freesound CC0)
 z listą źródeł.
 
 ### 3.6 Obsługa wzorowana na Camtasii i Filmorze
@@ -210,7 +210,7 @@ z listą źródeł.
 | Przewijanie po 2-godzinnym pliku | Pomiar w etapie 0; proxy tylko gdy potrzebne |
 | Synchronizacja osobnego facecamu/mikrofonu | Dopasowanie po dźwięku + ręczna korekta |
 | Filtry numpy wolne w eksporcie | Odpowiedniki FFmpeg (`eq`, `colorbalance`, `curves`, `vignette`) |
-| Licencje (program publiczny) | Build LGPL, bez `libx264`, dźwięki CC0, plik licencji |
+| Licencje (program publiczny) | GPL-3.0-or-later, `THIRD-PARTY-LICENSES.md`, dźwięki tylko CC0, publiczne repozytorium ze źródłami |
 | Rozmiar instalatora | +ok. 70–90 MB przed kompresją (PyAV z FFmpeg + QtMultimedia) + kilka MB dźwięków |
 
 ## 7. Otwarte pytania
@@ -219,5 +219,5 @@ z listą źródeł.
 2. Import przetłumaczonego SRT z powrotem jako napisy – chcesz to w planie „na później”?
 3. Lista 10 presetów tekstu z etapu 5 – coś zmienić?
 4. Skróty: domyślnie jak w Filmorze, z przełącznikiem na Camtasię – OK?
-5. **Licencja: A) Studio-HD open source na GPL-3.0 czy B) własny build FFmpeg LGPL?** (patrz `docs/ETAP0-wyniki.md`)
+5. ~~Licencja~~ – rozstrzygnięte: GPL-3.0-or-later.
 6. Nagranie z kamerką (facecam) do testów szablonu pionowego – gdy będzie dostępne.

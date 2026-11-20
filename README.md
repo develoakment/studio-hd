@@ -99,3 +99,12 @@ Skróty klawiszowe: `F1` w aplikacji. Dane biblioteki: `%APPDATA%\StudioHD`.
 - Diagnostyka: `--no-supervisor` (bez nadzorcy), `STUDIOHD_DEBUG=1` (szczegółowy log),
   `STUDIOHD_CRASH_TEST=native|error|startup` (wywołuje testową awarię, żeby sprawdzić okno błędu).
 Własne czcionki można też wrzucić do `studio_hd/resources/fonts` – ładowane przy starcie.
+
+## Licencja
+
+Studio-HD jest wolnym oprogramowaniem na licencji **GNU General Public License v3.0 lub nowszej**
+(`GPL-3.0-or-later`) – pełny tekst w pliku [LICENSE](LICENSE). Możesz go używać, zmieniać i rozpowszechniać,
+także w zmienionej wersji, pod warunkiem udostępnienia kodu źródłowego na tej samej licencji.
+Program jest dostarczany bez żadnej gwarancji.
+
+Licencje bibliotek i kodeków: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

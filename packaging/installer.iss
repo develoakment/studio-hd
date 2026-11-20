@@ -45,6 +45,8 @@ Name: "assoc"; Description: "{cm:AssocShd}"; GroupDescription: "{cm:AdditionalIc
 
 [Files]
 Source: "..\build\dist\Studio-HD\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\THIRD-PARTY-LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"

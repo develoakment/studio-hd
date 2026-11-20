@@ -865,5 +865,6 @@
   "Środek poziomo": "Center horizontally",
   "Żółty krzyk": "Yellow shout",
   "„Usuń tylko kolekcję” – assety zostaną w bibliotece bez kolekcji.": "“Delete collection only” – the assets stay in the library without a collection.",
-  "„Usuń z assetami” – assety zostaną trwale usunięte z biblioteki (tego nie można cofnąć).": "“Delete with assets” – the assets are permanently removed from the library (cannot be undone)."
+  "„Usuń z assetami” – assety zostaną trwale usunięte z biblioteki (tego nie można cofnąć).": "“Delete with assets” – the assets are permanently removed from the library (cannot be undone).",
+  "Licencja: GNU GPL v3 lub nowsza. Program jest dostarczany bez żadnej gwarancji.": "License: GNU GPL v3 or later. This program comes with absolutely no warranty."
 }

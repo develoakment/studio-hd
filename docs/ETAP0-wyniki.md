@@ -82,7 +82,7 @@ cel po rozdzieleniu dekodowania/złożenia/kodowania na wątki: ok. 6–7 min.
    Eksport idzie w procesie programu, więc to nie problem, ale `--selftest` i testy muszą ładować czcionki z pliku.
 10. **Jakość Media Foundation** trzeba dostroić (3,3 MB/10 s to za mało na 1080×1920 60 fps). Cel: ~12 Mb/s jak zaleca YouTube.
 
-## ⚠ Decyzja do podjęcia: licencja
+## Licencja – rozstrzygnięta
 
 Wheel PyAV 19 z PyPI zawiera biblioteki **libx264 i libx265 (licencja GPL)**, mimo że same biblioteki FFmpeg
 zgłaszają LGPL v3. Studio-HD ich nie używa (kodujemy NVENC/AMF/QSV/Media Foundation), ale **są w paczce**,
@@ -93,7 +93,8 @@ więc rozpowszechnianie programu z tym wheelem podlega GPL.
 | **A. Studio-HD jako open source na GPL-3.0** | Kod programu publiczny na licencji GPL-3.0. PyAV z PyPI bez zmian. PySide6 (LGPL) jest zgodny. | Plik `LICENSE` + `THIRD-PARTY-LICENSES.txt` |
 | **B. Własny build FFmpeg LGPL + PyAV ze źródeł** | Bez x264/x265; licencja Studio-HD dowolna, także zamknięty kod. | 1–3 dni na skrypt budowania + utrzymanie przy aktualizacjach |
 
-Do etapu 11 (pakowanie) trzeba wybrać jedną. Na czas pracy obie dają ten sam kod Studio-HD.
+**Wybrano opcję A (2026-11-20):** Studio-HD jest na licencji GPL-3.0-or-later – pliki `LICENSE`
+i `THIRD-PARTY-LICENSES.md` w repozytorium i w instalatorze.
 
 ## Nie testowane w etapie 0
 

@@ -1836,7 +1836,8 @@ class MainWindow(QMainWindow):
         QMessageBox.about(self, tr("O programie"),
                           f"<h3>Studio-HD {__version__}</h3><p>{tr('Desktopowe studio miniatur i grafik social media.')}</p>"
                           f"<p>{tr('Dane biblioteki')}: {self.lib.root}</p>"
-                          f"<p>{tr('Logi')}: {_logs_path()}</p>")
+                          f"<p>{tr('Logi')}: {_logs_path()}</p>"
+                          f"<p>{tr('Licencja: GNU GPL v3 lub nowsza. Program jest dostarczany bez żadnej gwarancji.')}</p>")
 
 
 def _logs_path() -> str:
