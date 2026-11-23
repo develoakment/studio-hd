@@ -114,6 +114,8 @@ z listą źródeł.
 
 ## 4. Etapy
 
+> Szczegółowe opisy etapów 5–11 dla osobnych czatów: `docs/etapy/` (zacznij od `docs/etapy/README.md`).
+
 ### Etap 0 – Test techniczny ✅ zrobiony 2026-11-20 (wyniki: `docs/ETAP0-wyniki.md`)
 - PyAV vs. pipe z `ffmpeg.exe`: szybkość dekodowania i przewijania na Twoim 2-godzinnym nagraniu OBS.
 - Pomiar złożenia klatki 1080×1920 z 10+ nakładkami w Qt.

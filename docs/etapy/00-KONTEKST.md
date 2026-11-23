@@ -1,0 +1,156 @@
+# Tryb Wideo – kontekst dla nowego czatu
+
+Ten plik czyta **każdy nowy czat** przed rozpoczęciem etapu. Razem z plikiem etapu (`ETAP-NN-*.md`)
+zastępuje historię poprzednich rozmów. Plan ogólny i decyzje: `docs/PLAN-montaz-wideo.md`
+(tabela „Ustalenia” w sekcji 1 jest wiążąca).
+
+Stan na 2026-11-23: etapy 0–4 zrobione, ostatni commit etapu 4 to `33353b3`, 146 testów przechodzi.
+
+---
+
+## 1. Projekt w skrócie
+
+- **Studio-HD** – edytor grafik (miniatury YouTube itd.) w **PySide6**, rozwijany o **Tryb Wideo** (montaż
+  nagrań gry z OBS: MP4 1080p60, do 2 h; filmy ~20 min na YouTube i Shortsy 9:16).
+- Wzorce obsługi: **Camtasia Studio** (ulubiony) i **Filmora 11** (obecnie używany).
+- Licencja **GPL-3.0-or-later** (`LICENSE`, `THIRD-PARTY-LICENSES.md`). PyAV z PyPI (FFmpeg w środku, bez
+  osobnego `ffmpeg.exe`). Dźwięki tylko CC0.
+- Komputer użytkownika: Windows 11, RTX 5060 Ti (NVENC). Python 3.13, PySide6 6.12, PyAV 19, numpy.
+
+## 2. Gałęzie, wersje, commity
+
+| Gałąź | Wersja | Zasady |
+|---|---|---|
+| `main` (tag `v1.0.0`) | 1.0.x | tylko poprawki błędów |
+| `development/studio-hd` | 2.0.0.dev0 | **cała praca nad Trybem Wideo** |
+
+- Pracuj na `development/studio-hd`. **Nie pushuj.** Commit tylko po zakończeniu etapu (albo gdy użytkownik
+  poprosi). Tytuł commita: `Tryb Wideo, etap N: <temat>`, w treści lista zmian, na końcu:
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Wersje są w `studio_hd/__init__.py`, `pyproject.toml`, `packaging/installer.iss`,
+  `packaging/version_info.txt` (zmieniamy dopiero w etapie 11).
+- Każdy etap kończy się aktualizacją jego sekcji w `docs/PLAN-montaz-wideo.md` (✅ + co zrobiono +
+  liczba testów), tak jak etapy 0–4.
+
+## 3. Architektura (stan po etapie 4)
+
+```
+studio_hd/video/                    (logika, bez widżetów)
+  media.py      probe() → MediaInfo (fps, VFR, ścieżki audio z nazwami, obrót, kolor), cache miniatur/fal
+  timeline.py   MediaRef/MediaPool, Clip, Track, Sequence; ticki; insert_media/insert_element
+  edit.py       operacje: split, delete (ripple), move, trim, close_gap, znaczniki, snap, remove_track
+  document.py   SequenceDocument: cofanie przez migawki (edit / edit_merge / begin-preview-commit)
+  decoder.py    VideoReader (seek + dekodowanie do przodu, cache klatek), AudioReader, ReaderPool
+  compositor.py Compositor.render(seq, t, scale|size) → QImage; direct_frame (szybki eksport); AudioMixer
+  transform.py  geometria klipu: rect/rot/crop/opacity/mask/obrys/cień, visible_at, hit_test, fit
+  elements.py   elementy Studio-HD jako klipy (napis/obraz/kształt), ElementRenderer (działa w wątkach)
+  layouts.py    szablony pionowe 9:16 (vertical_sequence)
+  sync.py       synchronizacja dwóch nagrań po dźwięku
+  playback.py   Player: RenderWorker (QThread), AudioWorker (QAudioSink), zegar = dźwięk
+  export.py     export_sequence (H.264+AAC, wątki, kodery z listy), export_audio_wav
+studio_hd/ui/video/
+  workspace.py      VideoWorkspace – cały tryb: akcje, menu, pasek, panele boczne, wstawianie
+  timeline_view.py  oś czasu (rysowana ręcznie), nagłówki ścieżek, przeciąganie/przycinanie
+  preview.py        PreviewWidget (ma hak .overlay do rysowania uchwytów)
+  preview_edit.py   PreviewEditor – przesuwanie/skala/kadr/obrót klipów na podglądzie
+  inspector.py      ClipInspector – panel „Właściwości”
+  export_dialog.py, layout_dialog.py, markers_panel.py, keymap.py (skróty Filmora/Camtasia), visuals.py
+```
+
+Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd/ui/*.py`.
+`studio_hd/ui/main_window.py` przełącza tryby (`set_mode("video")`, `w.video` = VideoWorkspace).
+
+### 3.1 Czas
+- Wszystko w **tickach**: `TICKS_PER_SECOND = 705_600_000` (int, dzieli się przez typowe fps i częstotliwości).
+  `s_to_ticks`, `ticks_to_s`, `frame_ticks(fps)`, `snap_to_frame`. Cięcia zawsze wyrównane do klatek.
+- Sygnały Qt niosące ticki: `Signal(object)` (int64 nie mieści się w `int` Qt).
+
+### 3.2 Model klipu
+- `Clip(uid, media, start, src_in, src_out, stream, link, name, enabled, props)`.
+  `duration = src_out - src_in` (**nie ma jeszcze prędkości** – patrz etap 5), `end = start + duration`.
+  `stream`: `"video"`, `"audio:<n>"`, `"element"` (wtedy `media == ""`, dane w `props["element"]`).
+  `link` łączy obraz i dźwięk z jednego wstawienia.
+- `props` – brak klucza = wartość domyślna (stare projekty się nie zmieniają). Klucze wizualne w
+  `transform.VISUAL_DEFAULTS`: `rect [x,y,w,h]` (piksele sekwencji, przed obrotem), `rot`, `crop [l,t,r,b]`
+  (ułamki źródła), `opacity` (0–100), `mask` (none/rounded/ellipse), `radius`, `border_width`,
+  `border_color`, `shadow*`. Audio: `volume` (mnożnik). Odczyt przez `vprop(c, key)`.
+- `Track(uid, kind, name, clips, muted, locked, hidden, voice)`; `kind` ∈ video/overlay/audio.
+  Kolejność `seq.tracks`: rysowanie od dołu do góry według `visible_at`.
+- `Sequence`: rozmiar, fps (`fps_num/fps_den`), `sample_rate`, ścieżki, `markers` (lista dictów
+  `{"uid","time","name","color","note"}`), `in_point/out_point`.
+- `MediaRef.facecam` – prostokąt kamerki w nagraniu (ułamki), zapisywany w projekcie.
+- Projekt `.shd` (zip) – `core/project.py`; sekwencje i pula mediów w JSON; obrazy elementów pakowane do
+  `assets/`. Nagrania wideo są **linkowane**, nie kopiowane.
+
+### 3.3 Cofanie
+- Każda zmiana sekwencji przez `ws.doc.edit(tekst, fn)` – migawka `seq.to_dict()` przed i po.
+  `edit_merge(tekst, klucz, fn)` łączy kolejne zmiany z tym samym kluczem (pola liczbowe, Alt+strzałki).
+  Przeciąganie: `begin()` → wiele `preview(fn)` → `commit(tekst)` / `cancel()`.
+- `Clip.to_dict/from_dict` robią **deepcopy props** (od etapu 4) – zmiany w miejscu są bezpieczne.
+- `restore()` podmienia `seq.tracks[:]` w tym samym obiekcie (widoki trzymają referencję) – nowe pola
+  `Sequence` dopisz do listy w `restore()`.
+
+### 3.4 Kompozytor, podgląd, eksport
+- `Compositor.render` skaluje malarza i rysuje w pikselach sekwencji; dla każdej ścieżki **jeden** (najwyższy)
+  klip w czasie t (`visible_at`). Wideo dekodowane tylko w potrzebnej rozdzielczości. Elementy z bufora LRU.
+- **Szybka ścieżka eksportu** (`direct_frame`): gdy jeden klip wypełnia kadr bez zmian (`is_identity`), klatka
+  idzie z dekodera prosto do kodera. Każda nowa właściwość wizualna musi być uwzględniona w `is_identity`.
+- Podgląd: `Player` – RenderWorker w QThread, „wygrywa najnowsze żądanie”; zegarem jest dźwięk.
+- Eksport: `export_sequence(ExportJob)` w osobnym wątku; kolejność koderów NVENC → AMF → QSV → x264 →
+  Media Foundation; konwersja do NV12 macierzą BT.709. Plik powstaje jako `.part.mp4`.
+- `AudioMixer.mix(seq, start_sample, n, solo)` – miks 48 kHz stereo float32; `props["volume"]`,
+  `track.muted`, solo, krótkie wygaszenia na brzegach klipów (bez trzasków).
+
+### 3.5 Interfejs – obowiązkowe zasady
+- **Każdy tekst przez `tr("…")`** (`studio_hd/i18n`), polskie źródło, tłumaczenie w
+  `studio_hd/i18n/en.json` (zapis `json.dumps(..., ensure_ascii=False, indent=2)`).
+- **Każdy przycisk/pole ma podpowiedź**: `set_tip(widget, "Klucz")` + wpis w `TIPS` w `studio_hd/ui/tips.py`.
+  Testy sprawdzają to funkcją `_all_buttons_without_tip` (`tests/test_ui.py`) – brak podpowiedzi = czerwony test.
+- Akcje trybu Wideo definiowane w `keymap.py` (`KEYS`: id → (etykieta, skrót Filmora, skrót Camtasia)) i
+  tworzone w `VideoWorkspace` (`self.actions_by_id[id]`). Ikony: `studio_hd/ui/icons.py` (nazwy jak „shape”,
+  „phone”, „waves” – sprawdź, czy ikona istnieje, zanim jej użyjesz).
+- Panele boczne trybu Wideo: zakładki `ws.side` (Właściwości, Znaczniki…).
+- Styl kodu: komentarze i docstringi po polsku, krótkie; `from __future__ import annotations`.
+
+## 4. Testy i sprawdzanie
+
+- `python -m pytest -q` (ok. 3 min, 146 testów po etapie 4). Pełny zestaw uruchamiaj w tle i zapisuj log do
+  pliku: `python -m pytest -q -p no:cacheprovider > log 2>&1`.
+- `tests/conftest.py` ustawia tymczasowe `STUDIOHD_DATA` i `STUDIOHD_NO_AUDIO=1`.
+  **Nigdy nie dotykaj prawdziwej biblioteki użytkownika** – skrypty poza testami też ustawiają
+  `STUDIOHD_DATA` na katalog tymczasowy.
+- Próbki: `tests/media_samples.py` → `make_video(path, seconds, fps, size)` (czerwony obraz z ruchem + dźwięk),
+  `make_wav(path, seconds, freq, vol)`. Okno: `_window(tmp_path)` z `tests/test_ui.py`.
+  Pomocnik oczekiwania: `_wait(cond, ms)` w `tests/test_video_ui.py`.
+- **Czekanie w testach/skryptach**: nie używaj jednego długiego `QTest.qWait` – głodzi wątek renderujący
+  (GIL) i podgląd się nie odświeża. Pętla `app.processEvents(); time.sleep(0.01)`.
+- Prawdziwe nagranie do sprawdzeń: `C:/Users/hdabe/Videos/2026-11-17 18-42-41.mp4` (1080p60, ~24,6 min,
+  1 ścieżka audio – brak osobnej kamerki/mikrofonu do testów).
+- Zrzuty bez okna: `QT_QPA_PLATFORM=offscreen` + `QT_QPA_FONTDIR=C:/Windows/Fonts`.
+  Skrypt kończony `os._exit(0)` → uruchamiaj `python -u`, inaczej wydruki giną.
+- Na koniec etapu: skrypt „smoke” na prawdziwym nagraniu (render klatek do PNG w scratchpadzie, obejrzyj je),
+  pomiar czasu renderu, eksport krótkiego fragmentu.
+
+## 5. Pułapki środowiska (Windows, Git Bash)
+
+- Długie heredoki z Pythonem w Bashu potrafią się sypać („unexpected EOF”) – skrypt zapisz narzędziem Write do
+  scratchpadu i uruchom `python plik.py`.
+- Konsola pokazuje polskie znaki jako krzaki – pliki są w UTF-8, to tylko wyświetlanie.
+- Git ostrzega o LF→CRLF – nieszkodliwe.
+
+## 6. Jak prowadzić etap (lista kontrolna)
+
+1. Przeczytaj ten plik, plik etapu i sekcję etapu w `PLAN-montaz-wideo.md`. Sprawdź `git log -3` i
+   `git status` (powinno być czysto na `development/studio-hd`).
+2. **Pytania z sekcji „Do potwierdzenia” w pliku etapu zadaj użytkownikowi na początku** (jedno okno pytań).
+3. Zrób model + logikę z testami, potem interfejs, potem tłumaczenia i podpowiedzi.
+4. Pełny zestaw testów, smoke na prawdziwym nagraniu, aktualizacja planu, commit (bez push).
+5. W podsumowaniu dla użytkownika: co działa, co sprawdzono na prawdziwym nagraniu, czego nie.
+
+## 7. Otwarte pytania do użytkownika (z wcześniejszych etapów)
+
+1. Nazwa gałęzi `development/studio-hd` – OK?
+2. Import przetłumaczonego SRT jako napisy – w planie „na później”?
+3. Lista 10 presetów animowanego tekstu (etap 5) – akceptacja.
+4. LICENSE także na `main`?
+5. Czy repozytorium będzie publiczne (wymóg GPL przy wydaniu – etap 11)?
