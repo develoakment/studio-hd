@@ -91,4 +91,4 @@ Na 24-minutowym nagraniu 5 highlightów w różnych miejscach, Shortsy z obu sza
 
 > Zaczynamy etap 8 Trybu Wideo w Studio-HD (gałąź `dev`). Przeczytaj
 > `docs/etapy/00-KONTEKST.md` i `docs/etapy/ETAP-08-highlighty-shortsy.md`, zadaj mi pytania z sekcji „Do
-> potwierdzenia”, potem realizuj etap. Nie pushuj.
+> potwierdzenia”, potem realizuj etap. Na koniec commit i push na `dev`.

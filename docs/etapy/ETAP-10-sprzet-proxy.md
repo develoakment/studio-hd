@@ -83,4 +83,4 @@ Foundation 30 s na tym komputerze (jedyny niezależny od NVIDII koder, który da
 
 > Zaczynamy etap 10 Trybu Wideo w Studio-HD (gałąź `dev`). Przeczytaj
 > `docs/etapy/00-KONTEKST.md` i `docs/etapy/ETAP-10-sprzet-proxy.md`, zadaj mi pytania z sekcji „Do
-> potwierdzenia”, potem realizuj etap. Nie pushuj.
+> potwierdzenia”, potem realizuj etap. Na koniec commit i push na `dev`.

@@ -25,8 +25,9 @@ Stan na 2026-11-23: etapy 0–5 zrobione (commit etapu 5: „Tryb Wideo, etap 5:
 | `dev` | 2.0.0.dev0 | **cała praca nad Trybem Wideo** |
 
 - Repozytorium: **`github.com/develoakment/studio-hd`** (prywatne, organizacja użytkownika), zdalne `origin`.
-- Pracuj na `dev`. **Push tylko na wyraźną prośbę użytkownika.** Commit tylko po zakończeniu etapu (albo gdy użytkownik
-  poprosi). Tytuł commita: `Tryb Wideo, etap N: <temat>`, w treści lista zmian, na końcu:
+- Pracuj na `dev`. Commit po zakończeniu etapu (albo gdy użytkownik poprosi), **potem `git push` na
+  `origin dev`** (zgoda użytkownika z 2026-11-23). Na `main`, tagi i `--force` – tylko na wyraźne polecenie.
+  Tytuł commita: `Tryb Wideo, etap N: <temat>`, w treści lista zmian, na końcu:
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Wersje są w `studio_hd/__init__.py`, `pyproject.toml`, `packaging/installer.iss`,
   `packaging/version_info.txt` (zmieniamy dopiero w etapie 11).
@@ -170,7 +171,7 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
    `git status` (powinno być czysto na `dev`).
 2. **Pytania z sekcji „Do potwierdzenia” w pliku etapu zadaj użytkownikowi na początku** (jedno okno pytań).
 3. Zrób model + logikę z testami, potem interfejs, potem tłumaczenia i podpowiedzi.
-4. Pełny zestaw testów, smoke na prawdziwym nagraniu, aktualizacja planu, commit (bez push).
+4. Pełny zestaw testów, smoke na prawdziwym nagraniu, aktualizacja planu, commit i push na `dev`.
 5. W podsumowaniu dla użytkownika: co działa, co sprawdzono na prawdziwym nagraniu, czego nie.
 
 ## 7. Otwarte pytania do użytkownika (z wcześniejszych etapów)

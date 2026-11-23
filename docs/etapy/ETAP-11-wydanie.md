@@ -61,7 +61,7 @@ obejmujące wideo, tłumaczenia PL/EN, podpowiedzi, pomoc F1, README; merge do `
 ### D. Wydanie
 - Wersja 2.0.0 we wszystkich czterech plikach, `CHANGELOG` (jeśli jest – inaczej sekcja w README).
 - Merge `main` → `dev` (poprawki 1.0.x), pełne testy, potem merge do `main`, tag `v2.0.0`.
-  **Push i publikacja tylko na wyraźne polecenie użytkownika.**
+  **Push `main`, tag `v2.0.0` i publikacja tylko na wyraźne polecenie użytkownika.**
 
 ## Testy (minimum)
 
@@ -73,4 +73,4 @@ obejmujące wideo, tłumaczenia PL/EN, podpowiedzi, pomoc F1, README; merge do `
 
 > Zaczynamy etap 11 (wydanie 2.0.0) Studio-HD (gałąź `dev`). Przeczytaj
 > `docs/etapy/00-KONTEKST.md` i `docs/etapy/ETAP-11-wydanie.md`, zadaj mi pytania z sekcji „Do
-> potwierdzenia”, potem realizuj etap. Nie pushuj bez mojej zgody.
+> potwierdzenia”, potem realizuj etap. Push na `dev` po etapie; merge do `main`, tag i publikacja tylko za moją zgodą.

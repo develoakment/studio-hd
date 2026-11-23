@@ -172,4 +172,4 @@ eksport 10 s – sprawdź liczbę klatek i synchronizację dźwięku.
 
 > Zaczynamy etap 5 Trybu Wideo w Studio-HD (gałąź `dev`). Przeczytaj
 > `docs/etapy/00-KONTEKST.md` i `docs/etapy/ETAP-05-animacje.md`, zadaj mi pytania z sekcji „Do
-> potwierdzenia”, potem realizuj etap zgodnie z plikiem. Nie pushuj.
+> potwierdzenia”, potem realizuj etap zgodnie z plikiem. Na koniec commit i push na `dev`.

@@ -119,4 +119,4 @@ PNG klatek w środku przejść, czas klatki z 2 klipami + filtrem (cel podglądu
 
 > Zaczynamy etap 7 Trybu Wideo w Studio-HD (gałąź `dev`). Przeczytaj
 > `docs/etapy/00-KONTEKST.md` i `docs/etapy/ETAP-07-przejscia-efekty.md`, zadaj mi pytania z sekcji „Do
-> potwierdzenia”, potem realizuj etap. Nie pushuj.
+> potwierdzenia”, potem realizuj etap. Na koniec commit i push na `dev`.
