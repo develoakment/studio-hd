@@ -8,13 +8,18 @@ Wszystko w ``clip.props`` (brak klucza = wartość domyślna, więc stare projek
 - ``opacity``, ``mask`` (none / rounded / ellipse), ``radius``, ``border_width``, ``border_color``,
   ``shadow`` + ``shadow_*``.
 
+Właściwości ``rect``, ``rot``, ``opacity`` i ``crop`` mogą mieć klatki kluczowe (``video/keyframes.py``) –
+funkcje z parametrem ``t`` (czas osi) zwracają wtedy wartość w tej chwili.
+
 Funkcje są bez Qt-owych obiektów graficznych – używa ich kompozytor, podgląd (uchwyty) i szablony.
 """
 from __future__ import annotations
 
 import math
 
+from studio_hd.video import keyframes as KF
 from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track
+from studio_hd.video.timemap import is_retimed
 
 VISUAL_DEFAULTS = {
     "rot": 0.0,
@@ -66,10 +71,23 @@ def source_size(c: Clip, pool: MediaPool | None) -> tuple[float, float]:
     return float(w), float(h)
 
 
-def crop_of(c: Clip) -> list[float]:
+def crop_of(c: Clip, t: int | None = None) -> list[float]:
     if is_element(c):
         return [0.0, 0.0, 0.0, 0.0]
-    return [float(x) for x in vprop(c, "crop")]
+    static = [float(x) for x in vprop(c, "crop")]
+    if t is None:
+        return static
+    return [float(x) for x in KF.value_at(c, "crop", t - c.start, static)]
+
+
+def clip_rot(c: Clip, t: int | None = None) -> float:
+    static = float(vprop(c, "rot"))
+    return static if t is None else float(KF.value_at(c, "rot", t - c.start, static))
+
+
+def clip_opacity(c: Clip, t: int | None = None) -> float:
+    static = float(vprop(c, "opacity"))
+    return static if t is None else float(KF.value_at(c, "opacity", t - c.start, static))
 
 
 def cropped_size(c: Clip, pool: MediaPool | None) -> tuple[float, float]:
@@ -95,19 +113,28 @@ def default_rect(seq: Sequence, c: Clip, pool: MediaPool | None) -> list[float]:
     return fit_into(w, h, seq.width, seq.height)
 
 
-def clip_rect(seq: Sequence, c: Clip, pool: MediaPool | None) -> list[float]:
+def static_rect(seq: Sequence, c: Clip, pool: MediaPool | None) -> list[float]:
     r = c.props.get("rect")
     if r and len(r) == 4 and r[2] > 0 and r[3] > 0:
         return [float(v) for v in r]
     return default_rect(seq, c, pool)
 
 
+def clip_rect(seq: Sequence, c: Clip, pool: MediaPool | None, t: int | None = None) -> list[float]:
+    """Prostokąt klipu; z ``t`` (czas osi) – w tej chwili według klatek kluczowych."""
+    if t is not None and KF.has_kf(c, "rect"):
+        r = KF.value_at(c, "rect", t - c.start)
+        if r and len(r) == 4 and r[2] > 0 and r[3] > 0:
+            return [float(v) for v in r]
+    return static_rect(seq, c, pool)
+
+
 def is_identity(seq: Sequence, c: Clip, pool: MediaPool | None) -> bool:
     """Klip wypełnia kadr 1:1 bez żadnych zmian (warunek szybkiego eksportu bez składania)."""
-    if is_element(c):
+    if is_element(c) or is_retimed(c) or KF.has_kf(c):
         return False
     for k, v in c.props.items():
-        if k in ("volume", "rect") or v is None:
+        if k in ("volume", "rect", "muted") or v is None or v == {} or (k == "speed" and float(v) == 1.0):
             continue
         if k in VISUAL_DEFAULTS and (v == VISUAL_DEFAULTS[k] or _inactive(c, k)):
             continue
@@ -258,7 +285,10 @@ def normalized_crop(crop) -> list[float]:
 
 
 def fit_clip(seq: Sequence, c: Clip, pool: MediaPool | None, mode: str) -> None:
-    """„Dopasuj” (cały obraz w kadrze), „Wypełnij” (bez pasów, z przycięciem) albo „Reset”."""
+    """„Dopasuj” (cały obraz w kadrze), „Wypełnij” (bez pasów, z przycięciem) albo „Reset”.
+    Klatki kluczowe położenia, obrotu i kadru są usuwane (wartość staje się stała)."""
+    for k in ("rect", "rot", "crop"):
+        KF.clear_kf(c, k)
     if mode == "reset":
         for k in ("rect", "rot", "crop"):
             c.props.pop(k, None)
@@ -287,8 +317,8 @@ def visible_at(seq: Sequence, t: int) -> list[tuple[Track, Clip]]:
 
 
 def hit_test(seq: Sequence, pool: MediaPool | None, t: int, x: float, y: float) -> Clip | None:
-    """Najwyższy widoczny klip pod punktem kadru."""
+    """Najwyższy widoczny klip pod punktem kadru (prostokąty w chwili ``t``)."""
     for _track, c in reversed(visible_at(seq, t)):
-        if contains(clip_rect(seq, c, pool), float(vprop(c, "rot")), x, y):
+        if contains(clip_rect(seq, c, pool, t), clip_rot(c, t), x, y):
             return c
     return None

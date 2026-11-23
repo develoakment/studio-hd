@@ -4,6 +4,9 @@ Rysowana w całości przez QPainter (setki klipów bez obiektów sceny). Układ 
 ścieżki wideo (najwyższa na górze – jest też najwyżej w obrazie), odstęp, ścieżki audio.
 Przeciąganie klipów i krawędzi liczy operację od stanu sprzed chwytu (``SequenceDocument.preview``),
 a puszczenie przycisku zapisuje jeden wpis w historii cofania.
+
+Etap 5: na klipie romby klatek kluczowych (przeciąganie w czasie, Delete usuwa, prawy przycisk – krzywa),
+trójkąty animacji wejścia/wyjścia, etykieta prędkości („0,5×”) i miniatury/fala zgodne z prędkością klipu.
 """
 from __future__ import annotations
 
@@ -12,8 +15,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QApplication, QGridLayout, QScrollBar, QToolTip, QWidget
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QApplication, QGridLayout, QMenu, QScrollBar, QToolTip, QWidget
 
 from studio_hd.canvas.view import ASSET_MIME
 from studio_hd.i18n import tr
@@ -21,6 +24,9 @@ from studio_hd.ui.icons import pixmap
 from studio_hd.ui.theme import BG, BG2, BG3, BORDER, TEXT, TEXT_DIM
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import edit
+from studio_hd.video import keyframes as KF
+from studio_hd.video import presets as P
+from studio_hd.video import timemap as TM
 from studio_hd.video.document import SequenceDocument
 from studio_hd.video.media import MEDIA_EXT, WAVE_RATE
 from studio_hd.video.timeline import Clip, Track, frame_ticks, s_to_ticks, snap_to_frame, ticks_to_s
@@ -36,6 +42,8 @@ MIN_PPS = 0.01
 CLIP_COLORS = {"video": "#4c6ef5", "overlay": "#e8590c", "audio": "#2f9e44", "text": "#ae3ec9",
                "element": "#c2255c"}
 PLAYHEAD = "#ff4d5e"
+KF_COLOR = QColor("#ffd43b")
+KF_PX = 5                   # pół przekątnej rombu klatki kluczowej
 RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]      # sekundy
 FRAME_STEPS = [1, 2, 5, 10, 15, 30]                                            # klatki (przy dużym zbliżeniu)
 
@@ -118,6 +126,8 @@ class TimelineCanvas(QWidget):
         self._header_hits: list[tuple[QRectF, str, str, str]] = []
         self._missing: dict[str, bool] = {}
         self._marker_hits: list[tuple[QRectF, str]] = []
+        self._kf_hits: list[tuple[QRectF, str, int]] = []       # (obszar, uid klipu, t względem klipu)
+        self.kf_sel: tuple[str, int] | None = None             # zaznaczona klatka kluczowa (uid, t)
         self._pix: dict[tuple, object] = {}
         self._font = QFont(self.font())
         self._font.setPixelSize(11)
@@ -307,6 +317,42 @@ class TimelineCanvas(QWidget):
                     best = (row.track, c, zone)
         return best if best else (row.track, None, "")
 
+    def _kf_at(self, pos: QPointF) -> tuple[str, int] | None:
+        for r, uid, t in reversed(self._kf_hits):
+            if r.contains(pos):
+                return uid, t
+        return None
+
+    def _tol(self) -> int:
+        return int(frame_ticks(self.seq.fps)) // 2
+
+    def delete_selected_kf(self) -> bool:
+        if self.kf_sel is None or self.doc is None:
+            return False
+        uid, t = self.kf_sel
+        self.kf_sel = None
+        tol = self._tol()
+        self.doc.edit(tr("Usuń klatkę kluczową"), lambda: KF.remove_kf(edit.find_clip(self.seq, uid)[1], t, None, tol)
+                      if edit.find_clip(self.seq, uid)[1] is not None else 0)
+        self.update()
+        return True
+
+    def _kf_menu(self, gpos, uid: str, t: int) -> None:
+        _tr, c = edit.find_clip(self.seq, uid)
+        if c is None:
+            return
+        tol = self._tol()
+        cur = KF.ease_at(c, t, tol)
+        m = QMenu(self)
+        sub = m.addMenu(tr("Krzywa przejścia"))
+        for key, label in KF.EASES.items():
+            a = sub.addAction(tr(label), lambda k=key: self.doc.edit(
+                tr("Krzywa klatki kluczowej"), lambda: KF.set_ease(edit.find_clip(self.seq, uid)[1], t, k, tol)))
+            a.setCheckable(True)
+            a.setChecked(key == cur)
+        m.addAction(pixmap_icon("trash"), tr("Usuń klatkę kluczową"), self.delete_selected_kf)
+        m.exec(gpos)
+
     def _marker_at(self, pos: QPointF) -> str | None:
         for r, uid in self._marker_hits:
             if r.contains(pos):
@@ -353,6 +399,24 @@ class TimelineCanvas(QWidget):
             if row and e.button() == Qt.MouseButton.RightButton:
                 self.context_requested.emit(e.globalPosition().toPoint(), None, row.track.uid, None)
             return
+        hit_kf = self._kf_at(pos)
+        if hit_kf is not None and (left or e.button() == Qt.MouseButton.RightButton):
+            uid, kt = hit_kf
+            self.kf_sel = hit_kf
+            if uid not in self.selection:
+                self.select([uid])
+            self.update()
+            if left:
+                self.doc.begin()
+                _tr, c = edit.find_clip(self.seq, uid)
+                self._drag = {"mode": "kf", "uid": uid, "t0": kt, "x0": pos.x(), "moved": False,
+                              "start": c.start, "dur": c.duration}
+            else:
+                self._kf_menu(e.globalPosition().toPoint(), uid, kt)
+            return
+        if self.kf_sel is not None:
+            self.kf_sel = None
+            self.update()
         track, clip, zone = self.clip_at(pos)
         t = self.x_to_t(pos.x())
         if e.button() == Qt.MouseButton.RightButton:
@@ -422,6 +486,18 @@ class TimelineCanvas(QWidget):
             t, hit = self._snap(self.x_to_t(pos.x()), ())
             self._snap_line = hit
             self.doc.preview(lambda: edit.update_marker(self.seq, d["uid"], time=snap_to_frame(t, self.seq.fps)))
+        elif mode == "kf":
+            if abs(pos.x() - d["x0"]) < 3 and not d["moved"]:
+                return
+            d["moved"] = True
+            t_abs, hit = self._snap(self.x_to_t(pos.x()), ())
+            self._snap_line = hit
+            nt = max(0, min(snap_to_frame(t_abs, self.seq.fps) - d["start"], d["dur"] - 1))
+            uid, t0, tol = d["uid"], d["t0"], self._tol()
+            self.doc.preview(lambda: KF.move_kf(edit.find_clip(self.seq, uid)[1], t0, nt, tol))
+            d["t1"] = nt
+            self.kf_sel = (uid, nt)
+            self.peek_requested.emit(d["start"] + nt)
         elif mode == "move":
             if abs(pos.x() - d["x0"]) < 3 and not d["moved"] and self.row_at(pos.y()) and \
                     self.row_at(pos.y()).track.uid == d["track"]:
@@ -494,6 +570,14 @@ class TimelineCanvas(QWidget):
         elif mode == "trim":
             self.doc.commit(tr("Przytnij klip"))
             self.peek_requested.emit(None)
+        elif mode == "kf":
+            if d["moved"]:
+                self.doc.commit(tr("Przesuń klatkę kluczową"))
+                self.peek_requested.emit(None)
+                self.seek_requested.emit(d["start"] + d.get("t1", d["t0"]))
+            else:
+                self.doc.cancel()
+                self.seek_requested.emit(d["start"] + d["t0"])
         self.update()
 
     def mouseDoubleClickEvent(self, e):
@@ -638,7 +722,7 @@ class TimelineCanvas(QWidget):
         p = QPainter(self)
         w, h = self.width(), self.height()
         p.fillRect(self.rect(), QColor(BG))
-        self._header_hits, self._marker_hits = [], []
+        self._header_hits, self._marker_hits, self._kf_hits = [], [], []
         self._missing: dict[str, bool] = {}       # stan plików liczony raz na rysowanie (stat na dysku)
         if self.seq is None:
             p.setPen(QColor(TEXT_DIM))
@@ -741,19 +825,27 @@ class TimelineCanvas(QWidget):
             p.setPen(QColor("white"))
             tx = max(r.x(), HEADER_W) + 5
             label = c.name or (ref.display_name if ref else "?")
+            badge = _time_badge(c)
+            if badge:
+                label = badge + "  " + label
             if missing:
                 label = tr("Brak pliku") + " – " + label
             p.drawText(QRectF(tx, r.y(), r.right() - tx - 4, TITLE_H), Qt.AlignmentFlag.AlignVCenter,
                        self._small_fm.elidedText(label, Qt.TextElideMode.ElideRight, int(max(0, r.right() - tx - 4))))
+        if TM.is_retimed(c) and not element:            # inny wzór: zmieniona prędkość / stopklatka / odwrócenie
+            p.fillRect(body, QBrush(QColor(255, 255, 255, 34), Qt.BrushStyle.BDiagPattern))
+        self._paint_anims(p, c, r)
         if not c.enabled:
             p.fillRect(r, QColor(0, 0, 0, 90))
         p.restore()
+        p.setBrush(Qt.BrushStyle.NoBrush)
         if sel:
             p.setPen(QPen(QColor("white"), 2))
             p.drawRect(r.adjusted(1, 1, -1, -1))
         else:
             p.setPen(QPen(base.darker(110), 1))
             p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
+        self._paint_kf(p, c, r)
 
     def _paint_thumbs(self, p: QPainter, ref, c: Clip, area: QRectF) -> None:
         th = self.visuals.thumbs(ref)
@@ -763,12 +855,12 @@ class TimelineCanvas(QWidget):
         lo = max(area.left(), float(HEADER_W))
         hi = min(area.right(), float(self.width()))
         k = int(max(0.0, (lo - area.left()) // tw))
-        src0 = ticks_to_s(c.src_in)
         while True:
             sx = area.left() + k * tw
             if sx > hi:
                 break
-            i = th.index_at(src0 + (sx - area.left()) / self.pps)
+            src = TM.src_time(c, c.start + s_to_ticks((sx - area.left()) / self.pps))
+            i = th.index_at(ticks_to_s(src))
             p.drawImage(QRectF(sx, area.top(), tw, area.height()), th.atlas, QRectF(*th.source_rect(i)))
             k += 1
 
@@ -781,17 +873,23 @@ class TimelineCanvas(QWidget):
         n = int(hi - lo)
         if n <= 0:
             return
-        src0 = ticks_to_s(c.src_in)
         cols = np.arange(n, dtype=np.float64) + (lo - area.left())
-        idx = ((src0 + cols / self.pps) * WAVE_RATE).astype(np.int64)
+        sp = TM.speed(c)
+        if TM.is_reversed(c):                       # fala ściśnięta / rozciągnięta jak dźwięk klipu
+            pos = ticks_to_s(c.src_out) - cols / self.pps * sp
+            idx = (pos * WAVE_RATE).astype(np.int64)[::-1]
+        else:
+            idx = ((ticks_to_s(c.src_in) + cols / self.pps * sp) * WAVE_RATE).astype(np.int64)
         idx = np.clip(idx, 0, len(peaks) - 1)
-        per_px = WAVE_RATE / self.pps
+        per_px = WAVE_RATE * max(sp, 1e-3) / self.pps
         if per_px > 1.0:
             end = min(len(peaks) - 1, int(idx[-1] + per_px) + 1)
             vals = np.maximum.reduceat(peaks, np.append(idx, end))[:-1] if end > idx[-1] else peaks[idx]
         else:
             vals = peaks[idx]
-        gain = float(c.props.get("volume", 1.0))
+        if TM.is_reversed(c):
+            vals = vals[::-1]
+        gain = 0.0 if (c.props.get("muted") or TM.is_freeze(c)) else float(c.props.get("volume", 1.0))
         amp = np.clip(vals * gain, 0, 1) * (area.height() / 2 - 2)
         cy = area.center().y()
         xs = lo + np.arange(n) + 0.5
@@ -801,6 +899,44 @@ class TimelineCanvas(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(col)
         p.drawPolygon(QPolygonF(top + bot))
+
+    def _paint_anims(self, p: QPainter, c: Clip, r: QRectF) -> None:
+        """Trójkąty wejścia / wyjścia na pasku tytułu (jak w Camtasii) i znaczek animacji „w trakcie”."""
+        if not P.has_anim(c):
+            return
+        di, do = P.anim_spans(c)
+        col = QColor(255, 255, 255, 90)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(col)
+        top, bot = r.top(), r.top() + TITLE_H
+        if di:
+            x1 = r.left() + ticks_to_s(di) * self.pps
+            p.drawPolygon(QPolygonF([QPointF(r.left(), top), QPointF(x1, top), QPointF(r.left(), bot)]))
+        if do:
+            x0 = r.right() - ticks_to_s(do) * self.pps
+            p.drawPolygon(QPolygonF([QPointF(x0, top), QPointF(r.right(), top), QPointF(r.right(), bot)]))
+        if (c.props.get("anim_loop") or {}).get("preset"):
+            p.fillRect(QRectF(r.left(), bot - 2, r.width(), 2), QColor(255, 212, 59, 150))
+
+    def _paint_kf(self, p: QPainter, c: Clip, r: QRectF) -> None:
+        times = [t for t in KF.kf_times(c) if 0 <= t < c.duration]
+        if not times:
+            return
+        y = r.bottom() - KF_PX - 2
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for t in times:
+            x = self.t_to_x(c.start + t)
+            if x < HEADER_W - KF_PX or x > self.width() + KF_PX:
+                continue
+            sel = self.kf_sel is not None and self.kf_sel[0] == c.uid and abs(self.kf_sel[1] - t) <= 1
+            poly = QPolygonF([QPointF(x, y - KF_PX), QPointF(x + KF_PX, y), QPointF(x, y + KF_PX),
+                              QPointF(x - KF_PX, y)])
+            p.setPen(QPen(QColor(0, 0, 0, 200), 1))
+            p.setBrush(KF_COLOR if sel else QColor("white"))
+            p.drawPolygon(poly)
+            self._kf_hits.append((QRectF(x - KF_PX - 2, y - KF_PX - 2, 2 * KF_PX + 4, 2 * KF_PX + 4), c.uid, t))
+        p.restore()
 
     def _paint_headers(self, p: QPainter, rows: list[Row], h: int, accent: QColor) -> None:
         p.save()
@@ -901,6 +1037,25 @@ class TimelineCanvas(QWidget):
         p.setBrush(col)
         p.drawPolygon(QPolygonF([QPointF(x - 6, 2), QPointF(x + 6, 2), QPointF(x + 6, RULER_H - 12),
                                  QPointF(x, RULER_H - 5), QPointF(x - 6, RULER_H - 12)]))
+
+
+def _time_badge(c: Clip) -> str:
+    """Znaczek na pasku klipu: prędkość, stopklatka, odwrócenie."""
+    if c.stream == "element":
+        return ""
+    if TM.is_freeze(c):
+        return "❚❚"
+    out = []
+    if TM.speed(c) != 1.0:
+        out.append(TM.speed_label(TM.speed(c)))
+    if TM.is_reversed(c):
+        out.append("◀◀")
+    return " ".join(out)
+
+
+def pixmap_icon(name: str):
+    from studio_hd.ui.icons import icon
+    return icon(name)
 
 
 class TimelinePanel(QWidget):

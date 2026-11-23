@@ -18,6 +18,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from studio_hd.video.media import MediaInfo, file_signature, probe
+from studio_hd.video.timemap import clip_duration
 
 TICKS_PER_SECOND = 705_600_000
 TRACK_KINDS = ("video", "overlay", "audio")
@@ -221,7 +222,8 @@ class Clip:
 
     @property
     def duration(self) -> int:
-        return self.src_out - self.src_in
+        """Długość na osi (z prędkością / stopklatką – ``video/timemap.py``); długość źródła to ``src_out - src_in``."""
+        return clip_duration(self)
 
     @property
     def end(self) -> int:

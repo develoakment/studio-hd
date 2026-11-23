@@ -1,19 +1,31 @@
 """Panel „Właściwości” zaznaczonego klipu: tekst i styl napisu, położenie, skala, obrót, krycie, kadr, maska,
-obrys, cień. Zmiany w polach liczbowych łączą się w jeden wpis cofania (strzałki, kółko myszy)."""
+obrys, cień, animacje (wejście / wyjście / w trakcie) i prędkość. Zmiany w polach liczbowych łączą się w jeden
+wpis cofania (strzałki, kółko myszy).
+
+Klatki kluczowe (jak w Camtasii): przycisk ◆ przy właściwości dodaje / usuwa klatkę w miejscu głowicy, strzałki
+przeskakują do poprzedniej / następnej. Gdy właściwość ma klatki, każda zmiana w panelu i na podglądzie tworzy
+albo aktualizuje klatkę w głowicy (auto-klucz); bez klatek zmienia się wartość stała."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import ColorButton, SliderSpin
 from studio_hd.video import edit
+from studio_hd.video import keyframes as KF
+from studio_hd.video import presets as P
+from studio_hd.video import timemap as TM
 from studio_hd.video.elements import single_text, with_text
-from studio_hd.video.transform import (MASKS, clip_rect, cropped_size, fit_clip, is_element, normalized_crop,
-                                       scaled_about_center, vprop)
+from studio_hd.video.timeline import frame_ticks, s_to_ticks, ticks_to_s
+from studio_hd.video.transform import (MASKS, clip_opacity, clip_rect, clip_rot, crop_of, cropped_size, fit_clip,
+                                       is_element, normalized_crop, scaled_about_center, vprop)
+
+KF_ON = "#ffd43b"
 
 
 def _spin(mn: float, mx: float, step: float = 1.0, decimals: int = 0, suffix: str = "") -> QDoubleSpinBox:
@@ -88,6 +100,8 @@ class ClipInspector(QWidget):
         set_tip(self.y, "Środek klipu w pionie")
         xy.addWidget(self.x)
         xy.addWidget(self.y)
+        self.kf_btns: dict[str, tuple] = {}
+        xy.addLayout(self._kf_row("rect"))
         form.addRow(tr("X / Y"), xy)
         self.scale = SliderSpin(1, 400, 1, 0, " %")
         set_tip(self.scale.spin, "Skala klipu")
@@ -96,10 +110,12 @@ class ClipInspector(QWidget):
         self.rot = SliderSpin(-180, 180, 1, 1, "°")
         set_tip(self.rot.spin, "Obrót klipu")
         set_tip(self.rot.slider, "Obrót klipu")
+        self.rot.layout().addLayout(self._kf_row("rot"))
         form.addRow(tr("Obrót"), self.rot)
         self.opacity = SliderSpin(0, 100, 1, 0, " %")
         set_tip(self.opacity.spin, "Krycie klipu")
         set_tip(self.opacity.slider, "Krycie klipu")
+        self.opacity.layout().addLayout(self._kf_row("opacity"))
         form.addRow(tr("Krycie"), self.opacity)
         btns = QGridLayout()
         self.b_fit = QPushButton(icon("fit"), tr("Dopasuj"))
@@ -131,8 +147,76 @@ class ClipInspector(QWidget):
         self.b_facecam = QPushButton(icon("image"), tr("Zaznacz kamerkę w nagraniu…"))
         set_tip(self.b_facecam, "Zaznacz kamerkę w nagraniu")
         self.b_facecam.clicked.connect(self._facecam)
-        cg.addWidget(self.b_facecam, 2, 0, 1, 4)
+        cg.addWidget(self.b_facecam, 2, 0, 1, 3)
+        cg.addLayout(self._kf_row("crop"), 2, 3)
+        self.b_zoom = QPushButton(icon("zoom_region"), tr("Zoom na fragment…"))
+        set_tip(self.b_zoom, "Zoom na fragment")
+        self.b_zoom.clicked.connect(lambda: self.ws.zoom_region())
+        cg.addWidget(self.b_zoom, 3, 0, 1, 4)
         lay.addWidget(self.g_crop)
+
+        # ---- animacja (wejście / wyjście / w trakcie)
+        self.g_anim = QGroupBox(tr("Animacja"))
+        af = QFormLayout(self.g_anim)
+        self.anim: dict[str, tuple] = {}
+        for kind, label, tip, tip_d in (("in", "Wejście", "Animacja wejścia", "Czas animacji wejścia"),
+                                        ("out", "Wyjście", "Animacja wyjścia", "Czas animacji wyjścia"),
+                                        ("loop", "W trakcie", "Animacja w trakcie", None)):
+            row = QHBoxLayout()
+            combo = QComboBox()
+            combo.addItem(tr("Brak"), "")
+            for pid in P.presets_for(kind):
+                combo.addItem(tr(P.PRESETS[pid].label), pid)
+            set_tip(combo, tip)
+            row.addWidget(combo, 1)
+            dur = None
+            if tip_d:
+                dur = _spin(0.1, 10, 0.1, 1, " s")
+                set_tip(dur, tip_d)
+                row.addWidget(dur)
+                dur.valueChanged.connect(lambda _v, k=kind: self._apply_anim(k))
+            combo.activated.connect(lambda _i, k=kind: self._apply_anim(k, preset_changed=True))
+            self.anim[kind] = (combo, dur)
+            af.addRow(tr(label), row)
+        lay.addWidget(self.g_anim)
+
+        # ---- prędkość
+        self.g_speed = QGroupBox(tr("Prędkość"))
+        sl = QVBoxLayout(self.g_speed)
+        grid = QGridLayout()
+        self.speed_btns: list[tuple[float, QPushButton]] = []
+        for i, sp in enumerate(TM.SPEED_PRESETS):
+            b = QPushButton(TM.speed_label(sp))
+            b.setCheckable(True)
+            set_tip(b, "Prędkość klipu")
+            b.clicked.connect(lambda _c=False, sp=sp: self.ws.set_speed(sp))
+            grid.addWidget(b, i // 3, i % 3)
+            self.speed_btns.append((sp, b))
+        sl.addLayout(grid)
+        srow2 = QHBoxLayout()
+        self.speed = _spin(TM.MIN_SPEED, TM.MAX_SPEED, 0.05, 2, " ×")
+        set_tip(self.speed, "Dowolna prędkość")
+        self.speed.valueChanged.connect(lambda v: None if self._loading else self.ws.set_speed(v))
+        srow2.addWidget(QLabel(tr("Własna")))
+        srow2.addWidget(self.speed)
+        srow2.addStretch(1)
+        sl.addLayout(srow2)
+        crow = QHBoxLayout()
+        self.reverse = QCheckBox(tr("Odwróć"))
+        set_tip(self.reverse, "Odwróć klip")
+        self.reverse.toggled.connect(lambda on: None if self._loading else self.ws.set_reverse(on))
+        self.mute = QCheckBox(tr("Wycisz dźwięk"))
+        set_tip(self.mute, "Wycisz dźwięk klipu")
+        self.mute.toggled.connect(lambda on: None if self._loading else self.ws.set_clip_muted(on))
+        crow.addWidget(self.reverse)
+        crow.addWidget(self.mute)
+        crow.addStretch(1)
+        sl.addLayout(crow)
+        self.b_freeze = QPushButton(icon("freeze"), tr("Stopklatka w miejscu głowicy"))
+        set_tip(self.b_freeze, "Stopklatka")
+        self.b_freeze.clicked.connect(lambda: self.ws.freeze_frame())
+        sl.addWidget(self.b_freeze)
+        lay.addWidget(self.g_speed)
 
         # ---- wygląd
         self.g_look = QGroupBox(tr("Wygląd"))
@@ -180,9 +264,140 @@ class ClipInspector(QWidget):
         self.x.valueChanged.connect(lambda _v: self._apply_pos())
         self.y.valueChanged.connect(lambda _v: self._apply_pos())
         self.scale.value_changed.connect(self._apply_scale)
-        self.rot.value_changed.connect(lambda v: self._set("rot", v))
-        self.opacity.value_changed.connect(lambda v: self._set("opacity", v))
+        self.rot.value_changed.connect(lambda v: self._set_timed("rot", v))
+        self.opacity.value_changed.connect(lambda v: self._set_timed("opacity", v))
         self.refresh()
+
+    # ------------------------------------------------------------------ klatki kluczowe
+    def _kf_row(self, key: str) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(1)
+        prev, add, nxt = QToolButton(), QToolButton(), QToolButton()
+        prev.setIcon(icon("chevron_left"))
+        add.setIcon(icon("diamond"))
+        nxt.setIcon(icon("chevron_right"))
+        add.setCheckable(True)
+        set_tip(prev, "Poprzednia klatka kluczowa")
+        set_tip(add, "Klatka kluczowa")
+        set_tip(nxt, "Następna klatka kluczowa")
+        prev.clicked.connect(lambda: self._jump_kf(key, -1))
+        nxt.clicked.connect(lambda: self._jump_kf(key, 1))
+        add.clicked.connect(lambda: self._toggle_kf(key))
+        for b in (prev, add, nxt):
+            b.setAutoRaise(True)
+            row.addWidget(b)
+        self.kf_btns[key] = (prev, add, nxt)
+        return row
+
+    def _trel(self, c) -> int:
+        """Czas głowicy względem początku klipu (w granicach klipu)."""
+        return max(0, min(self.ws._t() - c.start, c.duration - 1))
+
+    def _tol(self) -> int:
+        return int(frame_ticks(self.ws.seq.fps)) // 2
+
+    def _value(self, c, key: str):
+        seq, pool, t = self.ws.seq, self.ws.doc.pool, c.start + self._trel(c)
+        if key == "rect":
+            return clip_rect(seq, c, pool, t)
+        if key == "rot":
+            return clip_rot(c, t)
+        if key == "opacity":
+            return clip_opacity(c, t)
+        return crop_of(c, t)
+
+    def _load_timed(self, c) -> None:
+        """Wartości zależne od czasu (klatki kluczowe) w chwili głowicy."""
+        seq, pool = self.ws.seq, self.ws.doc.pool
+        t = c.start + self._trel(c)
+        r = clip_rect(seq, c, pool, t)
+        self.x.setValue(r[0] + r[2] / 2)
+        self.y.setValue(r[1] + r[3] / 2)
+        nat_w, _nh = cropped_size(c, pool)
+        self.scale.set_value(round(100 * r[2] / nat_w, 1))
+        self.rot.set_value(clip_rot(c, t))
+        self.opacity.set_value(clip_opacity(c, t))
+        for s, v in zip(self.crop, crop_of(c, t)):
+            s.setValue(float(v) * 100)
+        rel, tol = t - c.start, self._tol()
+        for key, (prev, add, nxt) in self.kf_btns.items():
+            times = [int(e[0]) for e in KF.kf_list(c, key)]
+            on = KF.kf_index(c, key, rel, tol) is not None
+            add.setChecked(on)
+            add.setIcon(icon("diamond", KF_ON) if on else icon("diamond"))
+            prev.setEnabled(any(x < rel - tol and x >= 0 for x in times))
+            nxt.setEnabled(any(x > rel + tol and x < c.duration for x in times))
+
+    def refresh_time(self) -> None:
+        """Głowica się przesunęła: odświeża tylko pola zależne od czasu (gdy klip ma klatki kluczowe)."""
+        c = self.clip()
+        if c is None or not KF.has_kf(c) or self._loading:
+            return
+        if any(w.hasFocus() for w in (self.x, self.y, self.scale.spin, self.rot.spin, self.opacity.spin, *self.crop)):
+            return
+        self._loading = True
+        try:
+            self._load_timed(c)
+        finally:
+            self._loading = False
+
+    def _toggle_kf(self, key: str) -> None:
+        c = self.clip()
+        if c is None:
+            return
+        rel, tol, uid = self._trel(c), self._tol(), c.uid
+        exists = KF.kf_index(c, key, rel, tol) is not None
+        value = self._value(c, key)
+
+        def fn():
+            k = edit.find_clip(self.ws.seq, uid)[1]
+            if exists:
+                KF.remove_kf(k, rel, (key,), tol)
+            else:
+                if not KF.has_kf(k, key):          # pierwsza klatka: wartość stała staje się animowana
+                    k.props[key] = value
+                KF.set_kf(k, key, rel, value, tol=tol)
+        self.ws.doc.edit(tr("Usuń klatkę kluczową") if exists else tr("Dodaj klatkę kluczową"), fn)
+        self.refresh()
+
+    def _jump_kf(self, key: str, direction: int) -> None:
+        c = self.clip()
+        if c is None:
+            return
+        rel, tol = self._trel(c), self._tol()
+        times = [int(e[0]) for e in KF.kf_list(c, key) if 0 <= int(e[0]) < c.duration]
+        cand = [x for x in times if (x > rel + tol if direction > 0 else x < rel - tol)]
+        if cand:
+            self.ws.seek(c.start + (min(cand) if direction > 0 else max(cand)))
+
+    def _set_timed(self, key: str, value: float) -> None:
+        """Obrót / krycie: auto-klucz w głowicy albo wartość stała."""
+        def fn(c):
+            KF.apply_value(c, key, round(float(value), 3), self._trel(c), self._tol())
+        self._edit(key, fn)
+
+    # ------------------------------------------------------------------ animacje
+    def _apply_anim(self, kind: str, preset_changed: bool = False) -> None:
+        if self._loading:
+            return
+        combo, dur = self.anim[kind]
+        pid = combo.currentData() or ""
+        if preset_changed and dur is not None and pid:
+            self._loading = True
+            dur.setValue(ticks_to_s(P.default_dur(pid)))
+            self._loading = False
+        if dur is not None:
+            dur.setEnabled(bool(pid))
+        seconds = dur.value() if dur is not None else 0.0
+
+        def fn(c):
+            if not pid:
+                c.props.pop("anim_" + kind, None)
+            elif kind == "loop":
+                c.props["anim_loop"] = {"preset": pid}
+            else:
+                c.props["anim_" + kind] = {"preset": pid, "dur": s_to_ticks(seconds)}
+        self._edit("anim_" + kind, fn)
 
     # ------------------------------------------------------------------ odczyt
     def clip(self):
@@ -193,7 +408,7 @@ class ClipInspector(QWidget):
     def refresh(self) -> None:
         c = self.ws.selected_visual_clip() if self.ws.doc is not None else None
         self.uid = c.uid if c is not None else None
-        groups = (self.g_text, self.g_pos, self.g_crop, self.g_look)
+        groups = (self.g_text, self.g_pos, self.g_crop, self.g_look, self.g_anim, self.g_speed)
         self.empty.setVisible(c is None)
         if c is None:
             self.title.setText("")
@@ -210,20 +425,32 @@ class ClipInspector(QWidget):
             self.g_crop.setVisible(not el)
             self.g_look.setVisible(not el)
             self.g_pos.setVisible(True)
+            self.g_anim.setVisible(True)
+            self.g_speed.setVisible(not el)
             if txt is not None:
                 if self.text.toPlainText() != txt["props"].get("text", "") and not self.text.hasFocus():
                     self.text.setPlainText(txt["props"].get("text", ""))
                 self.text_color.set_color(txt["props"].get("color", "#ffffff"))
                 self._fill_styles()
-            r = clip_rect(seq, c, pool)
-            self.x.setValue(r[0] + r[2] / 2)
-            self.y.setValue(r[1] + r[3] / 2)
-            nat_w, _nh = cropped_size(c, pool)
-            self.scale.set_value(round(100 * r[2] / nat_w, 1))
-            self.rot.set_value(float(vprop(c, "rot")))
-            self.opacity.set_value(float(vprop(c, "opacity")))
-            for s, v in zip(self.crop, vprop(c, "crop")):
-                s.setValue(float(v) * 100)
+            self._load_timed(c)
+            for kind, (combo, dur) in self.anim.items():
+                a = c.props.get("anim_" + kind) or {}
+                combo.setCurrentIndex(max(0, combo.findData(a.get("preset", ""))))
+                if dur is not None:
+                    dur.setValue(ticks_to_s(int(a.get("dur") or P.default_dur(a.get("preset", "")))))
+                    dur.setEnabled(bool(a.get("preset")))
+            sp = TM.speed(c)
+            freeze = TM.is_freeze(c)
+            for v, b in self.speed_btns:
+                b.setChecked(not freeze and abs(v - sp) < 1e-6)
+                b.setEnabled(not freeze)
+            self.speed.setValue(sp if not freeze else 1.0)
+            self.speed.setEnabled(not freeze)
+            self.reverse.setChecked(TM.is_reversed(c))
+            self.reverse.setEnabled(not freeze)
+            linked = [o for o in edit.all_clips(seq) if o[1].link and o[1].link == c.link and o[1].audio_track is not None]
+            self.mute.setEnabled(bool(linked))
+            self.mute.setChecked(bool(linked) and all(o.props.get("muted") for _t, o in linked))
             self.mask.setCurrentIndex(max(0, self.mask.findData(vprop(c, "mask"))))
             self.radius.setValue(float(vprop(c, "radius")))
             self.radius.setEnabled(vprop(c, "mask") == "rounded")
@@ -276,21 +503,25 @@ class ClipInspector(QWidget):
         cx, cy = self.x.value(), self.y.value()
 
         def fn(c):
-            r = clip_rect(self.ws.seq, c, self.ws.doc.pool)
-            c.props["rect"] = [cx - r[2] / 2, cy - r[3] / 2, r[2], r[3]]
+            r = self._value(c, "rect")
+            KF.apply_value(c, "rect", [cx - r[2] / 2, cy - r[3] / 2, r[2], r[3]], self._trel(c), self._tol())
         self._edit("pos", fn)
 
     def _apply_scale(self, pct: float) -> None:
         def fn(c):
-            r = clip_rect(self.ws.seq, c, self.ws.doc.pool)
+            r = self._value(c, "rect")
             nat_w, _nh = cropped_size(c, self.ws.doc.pool)
-            c.props["rect"] = scaled_about_center(r, (pct / 100 * nat_w) / r[2])
+            KF.apply_value(c, "rect", scaled_about_center(r, (pct / 100 * nat_w) / r[2]), self._trel(c),
+                           self._tol())
         self._edit("scale", fn)
 
     def _apply_crop(self, _i: int) -> None:
         vals = normalized_crop([s.value() / 100 for s in self.crop])
 
         def fn(c):
+            if KF.has_kf(c, "crop"):                 # kadr animowany (np. zoom): prostokąt zostaje
+                KF.apply_value(c, "crop", vals, self._trel(c), self._tol())
+                return
             # kadr zmienia proporcje: prostokąt zachowuje środek i szerokość, wysokość wynika z nowego kadru
             r = clip_rect(self.ws.seq, c, self.ws.doc.pool)
             old_w, _ = cropped_size(c, self.ws.doc.pool)
@@ -312,8 +543,9 @@ class ClipInspector(QWidget):
         seq = self.ws.seq
 
         def fn(c):
-            r = clip_rect(seq, c, self.ws.doc.pool)
-            c.props["rect"] = [(seq.width - r[2]) / 2, (seq.height - r[3]) / 2, r[2], r[3]]
+            r = self._value(c, "rect")
+            KF.apply_value(c, "rect", [(seq.width - r[2]) / 2, (seq.height - r[3]) / 2, r[2], r[3]],
+                           self._trel(c), self._tol())
         self._edit("center", fn)
 
     def _replace_element(self, key: str, make) -> None:

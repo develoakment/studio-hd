@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 
+from studio_hd.video import keyframes as KF
 from studio_hd.video.elements import text_element
 from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track, new_uid
 from studio_hd.video.transform import clip_rect, cover_crop, is_element, source_size
@@ -64,6 +65,8 @@ def vertical_sequence(src: Sequence, pool: MediaPool, template: str, name: str =
         g.props["rect"] = list(region)
         for k in ("rot",):
             g.props.pop(k, None)
+        for k in ("rect", "rot", "crop"):                    # układ pionowy ustawia geometrię od nowa
+            KF.clear_kf(g, k)
         game.clips.append(g)
         if cam is not None:
             ref = pool.get(c.media)
@@ -73,6 +76,8 @@ def vertical_sequence(src: Sequence, pool: MediaPool, template: str, name: str =
             f.name = (c.name or "") + " – kamerka"
             f.props["crop"] = cover_crop(sw, sh, fc, W, top_h)
             f.props["rect"] = [0.0, 0.0, float(W), float(top_h)]
+            for k in ("rect", "rot", "crop"):
+                KF.clear_kf(f, k)
             cam.clips.append(f)
     # nakładki z 16:9: przeskalowane do miejsca gry
     sx = region[2] / src.width
@@ -82,6 +87,9 @@ def vertical_sequence(src: Sequence, pool: MediaPool, template: str, name: str =
             n = _copy_clip(c, links)
             x, y, w, h = clip_rect(src, c, pool)
             n.props["rect"] = [region[0] + x * sx, region[1] + y * sx, w * sx, h * sx]
+            for e in KF.kf_list(n, "rect"):                  # animowane położenie – przeskalowane tak samo
+                ex, ey, ew, eh = e[1]
+                e[1] = [region[0] + ex * sx, region[1] + ey * sx, ew * sx, eh * sx]
             if over is None or over.overlaps(n.start, n.end):
                 over = out.add_track("overlay", "Nakładki")
             over.clips.append(n)

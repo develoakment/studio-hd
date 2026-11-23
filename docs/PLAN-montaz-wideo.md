@@ -217,13 +217,45 @@ z listą źródeł.
   do historii).
 - Testy: `test_video_overlays.py` (16); cały zestaw 146.
 
-### Etap 5 – Animacje (≈2,5 tyg.)
-- Klatki kluczowe: pozycja, skala, obrót, przezroczystość, kadr klipu; krzywe (liniowa, ease, sprężyna, odbicie).
-- **10 presetów animowanego tekstu**, np.: pop (wyskok), wjazd z boku, maszyna do pisania, słowo po słowie,
-  podskok, potrząśnięcie, zanikanie + rozmycie, zoom z obrotem, neon/migotanie, odbicie (bounce).
-  Lista do Twojej akceptacji.
-- **Zoom na fragment** (prostokąt na podglądzie, animowany kadr).
-- **Slow motion / przyspieszenie** (0,25–4×), **freeze frame**, odwrócenie klipu.
+### Etap 5 – Animacje ✅ zrobiony 2026-11-23
+Ustalenia z początku etapu: lista 10 presetów zaakceptowana (wejście + wyjście, potrząśnięcie i neon „w trakcie”);
+dźwięk przy zmianie prędkości zmienia wysokość jak taśma + opcja „Wycisz dźwięk” (time-stretch na później);
+7 krzywych wystarcza; odwrócenie w v1 z ostrzeżeniem przy klipach > 60 s.
+- ✅ **Model czasu klipu** (`video/timemap.py` – jedyne miejsce przeliczania czasu osi na czas pliku):
+  `speed` 0,25–4×, długość na osi zapisana jawnie (`len`), żeby cięcia zostały na granicy klatek; **stopklatka**
+  (`speed=0`, `hold`, źródło = 1 klatka); **odwrócenie** (`reverse`). `Clip.duration` = długość na osi.
+  Podział, przycinanie (limit materiału z uwzględnieniem prędkości i odwrócenia), ripple, kompozytor, miks,
+  miniatury i fala na osi, kamerka – wszystko przez `timemap`.
+- ✅ **Prędkość** (panel Właściwości → *Prędkość*: 0,25× / 0,5× / 1× / 1,5× / 2× / 4× + pole, *Odwróć*,
+  *Wycisz dźwięk*; menu kontekstowe klipu → *Prędkość ▸*): klip zachowuje początek, zmienia długość; gdy
+  nachodziłby na następny – komunikat bez zmian. Dźwięk przepróbkowany liniowo (przy przyspieszaniu z
+  wygładzeniem), ta sama energia. Klipy ze zmienioną prędkością mają na osi etykietę „0,5×” i zakreskowane tło.
+- ✅ **Stopklatka** (Alt+F, oba schematy skrótów): dzieli klip w głowicy, wstawia 2 s tej klatki, reszta ścieżki
+  i połączonego dźwięku odsuwa się (w stopklatce cisza); stopklatkę można dowolnie wydłużać.
+- ✅ **Odwrócenie**: dekodowanie wstecz grupami od klatki kluczowej z osobnym buforem w rozdzielczości
+  podglądu/eksportu (≤ 320 MB, ≤ 120 klatek) – bez seek przy każdej klatce. Ostrzeżenie przy klipach > 60 s.
+- ✅ **Klatki kluczowe** (`video/keyframes.py`): `rect`, `rot`, `opacity`, `crop`, `volume` (model; UI głośności
+  w etapie 6); czasy względem początku klipu; krzywe liniowa, ease in, ease out, ease in-out, sprężyna, odbicie,
+  skok. Podział i przycięcie nie zmieniają obrazu (klatki mogą leżeć poza klipem, zostają tylko potrzebne).
+  Panel: ◆ przy X/Y, obrocie, kryciu i kadrze + poprzednia/następna klatka; **auto-klucz** – gdy właściwość ma
+  klatki, zmiana w panelu albo na podglądzie zapisuje klatkę w głowicy. Oś czasu: romby na klipie
+  (przeciąganie = jeden wpis cofania, Delete usuwa, prawy przycisk → krzywa).
+- ✅ **Animacje wejścia/wyjścia i 10 presetów** (`video/presets.py`, liczone proceduralnie przy renderze): pop,
+  wjazd z boku, maszyna do pisania, słowo po słowie, podskok, zanikanie z rozmyciem, zoom z obrotem, odbicie
+  (wejście i wyjście) oraz potrząśnięcie i neon (w trakcie). Maszyna do pisania / słowo po słowie: pełny napis
+  rysowany raz, niewidoczne znaki wycinane (układ nie skacze). Rozmycie z 5 poziomów w buforze, neon z poświatą,
+  pseudolos z czasu (podgląd = eksport). Trójkąty wejścia/wyjścia na klipie. Zakładka **Tytuły** – klik wstawia
+  napis z animacją.
+- ✅ **Zoom na fragment** (Alt+Z, przycisk w grupie Kadrowanie, menu klipu): prostokąt z proporcjami klipu na
+  podglądzie, *Gotowe* (Enter) / *Anuluj* (Esc) → klatki kadru 0,5 s wjazd, 2 s trzymanie, 0,5 s powrót
+  (ease in-out, skracane do końca klipu). Kadr dekodowany w pełnej potrzebnej rozdzielczości (2× na 1080p ostre).
+- ✅ Szybka ścieżka eksportu pomija klipy z prędkością, odwróceniem, stopklatką, klatkami i animacją.
+  Synchronizacja po dźwięku odrzuca klipy ze zmienioną prędkością (komunikat).
+- Sprawdzone na nagraniu 1080p60 (~24,6 min): zoom 2×, napisy pop i maszyna do pisania, 0,5×, 2×, stopklatka,
+  odwrócenie – podgląd ½ 2–9 ms, pełna klatka 3–12 ms; eksport 10 s (NVENC) = 600 klatek, dźwięk 10,005 s.
+- Na później: time-stretch dźwięku (zachowanie wysokości), mieszanie klatek przy slow motion, podgląd presetu po
+  najechaniu w liście.
+- Testy: `test_video_animation.py` (17); cały zestaw 163.
 
 ### Etap 6 – Audio (≈2 tyg.)
 - Głośność klipu i ścieżki, obwiednia, fade in/out, mute/solo, wskaźniki poziomu.

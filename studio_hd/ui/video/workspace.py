@@ -26,6 +26,7 @@ from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import edit
 from studio_hd.video import export as vexport
 from studio_hd.video import elements as velements
+from studio_hd.video import timemap as TM
 from studio_hd.video.compositor import Compositor
 from studio_hd.video.transform import is_visual
 from studio_hd.video.document import SequenceDocument
@@ -185,6 +186,10 @@ class VideoWorkspace(QWidget):
         self.markers = MarkersPanel()
         self.markers.seek_requested.connect(self.seek)
         self.side.addTab(self.markers, icon("flag"), tr("Znaczniki"))
+        from studio_hd.ui.video.titles_panel import TitlesPanel
+        self.titles = TitlesPanel()
+        self.titles.preset_chosen.connect(self.add_animated_text)
+        self.side.addTab(self.titles, icon("text"), tr("Tytuły"))
         self.preview_editor = PreviewEditor(self.preview, self)
         self.preview_editor.text_edit_requested.connect(self._edit_text)
         top.addWidget(self.side)
@@ -273,6 +278,9 @@ class VideoWorkspace(QWidget):
         V("add_text", self.add_text, "text")
         V("vertical", self.make_vertical, "phone")
         V("sync_audio", self.sync_audio, "waves")
+        V("freeze", self.freeze_frame, "freeze")
+        V("reverse", self.toggle_reverse, "reverse")
+        V("zoom_region", self.zoom_region, "zoom_region")
         V("nudge_left", lambda: self.nudge(-1))
         V("nudge_right", lambda: self.nudge(1))
         V("nudge_left10", lambda: self.nudge(-10))
@@ -335,7 +343,7 @@ class VideoWorkspace(QWidget):
         for aid in ("export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addMenu(self._shape_menu())
-        for aid in ("vertical", "sync_audio", "nudge_left", "nudge_right"):
+        for aid in ("vertical", "sync_audio", "freeze", "reverse", "zoom_region", "nudge_left", "nudge_right"):
             m.addAction(A[aid])
         m.addSeparator()
         m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
@@ -673,6 +681,8 @@ class VideoWorkspace(QWidget):
             self.transport.set_time(t, self.seq.duration, self.seq.fps)
         if self.player is not None and self.player.playing:
             self.timeline.ensure_visible(t)
+        else:
+            self.inspector.refresh_time()
 
     def _on_frame(self, img) -> None:
         self.preview.set_image(img)
@@ -755,6 +765,9 @@ class VideoWorkspace(QWidget):
 
     def delete_clips(self, ripple: bool) -> None:
         if not self.doc:
+            return
+        if self.timeline.kf_sel is not None:            # zaznaczona klatka kluczowa (romb na klipie)
+            self.timeline.delete_selected_kf()
             return
         sel = self._sel()
         if not sel:
@@ -894,6 +907,19 @@ class VideoWorkspace(QWidget):
             for aid in ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "unlink", "toggle_clip"):
                 m.addSeparator() if aid is None else m.addAction(A[aid])
             _tr, c = edit.find_clip(self.seq, clip_uid)
+            if c is not None and c.stream != "element":
+                m.addSeparator()
+                sm = m.addMenu(icon("speed"), tr("Prędkość"))
+                cur = TM.speed(c)
+                for sp in TM.SPEED_PRESETS:
+                    a = sm.addAction(TM.speed_label(sp), lambda sp=sp: self.set_speed(sp))
+                    a.setCheckable(True)
+                    a.setChecked(not TM.is_freeze(c) and abs(cur - sp) < 1e-6)
+                sm.setEnabled(not TM.is_freeze(c))
+                if c.stream == "video":
+                    m.addAction(A["freeze"])
+                    m.addAction(A["zoom_region"])
+                m.addAction(A["reverse"])
             ref = self.doc.pool.get(c.media) if c else None
             if ref is not None and not ref.missing:
                 from studio_hd.ui.asset_browser import reveal_in_explorer
@@ -939,7 +965,7 @@ class VideoWorkspace(QWidget):
             return False
         from studio_hd.ui.video.layout_dialog import FacecamDialog
         c = next((c for _t, c in edit.all_clips(self.seq) if c.media == ref.uid and c.stream == "video"), None)
-        t_s = ticks_to_s(c.src_in + max(0, min(self._t() - c.start, c.duration - 1))) if c else 0.0
+        t_s = ticks_to_s(TM.src_time(c, self._t())) if c else 0.0
         dlg = FacecamDialog(self._media_frame(ref, t_s), ref.facecam, self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
@@ -1008,6 +1034,11 @@ class VideoWorkspace(QWidget):
                 "drugi przesunie się tak, by dźwięk się pokrył."))
             return
         (_o1, ref_clip), (_o2, moving) = sorted(by_media.values(), key=lambda v: v[0])
+        if TM.is_retimed(ref_clip) or TM.is_retimed(moving):
+            QMessageBox.information(self, tr("Synchronizuj po dźwięku"), tr(
+                "Synchronizacja działa tylko dla klipów z normalną prędkością (1×, bez odwrócenia). Przywróć "
+                "prędkość 1×, zsynchronizuj, a potem zmień prędkość."))
+            return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             res = sync_clips(self.seq, self.doc.pool, ref_clip, moving)
@@ -1179,3 +1210,111 @@ class VideoWorkspace(QWidget):
         name, ok = QInputDialog.getText(self, tr("Ścieżka"), tr("Nazwa"), text=track.name)
         if ok and name.strip():
             self.doc.edit(tr("Zmień nazwę ścieżki"), lambda: setattr(self.doc.track(uid), "name", name.strip()))
+
+    # ================================================================ prędkość, stopklatka, odwrócenie, zoom (etap 5)
+    def _targets(self) -> list[str]:
+        """Zaznaczone klipy, a bez zaznaczenia – klip obrazu pod głowicą."""
+        sel = self._sel()
+        if sel or not self.seq:
+            return sel
+        vis = [c for t, c in edit.clips_at(self.seq, self._t()) if c.stream == "video" and not t.locked]
+        return [vis[-1].uid] if vis else []
+
+    def set_speed(self, sp: float) -> bool:
+        uids = self._targets()
+        if not self.doc or not uids:
+            self.status.emit(tr("Zaznacz klip, aby zmienić prędkość."))
+            return False
+        ok = self.doc.edit_merge(tr("Prędkość klipu"), "speed:" + ",".join(uids),
+                                 lambda: edit.set_speed(self.seq, uids, sp, self.doc.pool))
+        if not ok:
+            self.status.emit(tr("Nie można zmienić prędkości – wydłużony klip nachodziłby na następny. "
+                                "Zrób miejsce za klipem i spróbuj ponownie."))
+            self.inspector.refresh()
+        else:
+            self.status.emit(tr("Prędkość klipu: {s}").format(s=TM.speed_label(sp)))
+        return bool(ok)
+
+    def set_reverse(self, on: bool, ask: bool = True) -> None:
+        uids = self._targets()
+        if not self.doc or not uids:
+            return
+        if on and ask:
+            longest = max((c.duration for _t, c in edit.retimable(self.seq, uids)), default=0)
+            if ticks_to_s(longest) > TM.REVERSE_WARN_S and QMessageBox.question(
+                    self, tr("Odwróć klip"), tr(
+                        "Klip jest dłuższy niż {s} s. Odwrócony obraz jest dekodowany wstecz, więc podgląd i eksport "
+                        "tego klipu będą wolniejsze. Odwrócić mimo to?").format(s=int(TM.REVERSE_WARN_S))
+            ) != QMessageBox.StandardButton.Yes:
+                self.inspector.refresh()
+                return
+        self.doc.edit(tr("Odwróć klip"), lambda: edit.set_reverse(self.seq, uids, on))
+
+    def toggle_reverse(self) -> None:
+        uids = self._targets()
+        if not self.seq or not uids:
+            return
+        clips = [c for _t, c in edit.retimable(self.seq, uids)]
+        self.set_reverse(not (clips and all(TM.is_reversed(c) for c in clips)))
+
+    def set_clip_muted(self, on: bool) -> None:
+        uids = self._targets()
+        if self.doc and uids:
+            self.doc.edit(tr("Wycisz dźwięk klipu"), lambda: edit.set_audio_muted(self.seq, uids, on))
+
+    def freeze_frame(self) -> None:
+        if not self.doc:
+            return
+        sel = self._sel() or None
+        uid = self.doc.edit(tr("Stopklatka"), lambda: edit.freeze_frame(self.seq, self._t(), sel, self.doc.pool))
+        if uid:
+            self.timeline.select([uid])
+            self.status.emit(tr("Dodano stopklatkę ({s} s).").format(s=f"{TM.FREEZE_S:g}"))
+        else:
+            self.status.emit(tr("Pod głowicą nie ma klipu wideo do stopklatki."))
+
+    def zoom_region(self) -> None:
+        """Zoom na fragment: prostokąt na podglądzie, potem klatki kadru (wjazd – trzymanie – powrót)."""
+        if not self.doc:
+            return
+        self._pause()
+        c = self.selected_visual_clip()
+        if c is None or c.stream != "video" or not (c.start <= self._t() < c.end):
+            vis = [k for t, k in edit.clips_at(self.seq, self._t()) if k.stream == "video" and not t.locked]
+            c = vis[-1] if vis else None
+        if c is None:
+            self.status.emit(tr("Ustaw głowicę na klipie wideo, który chcesz przybliżyć."))
+            return
+        self.timeline.select([c.uid])
+        self.preview_editor.start_zoom(c.uid)
+        self.status.emit(tr("Zaznacz na podglądzie fragment do przybliżenia i kliknij „Gotowe”."))
+
+    def apply_zoom(self, uid: str, region: list[float]) -> bool:
+        ok = self.doc.edit(tr("Zoom na fragment"), lambda: edit.add_zoom(self.seq, uid, self._t(), region,
+                                                                          self.doc.pool))
+        if not ok:
+            self.status.emit(tr("Za mało miejsca do końca klipu na zoom."))
+        return bool(ok)
+
+    def add_animated_text(self, preset: str) -> None:
+        """Zakładka „Tytuły”: napis z wybraną animacją w miejscu głowicy."""
+        from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
+        from studio_hd.video import presets as P
+        if not self.doc:
+            return
+        style = BUILTIN_TEXT_STYLES.get("YouTube klasyk")
+        new = self.insert_element(velements.text_element(tr("TWÓJ TEKST"), style, self._text_size()), tr("Napis"))
+        if not new:
+            return
+        uid = new[0].uid
+
+        def fn():
+            c = edit.find_clip(self.seq, uid)[1]
+            if "loop" in P.PRESETS[preset].kinds:
+                c.props["anim_loop"] = {"preset": preset}
+            else:
+                c.props["anim_in"] = {"preset": preset, "dur": P.default_dur(preset)}
+                c.props["anim_out"] = {"preset": preset, "dur": P.default_dur(preset)}
+        self.doc.edit(tr("Animacja napisu"), fn)
+        self.inspector.refresh()
+        self._edit_text(uid)

@@ -4,7 +4,7 @@ Ten plik czyta **każdy nowy czat** przed rozpoczęciem etapu. Razem z plikiem e
 zastępuje historię poprzednich rozmów. Plan ogólny i decyzje: `docs/PLAN-montaz-wideo.md`
 (tabela „Ustalenia” w sekcji 1 jest wiążąca).
 
-Stan na 2026-11-23: etapy 0–4 zrobione, ostatni commit etapu 4 to `33353b3`, 146 testów przechodzi.
+Stan na 2026-11-23: etapy 0–5 zrobione (commit etapu 5: „Tryb Wideo, etap 5: animacje…”), 163 testów przechodzi.
 
 ---
 
@@ -32,7 +32,7 @@ Stan na 2026-11-23: etapy 0–4 zrobione, ostatni commit etapu 4 to `33353b3`, 1
 - Każdy etap kończy się aktualizacją jego sekcji w `docs/PLAN-montaz-wideo.md` (✅ + co zrobiono +
   liczba testów), tak jak etapy 0–4.
 
-## 3. Architektura (stan po etapie 4)
+## 3. Architektura (stan po etapie 5)
 
 ```
 studio_hd/video/                    (logika, bez widżetów)
@@ -43,6 +43,13 @@ studio_hd/video/                    (logika, bez widżetów)
   decoder.py    VideoReader (seek + dekodowanie do przodu, cache klatek), AudioReader, ReaderPool
   compositor.py Compositor.render(seq, t, scale|size) → QImage; direct_frame (szybki eksport); AudioMixer
   transform.py  geometria klipu: rect/rot/crop/opacity/mask/obrys/cień, visible_at, hit_test, fit
+                (clip_rect/clip_rot/clip_opacity/crop_of z parametrem t – wartość z klatek kluczowych)
+  timemap.py    czas klipu: speed / len / hold (stopklatka) / reverse; src_time, timeline_time, split_at,
+                grow_start/grow_end, media_room – JEDYNE miejsce przeliczania czasu osi ↔ pliku
+  keyframes.py  klatki kluczowe props["kf"], krzywe (EASES), value_at/values_at, set/remove/move_kf,
+                split_kf, shift_kf, apply_value (auto-klucz)
+  presets.py    animacje wejścia/wyjścia/w trakcie (10 presetów tekstu), anim_at → dx/dy/scale/rot/opacity/
+                blur/glow/reveal
   elements.py   elementy Studio-HD jako klipy (napis/obraz/kształt), ElementRenderer (działa w wątkach)
   layouts.py    szablony pionowe 9:16 (vertical_sequence)
   sync.py       synchronizacja dwóch nagrań po dźwięku
@@ -54,6 +61,7 @@ studio_hd/ui/video/
   preview.py        PreviewWidget (ma hak .overlay do rysowania uchwytów)
   preview_edit.py   PreviewEditor – przesuwanie/skala/kadr/obrót klipów na podglądzie
   inspector.py      ClipInspector – panel „Właściwości”
+  titles_panel.py   zakładka „Tytuły” – napis z animacją jednym kliknięciem
   export_dialog.py, layout_dialog.py, markers_panel.py, keymap.py (skróty Filmora/Camtasia), visuals.py
 ```
 
@@ -67,13 +75,22 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 
 ### 3.2 Model klipu
 - `Clip(uid, media, start, src_in, src_out, stream, link, name, enabled, props)`.
-  `duration = src_out - src_in` (**nie ma jeszcze prędkości** – patrz etap 5), `end = start + duration`.
+  `duration` = długość **na osi** (`timemap.clip_duration`: z prędkością / stopklatką), `end = start + duration`.
+  Długość materiału to `src_out - src_in`. Czas w pliku dla chwili osi: **zawsze** `timemap.src_time(c, t)`
+  (nigdy `src_in + (t - start)`). Przycinanie/podział – `timemap.grow_start/grow_end/split_at`.
   `stream`: `"video"`, `"audio:<n>"`, `"element"` (wtedy `media == ""`, dane w `props["element"]`).
   `link` łączy obraz i dźwięk z jednego wstawienia.
 - `props` – brak klucza = wartość domyślna (stare projekty się nie zmieniają). Klucze wizualne w
   `transform.VISUAL_DEFAULTS`: `rect [x,y,w,h]` (piksele sekwencji, przed obrotem), `rot`, `crop [l,t,r,b]`
   (ułamki źródła), `opacity` (0–100), `mask` (none/rounded/ellipse), `radius`, `border_width`,
-  `border_color`, `shadow*`. Audio: `volume` (mnożnik). Odczyt przez `vprop(c, key)`.
+  `border_color`, `shadow*`. Audio: `volume` (mnożnik), `muted` (wyciszony klip dźwięku). Odczyt stałej wartości
+  przez `vprop(c, key)`; wartość w chwili t (klatki kluczowe) – `clip_rect(seq, c, pool, t)`, `clip_rot(c, t)`,
+  `clip_opacity(c, t)`, `crop_of(c, t)`.
+- Etap 5 – klucze czasu: `speed` (brak = 1, 0 = stopklatka), `len` (długość na osi przy speed≠1), `hold`
+  (długość stopklatki), `reverse`. Klatki: `kf = {klucz: [[t_rel, wartość, krzywa], …]}` – t względem
+  początku klipu, krzywa w klatce początkowej odcinka; klatki mogą leżeć poza klipem (podział nie zmienia
+  obrazu). Animacje: `anim_in` / `anim_out` = `{"preset", "dur"}`, `anim_loop` = `{"preset", "phase"}`.
+  Edycja wartości animowalnej z UI: `keyframes.apply_value(c, key, v, t_rel, tol)` (auto-klucz).
 - `Track(uid, kind, name, clips, muted, locked, hidden, voice)`; `kind` ∈ video/overlay/audio.
   Kolejność `seq.tracks`: rysowanie od dołu do góry według `visible_at`.
 - `Sequence`: rozmiar, fps (`fps_num/fps_den`), `sample_rate`, ścieżki, `markers` (lista dictów
@@ -94,7 +111,12 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - `Compositor.render` skaluje malarza i rysuje w pikselach sekwencji; dla każdej ścieżki **jeden** (najwyższy)
   klip w czasie t (`visible_at`). Wideo dekodowane tylko w potrzebnej rozdzielczości. Elementy z bufora LRU.
 - **Szybka ścieżka eksportu** (`direct_frame`): gdy jeden klip wypełnia kadr bez zmian (`is_identity`), klatka
-  idzie z dekodera prosto do kodera. Każda nowa właściwość wizualna musi być uwzględniona w `is_identity`.
+  idzie z dekodera prosto do kodera. Każda nowa właściwość wizualna musi być uwzględniona w `is_identity`
+  (nieznany klucz w `props` = nie identyczny; prędkość, odwrócenie, klatki i animacje wyłączają szybką ścieżkę).
+- Etap 5 w kompozytorze: `_draw_clip` liczy geometrię w chwili t + `presets.anim_at`; napisy z animacją przez
+  `ElementRenderer.render_anim` (osobny bufor LRU 256: odsłonięte znaki/słowa, 5 poziomów rozmycia).
+  `VideoReader.frame(..., backward=True)` – bufor „wstecz” dla klipów odwróconych. `AudioMixer` przepróbkowuje
+  klipy ze zmienioną prędkością (`_retimed`), stopklatka = cisza, `volume` z klatek per próbka.
 - Podgląd: `Player` – RenderWorker w QThread, „wygrywa najnowsze żądanie”; zegarem jest dźwięk.
 - Eksport: `export_sequence(ExportJob)` w osobnym wątku; kolejność koderów NVENC → AMF → QSV → x264 →
   Media Foundation; konwersja do NV12 macierzą BT.709. Plik powstaje jako `.part.mp4`.
@@ -109,7 +131,10 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - Akcje trybu Wideo definiowane w `keymap.py` (`KEYS`: id → (etykieta, skrót Filmora, skrót Camtasia)) i
   tworzone w `VideoWorkspace` (`self.actions_by_id[id]`). Ikony: `studio_hd/ui/icons.py` (nazwy jak „shape”,
   „phone”, „waves” – sprawdź, czy ikona istnieje, zanim jej użyjesz).
-- Panele boczne trybu Wideo: zakładki `ws.side` (Właściwości, Znaczniki…).
+- Panele boczne trybu Wideo: zakładki `ws.side` (Właściwości, Znaczniki, Tytuły).
+- Etap 5: wszystko, co rysuje albo edytuje geometrię klipu w UI, liczy w czasie głowicy (`ws._t()`):
+  `PreviewEditor._geom`, `ClipInspector._load_timed` (odświeżane przy ruchu głowicy przez `refresh_time`).
+  Zaznaczony romb klatki na osi: `timeline.kf_sel` – akcja „Usuń klip” usuwa wtedy klatkę.
 - Styl kodu: komentarze i docstringi po polsku, krótkie; `from __future__ import annotations`.
 
 ## 4. Testy i sprawdzanie
@@ -151,6 +176,6 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 
 1. Nazwa gałęzi `development/studio-hd` – OK?
 2. Import przetłumaczonego SRT jako napisy – w planie „na później”?
-3. Lista 10 presetów animowanego tekstu (etap 5) – akceptacja.
+3. ~~Lista 10 presetów animowanego tekstu (etap 5)~~ – zaakceptowana na początku etapu 5.
 4. LICENSE także na `main`?
 5. Czy repozytorium będzie publiczne (wymóg GPL przy wydaniu – etap 11)?

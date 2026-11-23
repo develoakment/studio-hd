@@ -280,6 +280,41 @@ TIPS: dict[str, str] = {
     "Napis u góry": "Tytuł nad grą (np. o czym jest Short).",
     "Napis na dole": "Napis pod grą (np. zachęta do subskrypcji).",
     "Styl napisów": "Styl obu napisów szablonu.",
+    # --- wideo: animacje, klatki kluczowe, prędkość (etap 5)
+    "Klatka kluczowa": "Dodaje klatkę kluczową tej właściwości w miejscu głowicy (albo usuwa istniejącą – wtedy "
+                       "przycisk świeci). Gdy właściwość ma klatki, każda zmiana w panelu i na podglądzie zapisuje "
+                       "się jako klatka w głowicy, a klip płynnie przechodzi między klatkami.",
+    "Poprzednia klatka kluczowa": "Przenosi głowicę do poprzedniej klatki kluczowej tej właściwości.",
+    "Następna klatka kluczowa": "Przenosi głowicę do następnej klatki kluczowej tej właściwości.",
+    "Zoom na fragment": "Przybliża wybrany fragment nagrania (jak Zoom-n-Pan w Camtasii): zaznacz prostokąt na "
+                        "podglądzie i kliknij „Gotowe”. Powstają klatki kadru: 0,5 s wjazdu, 2 s trzymania, "
+                        "0,5 s powrotu (od miejsca głowicy).",
+    "Animacja wejścia": "Gotowa animacja na początku klipu (np. wyskok, wjazd z boku, maszyna do pisania). "
+                        "Dopasowuje się sama do długości klipu.",
+    "Czas animacji wejścia": "Jak długo trwa animacja wejścia (sekundy).",
+    "Animacja wyjścia": "Gotowa animacja na końcu klipu – ta sama co wejście, odtworzona od końca.",
+    "Czas animacji wyjścia": "Jak długo trwa animacja wyjścia (sekundy).",
+    "Animacja w trakcie": "Animacja przez cały czas trwania klipu: potrząśnięcie albo migotanie neonu.",
+    "Prędkość klipu": "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek "
+                      "zostaje w miejscu, zmienia się długość klipu na osi.",
+    "Dowolna prędkość": "Własna prędkość klipu od 0,25× do 4×.",
+    "Odwróć klip": "Odtwarza klip od końca (obraz i dźwięk). Przy długich klipach podgląd jest wolniejszy.",
+    "Wycisz dźwięk klipu": "Wycisza dźwięk połączony z tym klipem (np. przy przyspieszeniu, gdy dźwięk brzmi "
+                           "jak przyspieszona taśma).",
+    "Stopklatka": "Zatrzymuje obraz w miejscu głowicy na 2 s: klip jest dzielony, a reszta ścieżki i dźwięku "
+                  "przesuwa się dalej (w stopklatce cisza).",
+    "Zatwierdź zoom": "Dodaje zoom na zaznaczony fragment (Enter albo dwuklik w prostokąt).",
+    "Anuluj zoom": "Zamyka zaznaczanie fragmentu bez zmian (Esc).",
+    "Pop (wyskok)": "Napis wyskakuje z lekkim przeskalowaniem i wraca do rozmiaru.",
+    "Wjazd z boku": "Napis wjeżdża zza lewej krawędzi kadru.",
+    "Maszyna do pisania": "Litery pojawiają się po kolei, jak na maszynie do pisania.",
+    "Słowo po słowie": "Słowa pojawiają się kolejno.",
+    "Podskok": "Napis podskakuje od dołu na swoje miejsce.",
+    "Potrząśnięcie": "Napis drga przez cały czas trwania (np. przy wybuchu albo krzyku).",
+    "Zanikanie z rozmyciem": "Napis pojawia się z rozmycia i przezroczystości.",
+    "Zoom z obrotem": "Napis rośnie od zera z obrotem.",
+    "Neon (migotanie)": "Napis świeci jak neon i co jakiś czas przygasa.",
+    "Odbicie": "Napis spada z góry kadru i odbija się kilka razy.",
 }
 for _label in ("Prostokąt", "Elipsa", "Trójkąt", "Linia", "Strzałka", "Strzałka podwójna", "Gwiazda", "Wielokąt",
                "Dymek", "Odznaka / wybuch", "Serce", "Ptaszek", "Krzyżyk"):

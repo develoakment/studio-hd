@@ -3,6 +3,8 @@
 Kolejność obrazu: ścieżki wideo od „Wideo 1” (spód) w górę, potem ścieżki nakładek.
 Każdy klip ma prostokąt w kadrze, obrót, kadr źródła, krycie, maskę, obrys i cień (``video/transform.py``);
 bez ustawień klip wideo jest wpisany w kadr (czarne pasy), a element ma swój naturalny rozmiar.
+Etap 5: wartości z klatek kluczowych w chwili t (``keyframes``), animacje wejścia/wyjścia (``presets``)
+i czas źródła z prędkością / stopklatką / odwróceniem (``timemap``).
 """
 from __future__ import annotations
 
@@ -14,10 +16,14 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
 
 from studio_hd.i18n import tr
+from studio_hd.video import keyframes as KF
+from studio_hd.video import timemap as TM
 from studio_hd.video.decoder import AudioReader, ReaderPool, VideoReader
 from studio_hd.video.elements import ElementRenderer
+from studio_hd.video.presets import anim_at
 from studio_hd.video.timeline import TICKS_PER_SECOND, Clip, MediaPool, Sequence, Track, ticks_to_s
-from studio_hd.video.transform import clip_rect, crop_of, is_element, is_identity, visible_at, vprop
+from studio_hd.video.transform import (clip_opacity, clip_rect, clip_rot, crop_of, is_element, is_identity,
+                                       visible_at, vprop)
 
 FADE_SAMPLES = 96          # 2 ms przy 48 kHz – bez trzasków na cięciach
 SHADOW_CACHE = 16
@@ -108,20 +114,28 @@ class Compositor:
         reader = self.readers.get((c.media, track.uid), ref.path, ref.info)
         if reader is None:
             return None
-        fr = reader.av_frame(ticks_to_s(c.src_in + (t - c.start)))
+        fr = reader.av_frame(ticks_to_s(TM.src_time(c, t)))
         if int(getattr(fr, "color_range", 1) or 1) == 2 or fr.format.name not in ("yuv420p", "nv12", "yuvj420p"):
             return None                                   # pełny zakres / inny format – bezpieczniej przez RGB
         return fr
 
     # ------------------------------------------------------------------ klip
     def _draw_clip(self, p: QPainter, seq: Sequence, c: Clip, track: Track, t: int, px: float) -> None:
-        x, y, rw, rh = clip_rect(seq, c, self.pool)
+        x, y, rw, rh = clip_rect(seq, c, self.pool, t)
+        opacity = clip_opacity(c, t) / 100.0
+        rot = clip_rot(c, t)
+        mods = anim_at(c, t - c.start, {"w": seq.width, "h": seq.height, "rect": [x, y, rw, rh]})
+        if mods:
+            s = float(mods.get("scale", 1.0))
+            cx, cy = x + rw / 2 + mods.get("dx", 0.0), y + rh / 2 + mods.get("dy", 0.0)
+            rw, rh = rw * s, rh * s
+            x, y = cx - rw / 2, cy - rh / 2
+            rot += float(mods.get("rot", 0.0))
+            opacity *= max(0.0, min(1.0, float(mods.get("opacity", 1.0))))
         rect = QRectF(x, y, rw, rh)
-        opacity = float(vprop(c, "opacity")) / 100.0
-        if opacity <= 0 or rw <= 0 or rh <= 0:
+        if opacity <= 0 or rw <= 0.5 or rh <= 0.5:
             return
         p.save()
-        rot = float(vprop(c, "rot"))
         if rot:
             cx, cy = x + rw / 2, y + rh / 2
             p.translate(cx, cy)
@@ -130,18 +144,35 @@ class Compositor:
         p.setOpacity(opacity)
         try:
             if is_element(c):
-                self._draw_element(p, c, rect, px)
+                self._draw_element(p, c, rect, px, mods)
             else:
-                self._draw_video(p, c, track, t, rect, px)
+                self._draw_video(p, c, track, t, rect, px, mods)
         finally:
             p.restore()
 
-    def _draw_element(self, p: QPainter, c: Clip, rect: QRectF, px: float) -> None:
+    def _draw_element(self, p: QPainter, c: Clip, rect: QRectF, px: float, mods: dict | None = None) -> None:
         data = c.props.get("element") or {}
-        img, mx, my = self.elements.render(data, rect.width() * px, rect.height() * px)
+        mods = mods or {}
+        w, h = rect.width() * px, rect.height() * px
+        reveal = mods.get("reveal")
+        blur = float(mods.get("blur", 0.0)) * px
+        glow = float(mods.get("glow", 0.0))
+        if glow > 0:                                  # poświata: rozmyta kopia pod napisem (neon)
+            gimg, gx, gy = self.elements.render_anim(data, w, h, reveal, mods.get("reveal_mode", "chars"),
+                                                     max(6.0, 0.06 * h))
+            p.save()
+            p.setOpacity(p.opacity() * min(1.0, glow))
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+            p.drawImage(rect.adjusted(-gx / px, -gy / px, gx / px, gy / px), gimg)
+            p.restore()
+        if reveal is None and blur < 0.5:
+            img, mx, my = self.elements.render(data, w, h)
+        else:
+            img, mx, my = self.elements.render_anim(data, w, h, reveal, mods.get("reveal_mode", "chars"), blur)
         p.drawImage(rect.adjusted(-mx / px, -my / px, mx / px, my / px), img)
 
-    def _draw_video(self, p: QPainter, c: Clip, track: Track, t: int, rect: QRectF, px: float) -> None:
+    def _draw_video(self, p: QPainter, c: Clip, track: Track, t: int, rect: QRectF, px: float,
+                    mods: dict | None = None) -> None:
         ref = self.pool.get(c.media)
         if ref is None or not ref.info.has_video:
             return
@@ -152,16 +183,22 @@ class Compositor:
         if reader is None:
             self._draw_missing(p, ref.display_name, rect)
             return
-        l, tp, r, b = crop_of(c)
+        l, tp, r, b = crop_of(c, t)
         dw, dh = ref.info.display_size
         vis_w, vis_h = max(0.02, 1 - l - r), max(0.02, 1 - tp - b)
         # dekodujemy tylko tyle pikseli, ile widać (kamerka z rogu kadru nie potrzebuje powiększonego 1080p)
         need = max(rect.width() * px / vis_w / dw, rect.height() * px / vis_h / dh)
         s = min(1.0, need * 1.05)
         fw, fh = max(2, int(round(dw * s / 2)) * 2), max(2, int(round(dh * s / 2)) * 2)
-        arr = reader.frame(ticks_to_s(c.src_in + (t - c.start)), fw, fh)
+        arr = reader.frame(ticks_to_s(TM.src_time(c, t)), fw, fh, backward=TM.is_reversed(c))
         ah, aw = arr.shape[:2]
         qimg = QImage(arr.data, aw, ah, arr.strides[0], QImage.Format.Format_ARGB32)
+        blur = float((mods or {}).get("blur", 0.0)) * px
+        if blur >= 1.0:                               # tanie rozmycie: pomniejszenie i powiększenie przy rysowaniu
+            k = 1.0 / (1.0 + blur / 3.0)
+            qimg = qimg.scaled(max(2, int(aw * k)), max(2, int(ah * k)), Qt.AspectRatioMode.IgnoreAspectRatio,
+                               Qt.TransformationMode.SmoothTransformation)
+            ah, aw = qimg.height(), qimg.width()
         src = QRectF(l * aw, tp * ah, vis_w * aw, vis_h * ah)
         if mask == "none":
             p.drawImage(rect, qimg, src)
@@ -257,21 +294,64 @@ class AudioMixer:
                 lo, hi = max(start, cs), min(end, ce)
                 if lo >= hi:
                     continue
+                if c.props.get("muted") or TM.is_freeze(c):      # stopklatka: cisza
+                    continue
                 ref = self.pool.get(c.media)
                 if ref is None or ref.missing or not ref.info.has_audio:
                     continue
                 reader = self.readers.get((c.media, c.audio_track, track.uid), ref.path, c.audio_track, self.rate)
                 if reader is None:
                     continue
-                src = int(round(c.src_in / tps)) + (lo - cs)
-                chunk = reader.read(src, hi - lo)
+                if TM.is_retimed(c):
+                    chunk = self._retimed(reader, c, lo - cs, hi - lo, tps)
+                else:
+                    src = int(round(c.src_in / tps)) + (lo - cs)
+                    chunk = reader.read(src, hi - lo)
                 gain = float(c.props.get("volume", 1.0))
-                if gain != 1.0:
+                if KF.has_kf(c, "volume"):
+                    rel = (np.arange(lo - cs, hi - cs, dtype=np.float64) * tps)
+                    chunk = chunk * (KF.values_at(c, "volume", rel, gain)[:, None])
+                elif gain != 1.0:
                     chunk = chunk * gain
                 _edge_fades(chunk, lo - cs, ce - hi)
                 out[lo - start:hi - start] += chunk
         np.clip(out, -1.0, 1.0, out=out)
         return out
+
+    def _retimed(self, reader, c: Clip, rel0: int, n: int, tps: float) -> np.ndarray:
+        """Próbki klipu z prędkością ≠ 1 / odwróconego: przepróbkowanie liniowe (wysokość zmienia się jak
+        przy przyspieszonej taśmie), przy przyspieszaniu z wygładzeniem."""
+        sp = TM.speed(c)
+        pos = (rel0 + np.arange(n, dtype=np.float64)) * sp
+        if TM.is_reversed(c):
+            src = (c.src_out / tps - 1.0) - pos
+        else:
+            src = c.src_in / tps + pos
+        a = int(np.floor(src.min())) - 1
+        b = int(np.ceil(src.max())) + 2
+        if TM.is_reversed(c):
+            a2 = max(0, a - self.rate // 4)           # zapas wstecz: następny blok trafi do bufora czytnika
+            raw = reader.read(a2, b - a2)[a - a2:] if a >= 0 else reader.read(a, b - a)
+        else:
+            raw = reader.read(a, b - a)
+        if sp > 1.25:
+            raw = _smooth(raw, int(round(sp)))
+        idx = src - a
+        xs = np.arange(len(raw), dtype=np.float64)
+        outp = np.empty((n, 2), np.float32)
+        outp[:, 0] = np.interp(idx, xs, raw[:, 0])
+        outp[:, 1] = np.interp(idx, xs, raw[:, 1])
+        return outp
+
+
+def _smooth(x: np.ndarray, width: int) -> np.ndarray:
+    """Średnia ruchoma (filtr przed zmniejszeniem częstotliwości przy przyspieszeniu – mniej zgrzytów)."""
+    if width <= 1 or len(x) < width:
+        return x
+    cs = np.cumsum(np.vstack([np.zeros((1, x.shape[1]), np.float64), x.astype(np.float64)]), axis=0)
+    y = (cs[width:] - cs[:-width]) / width
+    pad_l = (width - 1) // 2
+    return np.vstack([np.repeat(y[:1], pad_l, 0), y, np.repeat(y[-1:], width - 1 - pad_l, 0)]).astype(np.float32)
 
 
 def _edge_fades(chunk: np.ndarray, from_clip_start: int, to_clip_end: int) -> None:

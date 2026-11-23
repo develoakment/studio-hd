@@ -17,6 +17,8 @@ from studio_hd.video.media import MediaError, MediaInfo, _colorspace_enum, _open
 FORWARD_DECODE_S = 2.5      # do przodu do tylu sekund dekodujemy zamiast seek (klatki kluczowe OBS co ~4 s)
 FRAME_CACHE = 12            # przekonwertowane klatki na czytnik (przewijanie tam i z powrotem)
 MAX_READERS = 16            # otwartych plików na pulę
+BACK_BUFFER_MB = 320        # bufor klatek przy odtwarzaniu wstecz (klip odwrócony)
+BACK_MAX_FRAMES = 120
 
 
 class VideoReader:
@@ -39,6 +41,7 @@ class VideoReader:
         self._last_t = -1.0          # jej czas od początku pliku (s)
         self._next_t = -1.0          # czas klatki, która zostanie zdekodowana jako następna (≈)
         self._cache: OrderedDict = OrderedDict()
+        self._back: dict = {}        # klatki zdekodowane „wstecz” (klip odwrócony)
         self.seeks = 0               # do testów/statystyk
         self.decoded = 0
 
@@ -100,17 +103,53 @@ class VideoReader:
             raise MediaError("Nie udało się zdekodować klatki")
         return fr
 
-    def frame(self, t: float, width: int, height: int) -> np.ndarray:
-        """Klatka w chwili ``t`` (sekundy od początku pliku) przeskalowana do ``width``×``height`` (przed obrotem)."""
+    def frame(self, t: float, width: int, height: int, backward: bool = False) -> np.ndarray:
+        """Klatka w chwili ``t`` (sekundy od początku pliku) przeskalowana do ``width``×``height`` (przed obrotem).
+
+        ``backward`` – odtwarzanie wstecz (klip odwrócony): klatki są dekodowane grupami od klatki kluczowej
+        i trzymane w osobnym buforze, zamiast seek przy każdej klatce."""
         idx = self.index_of(t)
         key = (idx, width, height)
         hit = self._cache.get(key)
         if hit is not None:
             self._cache.move_to_end(key)
             return hit
+        if backward:
+            hit = self._back.get(key)
+            if hit is None:
+                self._fill_back(t, width, height)
+                hit = self._back.get(key)
+            if hit is not None:
+                return hit
         fr = self._decode_to(t)
         if fr is None:
             raise MediaError("Nie udało się zdekodować klatki")
+        return self._convert(fr, key, width, height)
+
+    def _fill_back(self, t: float, width: int, height: int) -> None:
+        """Bufor „wstecz”: seek do klatki kluczowej ≤ t i dekodowanie do t; zostaje najwyżej
+        ``BACK_BUFFER_MB`` ostatnich klatek (w docelowej rozdzielczości – 1 GOP 1080p w pełni byłby za duży)."""
+        from collections import deque
+        self._back.clear()
+        per = max(1, width * height * 4)
+        n = max(8, min(BACK_MAX_FRAMES, BACK_BUFFER_MB * 1024 * 1024 // per))
+        half = 0.5 / self.fps
+        t = min(max(0.0, t), max(0.0, self.info.duration - 1 / self.fps))
+        self._seek(max(0.0, t - (n - 1) / self.fps))
+        keep: deque = deque(maxlen=n)
+        while True:
+            fr = self._advance()
+            if fr is None:
+                break
+            keep.append((self.index_of(max(0.0, self._last_t + 1e-6)), fr))
+            if self._last_t + half > t:
+                break
+        self._it, self._last = None, None          # następne dekodowanie do przodu zacznie od seek
+        for i, fr in keep:
+            k = (i, width, height)
+            self._back[k] = self._convert(fr, None, width, height)
+
+    def _convert(self, fr, key, width: int, height: int) -> np.ndarray:
         rot = self.info.rotation % 360
         w, h = (height, width) if rot % 180 else (width, height)
         arr = fr.reformat(width=max(2, w), height=max(2, h), format="bgra", src_colorspace=self.cs,
@@ -118,6 +157,8 @@ class VideoReader:
         if rot:
             arr = np.rot90(arr, rot // 90)
         arr = np.ascontiguousarray(arr)          # wiersze z wyrównaniem → ciągła pamięć dla QImage i cache
+        if key is None:
+            return arr
         self._cache[key] = arr
         while len(self._cache) > FRAME_CACHE:
             self._cache.popitem(last=False)

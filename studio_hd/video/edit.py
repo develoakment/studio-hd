@@ -11,6 +11,11 @@ from __future__ import annotations
 
 import copy
 
+from fractions import Fraction
+
+from studio_hd.video import keyframes as KF
+from studio_hd.video import presets as P
+from studio_hd.video import timemap as TM
 from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track, frame_ticks, new_uid, s_to_ticks, snap_to_frame
 
 MARKER_COLORS = ["#ffd400", "#ff5c5c", "#4ad66d", "#4aa3ff", "#c77dff", "#ff9f43"]
@@ -80,10 +85,13 @@ def split(seq: Sequence, t: int, uids=None) -> list[str]:
             if not (c.start < t < c.end):
                 continue
             off = t - c.start
-            right = Clip(new_uid(), c.media, t, c.src_in + off, c.src_out, c.stream,
+            total = c.duration
+            right = Clip(new_uid(), c.media, t, c.src_in, c.src_out, c.stream,
                          new_links.setdefault(c.link, new_uid()) if c.link else "", c.name, c.enabled,
                          copy.deepcopy(c.props))
-            c.src_out = c.src_in + off
+            TM.split_at(c, right, off)              # źródło obu części zgodne z prędkością / odwróceniem
+            KF.split_kf(c, right, off, total)
+            P.split_anims(c, right, off)
             track.clips.append(right)
             created.append(right.uid)
     return created
@@ -227,8 +235,9 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
         for u in group:
             t2, k = find_clip(seq, u)
             delta = min(delta, k.duration - minlen)
-            if k.stream != "element":           # element (tekst, obraz) nie ma końca materiału – wydłuża się dowolnie
-                delta = max(delta, -k.src_in)
+            room = TM.media_room(k, media_len(pool, k), "start")   # element / stopklatka: bez limitu
+            if room is not None:
+                delta = max(delta, -room)
             if not ripple:
                 prev_end = max((o.end for o in t2.clips if o.uid != k.uid and o.end <= k.start), default=0)
                 delta = max(delta, prev_end - k.start)
@@ -236,9 +245,12 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
             return False
         for u in group:
             t2, k = find_clip(seq, u)
-            k.src_in += delta
+            old_end = k.end
+            TM.grow_start(k, delta)
+            KF.shift_kf(k, -delta)              # klatki zostają w tym samym miejscu obrazu
+            P.shift_anims(k, delta)
             if ripple:
-                _shift_after(t2, k, -delta)
+                _shift_after(t2, k, old_end, -delta)
             else:
                 k.start += delta
         return True
@@ -247,9 +259,9 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
         for u in group:
             t2, k = find_clip(seq, u)
             delta = max(delta, minlen - k.duration)
-            full = media_len(pool, k)
-            if full is not None:
-                delta = min(delta, full - k.src_out)
+            room = TM.media_room(k, media_len(pool, k), "end")
+            if room is not None:
+                delta = min(delta, room)
             if not ripple:
                 next_start = min((o.start for o in t2.clips if o.uid != k.uid and o.start >= k.end), default=None)
                 if next_start is not None:
@@ -259,7 +271,7 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
         for u in group:
             t2, k = find_clip(seq, u)
             old_end = k.end
-            k.src_out += delta
+            TM.grow_end(k, delta)
             if ripple:
                 for o in t2.clips:
                     if o.uid != k.uid and o.start >= old_end:
@@ -268,9 +280,8 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
     raise ValueError(edge)
 
 
-def _shift_after(track: Track, clip: Clip, delta: int) -> None:
+def _shift_after(track: Track, clip: Clip, old_end: int, delta: int) -> None:
     """Ripple przy przycinaniu początku: klip zostaje, jego koniec i następne klipy przesuwają się o ``delta``."""
-    old_end = clip.end - delta
     for o in track.clips:
         if o.uid != clip.uid and o.start >= old_end:
             o.start += delta
@@ -362,3 +373,148 @@ def match_media(seq: Sequence, ref) -> bool:
     seq.width, seq.height = w - w % 2, h - h % 2
     seq.fps_num, seq.fps_den = fps.numerator, fps.denominator
     return changed
+
+
+# ---------------------------------------------------------------- prędkość, stopklatka, odwrócenie (etap 5)
+
+def retimable(seq: Sequence, uids) -> list[tuple[Track, Clip]]:
+    """Klipy z pliku (obraz i dźwięk, bez elementów i stopklatek) z zaznaczenia + połączone."""
+    out = []
+    for u in with_linked(seq, uids):
+        t, c = find_clip(seq, u)
+        if c is not None and c.stream != "element" and not TM.is_freeze(c) and not t.locked:
+            out.append((t, c))
+    return out
+
+
+def set_speed(seq: Sequence, uids, sp: float, pool: MediaPool | None = None) -> bool:
+    """Nowa prędkość klipów (z połączonym dźwiękiem): początek zostaje, długość na osi = materiał / prędkość.
+
+    Zwraca False (bez zmian), gdy wydłużony klip nachodziłby na następny na ścieżce.
+    """
+    sp = max(TM.MIN_SPEED, min(TM.MAX_SPEED, float(sp)))
+    items = retimable(seq, uids)
+    if not items:
+        return False
+    moving = {c.uid for _t, c in items}
+    plan = []
+    for track, c in items:
+        span = c.src_out - c.src_in
+        new_len = max(_min_len(seq), snap_to_frame(int(round(span / sp)), seq.fps))
+        if track.overlaps(c.start, c.start + new_len, ignore=moving | {c.uid}):
+            return False
+        plan.append((c, new_len))
+    for c, new_len in plan:
+        old_len = c.duration
+        TM.apply_speed(c, sp, new_len)
+        full = media_len(pool, c)
+        if full is not None and c.src_out > full:       # zaokrąglenie nie może wyjść poza plik
+            c.src_out = full
+        KF.scale_kf(c, new_len / old_len if old_len else 1.0)
+    return True
+
+
+def set_reverse(seq: Sequence, uids, on: bool) -> int:
+    n = 0
+    for _t, c in retimable(seq, uids):
+        if on:
+            c.props["reverse"] = True
+        else:
+            c.props.pop("reverse", None)
+        n += 1
+    return n
+
+
+def set_audio_muted(seq: Sequence, uids, on: bool) -> int:
+    """„Wycisz dźwięk klipu” – na połączonych klipach dźwięku."""
+    n = 0
+    for u in with_linked(seq, uids):
+        _t, c = find_clip(seq, u)
+        if c is not None and c.audio_track is not None:
+            if on:
+                c.props["muted"] = True
+            else:
+                c.props.pop("muted", None)
+            n += 1
+    return n
+
+
+def freeze_frame(seq: Sequence, t: int, uids=None, pool: MediaPool | None = None,
+                 hold: int | None = None) -> str | None:
+    """Stopklatka: dzieli klip wideo w ``t`` i wstawia ``hold`` (domyślnie 2 s) tej samej klatki, odpychając
+    resztę ścieżki i połączonego dźwięku (ripple; dźwięk w stopklatce – cisza). Zwraca uid stopklatki."""
+    from studio_hd.video.transform import clip_opacity, clip_rect, clip_rot, crop_of
+    t = snap_to_frame(t, seq.fps)
+    hold = snap_to_frame(hold if hold is not None else s_to_ticks(TM.FREEZE_S), seq.fps)
+    wanted = with_linked(seq, uids) if uids else None
+    cand = [(tr_, c) for tr_, c in clips_at(seq, t)
+            if c.stream == "video" and not tr_.locked and c.enabled and (wanted is None or c.uid in wanted)]
+    if not cand or hold <= 0:
+        return None
+    order = {x.uid: i for i, x in enumerate(seq.tracks)}
+    track, c = max(cand, key=lambda tc: order[tc[0].uid])          # najwyższa ścieżka wideo
+    if TM.is_freeze(c):
+        return None
+    ref = pool.get(c.media) if pool is not None else None
+    src = TM.src_time(c, t)
+    fr = frame_ticks(Fraction(ref.info.fps_num, ref.info.fps_den or 1)) if (ref and ref.info.fps_num) else \
+        frame_ticks(seq.fps)
+    src0 = int(int(Fraction(src) / fr) * fr)
+    src1 = src0 + max(1, int(round(fr)))
+    props = {k: copy.deepcopy(v) for k, v in c.props.items()
+             if k not in TM.TIME_KEYS and k not in P.ANIM_KEYS and k != "kf"}
+    props.update(rect=clip_rect(seq, c, pool, t), rot=clip_rot(c, t), opacity=clip_opacity(c, t),
+                 crop=crop_of(c, t), speed=0.0, hold=hold)
+    linked_tracks = {track.uid}
+    if c.link:
+        linked_tracks |= {tr_.uid for tr_, o in all_clips(seq) if o.link == c.link}
+    if t > c.start:
+        split(seq, t, [c.uid])
+    for tr_ in seq.tracks:
+        if tr_.uid in linked_tracks:
+            for o in tr_.clips:
+                if o.start >= t:
+                    o.start += hold
+    f = Clip(new_uid(), c.media, t, src0, src1, "video", "", c.name, True, props)
+    track.clips.append(f)
+    return f.uid
+
+
+# ---------------------------------------------------------------- zoom na fragment (Zoom-n-Pan)
+
+ZOOM_IN_S, ZOOM_HOLD_S, ZOOM_OUT_S = 0.5, 2.0, 0.5
+
+
+def add_zoom(seq: Sequence, uid: str, t: int, region: list[float], pool: MediaPool | None = None,
+             times: tuple[float, float, float] = (ZOOM_IN_S, ZOOM_HOLD_S, ZOOM_OUT_S)) -> bool:
+    """Zoom na fragment klipu wideo od chwili ``t``: klatki kadru pełny → ``region`` → trzymaj → powrót.
+
+    ``region`` – [x, y, w, h] w ułamkach **widocznego** obrazu klipu w tej chwili. Krzywa ease in-out.
+    Gdy klip kończy się wcześniej, czasy są proporcjonalnie skracane.
+    """
+    from studio_hd.video.transform import crop_of
+    _tr, c = find_clip(seq, uid)
+    if c is None or c.stream != "video":
+        return False
+    rel = snap_to_frame(t, seq.fps) - c.start
+    total = c.duration
+    a, h, b = (s_to_ticks(x) for x in times)
+    room = total - rel - 1
+    if room <= 3 * _min_len(seq):
+        return False
+    if a + h + b > room:
+        k = room / (a + h + b)
+        a, h, b = int(a * k), int(h * k), int(b * k)
+    base = crop_of(c, c.start + rel)
+    l, tp, r, bt = base
+    vw, vh = 1 - l - r, 1 - tp - bt
+    rx, ry, rw, rh = region
+    zl, zt = l + rx * vw, tp + ry * vh
+    zr, zb = 1 - (zl + rw * vw), 1 - (zt + rh * vh)
+    zoom = [max(0.0, zl), max(0.0, zt), max(0.0, zr), max(0.0, zb)]
+    tol = int(frame_ticks(seq.fps)) // 2
+    if not KF.has_kf(c, "crop"):
+        c.props["crop"] = base
+    for tt, v in ((rel, base), (rel + a, zoom), (rel + a + h, zoom), (rel + a + h + b, base)):
+        KF.set_kf(c, "crop", tt, v, KF.DEFAULT_EASE, tol)
+    return True

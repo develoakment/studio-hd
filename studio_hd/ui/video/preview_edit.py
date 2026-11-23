@@ -5,9 +5,12 @@
 - narożniki – skalowanie z zachowaniem proporcji (Shift – dowolnie), krawędzie – szerokość / wysokość,
 - **Alt + uchwyt** – kadrowanie klipu wideo (obraz zostaje w miejscu, krawędź odsłania/zakrywa fragment),
 - kółko nad ramką – obrót (Shift – co 15°),
-- dwuklik na napisie – edycja tekstu w panelu Właściwości.
+- dwuklik na napisie – edycja tekstu w panelu Właściwości,
+- **Zoom na fragment** (``start_zoom``): prostokąt o proporcjach klipu, przeciąganie i narożniki, „Gotowe”.
 
-Każde przeciągnięcie to jeden wpis w historii cofania (``SequenceDocument.begin/preview/commit``).
+Uchwyty pokazują klip w chwili głowicy (klatki kluczowe). Gdy właściwość ma klatki, przeciągnięcie tworzy albo
+aktualizuje klatkę w głowicy (auto-klucz). Każde przeciągnięcie to jeden wpis w historii cofania
+(``SequenceDocument.begin/preview/commit``).
 """
 from __future__ import annotations
 
@@ -15,12 +18,17 @@ import math
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from studio_hd.i18n import tr
+from studio_hd.ui.icons import icon
+from studio_hd.ui.tips import set_tip
 from studio_hd.video import edit
-from studio_hd.video.transform import (HANDLE_POS, clip_rect, contains, crop_edge, crop_of, hit_test, is_element,
-                                       keep_rotated_anchor, normalized_crop, rect_center, resize_rect, source_size,
-                                       to_local, visible_at, vprop)
+from studio_hd.video import keyframes as KF
+from studio_hd.video.timeline import frame_ticks
+from studio_hd.video.transform import (HANDLE_POS, clip_rect, clip_rot, contains, crop_edge, crop_of, hit_test,
+                                       is_element, keep_rotated_anchor, normalized_crop, rect_center, resize_rect,
+                                       source_size, to_local, visible_at)
 
 HANDLE_PX = 9               # rozmiar uchwytu na ekranie
 ROT_PX = 26                 # odległość uchwytu obrotu od górnej krawędzi
@@ -43,6 +51,19 @@ class PreviewEditor(QObject):
         self.preview, self.ws = preview, ws
         self._drag: dict | None = None
         self.guides: list[tuple[str, float]] = []        # ("x"|"y", położenie w kadrze) – linie przyciągania
+        self.zoom: dict | None = None                    # tryb „Zoom na fragment”: uid, prostokąt, przeciąganie
+        self.zoom_bar = QWidget(preview)
+        zl = QHBoxLayout(self.zoom_bar)
+        zl.setContentsMargins(6, 6, 6, 6)
+        self.zoom_ok = QPushButton(icon("check"), tr("Gotowe"))
+        self.zoom_cancel = QPushButton(icon("close"), tr("Anuluj"))
+        set_tip(self.zoom_ok, "Zatwierdź zoom")
+        set_tip(self.zoom_cancel, "Anuluj zoom")
+        self.zoom_ok.clicked.connect(self.finish_zoom)
+        self.zoom_cancel.clicked.connect(self.cancel_zoom)
+        zl.addWidget(self.zoom_ok)
+        zl.addWidget(self.zoom_cancel)
+        self.zoom_bar.hide()
         preview.setMouseTracking(True)
         preview.installEventFilter(self)
         preview.overlay = self.paint
@@ -81,8 +102,13 @@ class PreviewEditor(QObject):
             out[name] = self.to_widget(cx + px * math.cos(a) - py * math.sin(a), cy + px * math.sin(a) + py * math.cos(a))
         return out
 
+    def _geom(self, c):
+        """Prostokąt i obrót klipu w chwili głowicy."""
+        t = self.ws._t()
+        return clip_rect(self.seq, c, self.ws.doc.pool, t), clip_rot(c, t)
+
     def handle_at(self, c, pos: QPointF) -> str | None:
-        r, rot = clip_rect(self.seq, c, self.ws.doc.pool), float(vprop(c, "rot"))
+        r, rot = self._geom(c)
         pts = self._corners(r, rot)
         for name in ("rot", "tl", "tr", "br", "bl", "t", "r", "b", "l"):
             p = pts[name]
@@ -93,6 +119,8 @@ class PreviewEditor(QObject):
     # ------------------------------------------------------------------ zdarzenia
     def eventFilter(self, obj, e):
         t = e.type()
+        if self.zoom is not None:
+            return self._zoom_event(e)
         if t == QEvent.Type.MouseButtonPress and e.button() == Qt.MouseButton.LeftButton:
             return self._press(e)
         if t == QEvent.Type.MouseMove:
@@ -135,7 +163,7 @@ class PreviewEditor(QObject):
                 mode = "rotate"
             elif h:
                 mode = ("crop" if mods & Qt.KeyboardModifier.AltModifier and not is_element(c) else "resize", h)
-            elif contains(clip_rect(self.seq, c, ws.doc.pool), float(vprop(c, "rot")), *self.to_seq(pos)):
+            elif contains(*self._geom(c), *self.to_seq(pos)):
                 mode = "move"
         if mode is None:
             x, y = self.to_seq(pos)
@@ -153,9 +181,10 @@ class PreviewEditor(QObject):
         if tr_ is not None and tr_.locked:
             ws.status.emit(tr("Ścieżka jest zablokowana."))
             return True
-        self._drag = {"uid": c.uid, "mode": mode, "start": self.to_seq(pos),
-                      "rect": clip_rect(self.seq, c, ws.doc.pool), "rot": float(vprop(c, "rot")),
-                      "crop": crop_of(c), "src": source_size(c, ws.doc.pool), "moved": False}
+        r, rot = self._geom(c)
+        self._drag = {"uid": c.uid, "mode": mode, "start": self.to_seq(pos), "rect": r, "rot": rot,
+                      "crop": crop_of(c, ws._t()), "src": source_size(c, ws.doc.pool), "moved": False,
+                      "t_rel": max(0, min(ws._t() - c.start, c.duration - 1))}
         ws.doc.begin()
         return True
 
@@ -193,12 +222,14 @@ class PreviewEditor(QObject):
                 new, crop = crop_edge(r0, d["crop"], h, lx, ly, sw, sh)
                 props["rect"] = keep_rotated_anchor(r0, new, rot, h)
                 props["crop"] = normalized_crop(crop)
-        uid = d["uid"]
+        uid, t_rel = d["uid"], d["t_rel"]
+        tol = int(frame_ticks(self.seq.fps)) // 2
 
         def apply():
             _t, c = edit.find_clip(self.seq, uid)
             if c is not None:
-                c.props.update(props)
+                for k, v in props.items():               # auto-klucz, gdy właściwość ma klatki
+                    KF.apply_value(c, k, v, t_rel, tol)
         self.ws.doc.preview(apply)
         self.preview.update()
 
@@ -240,12 +271,15 @@ class PreviewEditor(QObject):
                 cur = Qt.CursorShape.CrossCursor
             elif h:
                 cur = _CURSORS[h]
-            elif contains(clip_rect(self.seq, c, self.ws.doc.pool), float(vprop(c, "rot")), *self.to_seq(pos)):
+            elif contains(*self._geom(c), *self.to_seq(pos)):
                 cur = Qt.CursorShape.SizeAllCursor
         self.preview.setCursor(cur)
 
     # ------------------------------------------------------------------ rysowanie
     def paint(self, p: QPainter) -> None:
+        if self.zoom is not None:
+            self._paint_zoom(p)
+            return
         if self.ws.player is not None and self.ws.player.playing:
             return
         c = self.selected_clip()
@@ -262,7 +296,7 @@ class PreviewEditor(QObject):
         if c is None:
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r, rot = clip_rect(self.seq, c, self.ws.doc.pool), float(vprop(c, "rot"))
+        r, rot = self._geom(c)
         pts = self._corners(r, rot)
         p.setPen(QPen(ACCENT, 1.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -274,3 +308,132 @@ class PreviewEditor(QObject):
             p.drawRect(QRectF(q.x() - HANDLE_PX / 2, q.y() - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX))
         p.setBrush(ACCENT)
         p.drawEllipse(pts["rot"], HANDLE_PX / 2 + 1, HANDLE_PX / 2 + 1)
+
+    # ------------------------------------------------------------------ zoom na fragment
+    def start_zoom(self, uid: str) -> None:
+        """Pokazuje prostokąt zoomu (połowa klipu, na środku) i przyciski „Gotowe” / „Anuluj”."""
+        _t, c = edit.find_clip(self.seq, uid)
+        if c is None:
+            return
+        r, _rot = self._geom(c)
+        w, h = r[2] / 2, r[3] / 2
+        self.zoom = {"uid": uid, "clip": r, "rect": [r[0] + w / 2, r[1] + h / 2, w, h], "drag": None}
+        self.zoom_bar.adjustSize()
+        self.zoom_bar.move(max(0, self.preview.width() - self.zoom_bar.width() - 8), 8)
+        self.zoom_bar.show()
+        self.zoom_bar.raise_()
+        self.preview.setFocus()
+        self.preview.update()
+
+    def region(self) -> list[float] | None:
+        """Prostokąt zoomu jako ułamki widocznego obrazu klipu [x, y, w, h]."""
+        if self.zoom is None:
+            return None
+        cx, cy, cw, ch = self.zoom["clip"]
+        x, y, w, h = self.zoom["rect"]
+        return [(x - cx) / cw, (y - cy) / ch, w / cw, h / ch]
+
+    def finish_zoom(self) -> None:
+        if self.zoom is None:
+            return
+        uid, reg = self.zoom["uid"], self.region()
+        self._end_zoom()
+        self.ws.apply_zoom(uid, reg)
+
+    def cancel_zoom(self) -> None:
+        self._end_zoom()
+
+    def _end_zoom(self) -> None:
+        self.zoom = None
+        self.zoom_bar.hide()
+        self.preview.unsetCursor()
+        self.preview.update()
+
+    def _zoom_hit(self, pos: QPointF) -> str | None:
+        x, y, w, h = self.zoom["rect"]
+        for name in ("tl", "tr", "br", "bl"):
+            u, v = HANDLE_POS[name]
+            q = self.to_widget(x + u * w, y + v * h)
+            if abs(q.x() - pos.x()) <= HANDLE_PX and abs(q.y() - pos.y()) <= HANDLE_PX:
+                return name
+        sx, sy = self.to_seq(pos)
+        return "move" if x <= sx <= x + w and y <= sy <= y + h else None
+
+    def _zoom_event(self, e) -> bool:
+        t = e.type()
+        z = self.zoom
+        if t == QEvent.Type.KeyPress:
+            if e.key() == Qt.Key.Key_Escape:
+                self.cancel_zoom()
+                return True
+            if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self.finish_zoom()
+                return True
+            return False
+        if t == QEvent.Type.MouseButtonPress and e.button() == Qt.MouseButton.LeftButton:
+            hit = self._zoom_hit(e.position())
+            if hit:
+                z["drag"] = (hit, self.to_seq(e.position()), list(z["rect"]))
+            return True
+        if t == QEvent.Type.MouseMove:
+            if z["drag"] is None:
+                hit = self._zoom_hit(e.position())
+                self.preview.setCursor(_CURSORS.get(hit, Qt.CursorShape.SizeAllCursor if hit else
+                                                    Qt.CursorShape.ArrowCursor))
+                return False
+            mode, (x0, y0), r0 = z["drag"]
+            x, y = self.to_seq(e.position())
+            z["rect"] = self._zoom_rect(mode, r0, x - x0, y - y0, x, y)
+            self.preview.update()
+            return True
+        if t == QEvent.Type.MouseButtonRelease and e.button() == Qt.MouseButton.LeftButton:
+            z["drag"] = None
+            return True
+        if t == QEvent.Type.MouseButtonDblClick:
+            self.finish_zoom()
+            return True
+        return False
+
+    def _zoom_rect(self, mode: str, r0, dx: float, dy: float, x: float, y: float) -> list[float]:
+        """Nowy prostokąt zoomu w granicach klipu, z proporcjami klipu (powiększenie co najwyżej 8×)."""
+        cx, cy, cw, ch = self.zoom["clip"]
+        if mode == "move":
+            nx = min(max(cx, r0[0] + dx), cx + cw - r0[2])
+            ny = min(max(cy, r0[1] + dy), cy + ch - r0[3])
+            return [nx, ny, r0[2], r0[3]]
+        u, v = HANDLE_POS[mode]
+        ax, ay = r0[0] + (1 - u) * r0[2], r0[1] + (1 - v) * r0[3]          # przeciwległy narożnik zostaje
+        w = max(abs(x - ax), abs(y - ay) * cw / ch, cw / 8)
+        w = min(w, (cx + cw - ax) if u else (ax - cx), cw)
+        h = w * ch / cw
+        if v:
+            h = min(h, cy + ch - ay)
+        else:
+            h = min(h, ay - cy)
+        w = h * cw / ch
+        nx = ax if u else ax - w
+        ny = ay if v else ay - h
+        return [nx, ny, w, h]
+
+    def _paint_zoom(self, p: QPainter) -> None:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        x, y, w, h = self.zoom["rect"]
+        tl, br = self.to_widget(x, y), self.to_widget(x + w, y + h)
+        inner = QRectF(tl, br)
+        fr = self.preview.frame_rect()
+        shade = QColor(0, 0, 0, 120)
+        p.fillRect(QRectF(fr.left(), fr.top(), fr.width(), inner.top() - fr.top()), shade)
+        p.fillRect(QRectF(fr.left(), inner.bottom(), fr.width(), fr.bottom() - inner.bottom()), shade)
+        p.fillRect(QRectF(fr.left(), inner.top(), inner.left() - fr.left(), inner.height()), shade)
+        p.fillRect(QRectF(inner.right(), inner.top(), fr.right() - inner.right(), inner.height()), shade)
+        p.setPen(QPen(GUIDE, 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(inner)
+        p.setBrush(QColor("white"))
+        p.setPen(QPen(GUIDE, 1))
+        for q in (inner.topLeft(), inner.topRight(), inner.bottomRight(), inner.bottomLeft()):
+            p.drawRect(QRectF(q.x() - HANDLE_PX / 2, q.y() - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX))
+        cw = self.zoom["clip"][2]
+        p.setPen(QColor("white"))
+        p.drawText(inner.adjusted(6, 4, -6, -4), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+                   f"{cw / max(1.0, w):.1f}×".replace(".", ","))

@@ -105,6 +105,14 @@ _P = {
     "link_off": '<path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/><path d="M3 3l18 18"/>',
     "in_point": '<path d="M8 4v16"/><path d="M8 4h5M8 20h5"/><path d="M14 12h7M18 9l3 3-3 3"/>',
     "out_point": '<path d="M16 4v16"/><path d="M16 4h-5M16 20h-5"/><path d="M10 12H3M6 9l-3 3 3 3"/>',
+    "diamond": '<path d="M12 4l7 8-7 8-7-8z"/>',
+    "chevron_left": '<path d="M15 6l-6 6 6 6"/>',
+    "chevron_right": '<path d="M9 6l6 6-6 6"/>',
+    "zoom_region": '<rect x="3" y="5" width="18" height="14" rx="1.5"/><rect x="11" y="10" width="7" height="6"/>'
+                   '<path d="M6 8l4 3"/>',
+    "freeze": '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M10 9v6M14 9v6"/>',
+    "speed": '<path d="M4 17a8 8 0 1116 0"/><path d="M12 17l4-6"/>',
+    "reverse": '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 010 10h-2"/>',
 }
 _P["check_shape"] = _P["check"]
 
