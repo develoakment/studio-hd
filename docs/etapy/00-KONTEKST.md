@@ -4,7 +4,7 @@ Ten plik czyta **każdy nowy czat** przed rozpoczęciem etapu. Razem z plikiem e
 zastępuje historię poprzednich rozmów. Plan ogólny i decyzje: `docs/PLAN-montaz-wideo.md`
 (tabela „Ustalenia” w sekcji 1 jest wiążąca).
 
-Stan na 2026-11-23: etapy 0–5 zrobione (commit etapu 5: „Tryb Wideo, etap 5: animacje…”), 163 testów przechodzi.
+Stan na 2026-11-23: etapy 0–6 zrobione (commit etapu 6: „Tryb Wideo, etap 6: audio…”), 184 testów przechodzi.
 
 ---
 
@@ -34,7 +34,7 @@ Stan na 2026-11-23: etapy 0–5 zrobione (commit etapu 5: „Tryb Wideo, etap 5:
 - Każdy etap kończy się aktualizacją jego sekcji w `docs/PLAN-montaz-wideo.md` (✅ + co zrobiono +
   liczba testów), tak jak etapy 0–4.
 
-## 3. Architektura (stan po etapie 5)
+## 3. Architektura (stan po etapie 6)
 
 ```
 studio_hd/video/                    (logika, bez widżetów)
@@ -55,8 +55,11 @@ studio_hd/video/                    (logika, bez widżetów)
   elements.py   elementy Studio-HD jako klipy (napis/obraz/kształt), ElementRenderer (działa w wątkach)
   layouts.py    szablony pionowe 9:16 (vertical_sequence)
   sync.py       synchronizacja dwóch nagrań po dźwięku
+  audiofx.py    dB, wejście/wyjście, panorama, obwiednia, ducking (VAD), LUFS (BS.1770), true-peak,
+                ogranicznik, NormalizedSource, odszumianie (Denoiser, build_denoised → FLAC w cache)
   playback.py   Player: RenderWorker (QThread), AudioWorker (QAudioSink), zegar = dźwięk
-  export.py     export_sequence (H.264+AAC, wątki, kodery z listy), export_audio_wav
+  export.py     export_sequence (H.264+AAC, wątki, kodery z listy, normalizacja 2-przebiegowa),
+                export_audio (WAV / MP3 po rozszerzeniu), prepare_denoise, measure_mix
 studio_hd/ui/video/
   workspace.py      VideoWorkspace – cały tryb: akcje, menu, pasek, panele boczne, wstawianie
   timeline_view.py  oś czasu (rysowana ręcznie), nagłówki ścieżek, przeciąganie/przycinanie
@@ -85,7 +88,9 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - `props` – brak klucza = wartość domyślna (stare projekty się nie zmieniają). Klucze wizualne w
   `transform.VISUAL_DEFAULTS`: `rect [x,y,w,h]` (piksele sekwencji, przed obrotem), `rot`, `crop [l,t,r,b]`
   (ułamki źródła), `opacity` (0–100), `mask` (none/rounded/ellipse), `radius`, `border_width`,
-  `border_color`, `shadow*`. Audio: `volume` (mnożnik), `muted` (wyciszony klip dźwięku). Odczyt stałej wartości
+  `border_color`, `shadow*`. Audio: `volume` (mnożnik), `muted` (wyciszony klip dźwięku); etap 6: `pan`
+  (−1…1), `fade_in` / `fade_out` (ticki), `denoise` (0–1), `gain_norm` (dB z *Normalizuj klip*), klatki `volume`
+  (mnożnik). Operacje: `edit.set_fades`, `edit.unlink/link`, `edit.audio_clips`. Odczyt stałej wartości
   przez `vprop(c, key)`; wartość w chwili t (klatki kluczowe) – `clip_rect(seq, c, pool, t)`, `clip_rot(c, t)`,
   `clip_opacity(c, t)`, `crop_of(c, t)`.
 - Etap 5 – klucze czasu: `speed` (brak = 1, 0 = stopklatka), `len` (długość na osi przy speed≠1), `hold`
@@ -93,7 +98,8 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   początku klipu, krzywa w klatce początkowej odcinka; klatki mogą leżeć poza klipem (podział nie zmienia
   obrazu). Animacje: `anim_in` / `anim_out` = `{"preset", "dur"}`, `anim_loop` = `{"preset", "phase"}`.
   Edycja wartości animowalnej z UI: `keyframes.apply_value(c, key, v, t_rel, tol)` (auto-klucz).
-- `Track(uid, kind, name, clips, muted, locked, hidden, voice)`; `kind` ∈ video/overlay/audio.
+- `Track(uid, kind, name, clips, muted, locked, hidden, voice, music, solo, volume)`; `kind` ∈
+  video/overlay/audio. `voice` i `music` wykluczają się (UI); `music` = ściszanie pod głosem.
   Kolejność `seq.tracks`: rysowanie od dołu do góry według `visible_at`.
 - `Sequence`: rozmiar, fps (`fps_num/fps_den`), `sample_rate`, ścieżki, `markers` (lista dictów
   `{"uid","time","name","color","note"}`), `in_point/out_point`.
@@ -122,8 +128,14 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - Podgląd: `Player` – RenderWorker w QThread, „wygrywa najnowsze żądanie”; zegarem jest dźwięk.
 - Eksport: `export_sequence(ExportJob)` w osobnym wątku; kolejność koderów NVENC → AMF → QSV → x264 →
   Media Foundation; konwersja do NV12 macierzą BT.709. Plik powstaje jako `.part.mp4`.
-- `AudioMixer.mix(seq, start_sample, n, solo)` – miks 48 kHz stereo float32; `props["volume"]`,
-  `track.muted`, solo, krótkie wygaszenia na brzegach klipów (bez trzasków).
+- `AudioMixer.mix(seq, start_sample, n, solo)` – miks 48 kHz stereo float32 na **bezwzględnej siatce
+  próbek** (wynik nie zależy od wielkości porcji – podgląd = eksport; tak trzymaj każdy nowy efekt).
+  Kolejność w klipie: odczyt → odszumianie (mieszanie z FLAC z cache) → głośność × `gain_norm` / obwiednia →
+  wejście/wyjście → panorama → wygaszenia brzegów; potem × `track.volume`, ścieżki muzyki × ducking.
+  Solo = parametr ∪ `track.solo`; mute ma pierwszeństwo. `mixer.levels` (szczyt, RMS na ścieżkę) →
+  `Player.current_levels()` → wskaźniki na osi; w eksporcie `mixer.meter = False`.
+- Odszumianie w tle: `ws.denoise` (`DenoiseJobs` w `workspace.py`), `ws.ensure_denoise(seq)`; eksport
+  najpierw liczy brakujące pliki (`prepare_denoise`).
 
 ### 3.5 Interfejs – obowiązkowe zasady
 - **Każdy tekst przez `tr("…")`** (`studio_hd/i18n`), polskie źródło, tłumaczenie w
@@ -137,11 +149,13 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - Etap 5: wszystko, co rysuje albo edytuje geometrię klipu w UI, liczy w czasie głowicy (`ws._t()`):
   `PreviewEditor._geom`, `ClipInspector._load_timed` (odświeżane przy ruchu głowicy przez `refresh_time`).
   Zaznaczony romb klatki na osi: `timeline.kf_sel` – akcja „Usuń klip” usuwa wtedy klatkę.
+- Etap 6: `timeline.anchor` – ostatnio kliknięty klip; gdy to klip dźwięku, Właściwości pokazują tylko
+  grupę *Dźwięk* tego klipu (`ws.selected_audio_clips()`), choć zaznaczona jest cała połączona para.
 - Styl kodu: komentarze i docstringi po polsku, krótkie; `from __future__ import annotations`.
 
 ## 4. Testy i sprawdzanie
 
-- `python -m pytest -q` (ok. 3 min, 146 testów po etapie 4). Pełny zestaw uruchamiaj w tle i zapisuj log do
+- `python -m pytest -q` (ok. 5 min, 184 testy po etapie 6). Pełny zestaw uruchamiaj w tle i zapisuj log do
   pliku: `python -m pytest -q -p no:cacheprovider > log 2>&1`.
 - `tests/conftest.py` ustawia tymczasowe `STUDIOHD_DATA` i `STUDIOHD_NO_AUDIO=1`.
   **Nigdy nie dotykaj prawdziwej biblioteki użytkownika** – skrypty poza testami też ustawiają

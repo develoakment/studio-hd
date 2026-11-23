@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 
 import numpy as np
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal, Slot
@@ -88,6 +89,9 @@ class AudioWorker(QObject):
         self._gen = 0
         # (pozycja w próbkach, perf_counter, sesja) – czytane z wątku GUI; przypisanie krotki jest atomowe
         self.clock: tuple[float, float, int] | None = None
+        # poziomy porcji dla wskaźników: (koniec porcji w próbkach, sesja, {uid ścieżki: (szczyt, RMS)})
+        self.levels: deque = deque(maxlen=64)
+        self.levels_lock = threading.Lock()
 
     @Slot(object, object, int)
     def play(self, seq: Sequence, sample: int, gen: int) -> None:
@@ -162,7 +166,10 @@ class AudioWorker(QObject):
         free = self.sink.bytesFree() // fb
         while free >= AUDIO_CHUNK // 4:
             n = min(free, AUDIO_CHUNK)
-            data = self.mixer.mix(self.seq, self._start_sample + self._written, n, self.solo or None)
+            pos = self._start_sample + self._written
+            data = self.mixer.mix(self.seq, pos, n, self.solo or None)
+            with self.levels_lock:
+                self.levels.append((pos + n, self._gen, self.mixer.levels))
             if not self._fmt_float:
                 data = (data * 32767).astype(np.int16)
             written = self.io.write(data.tobytes())
@@ -375,6 +382,24 @@ class Player(QObject):
                 ahead = min(time.perf_counter() - stamp, 0.05)
                 return max(self._play_from, int((pos / self._rate() + ahead) * TICKS_PER_SECOND))
         return self._play_from + int((time.perf_counter() - self._wall0) * self.speed * TICKS_PER_SECOND)
+
+    def current_levels(self) -> dict | None:
+        """Poziomy porcji, która właśnie gra (zgodnie z zegarem dźwięku); None – brak odtwarzania z dźwiękiem."""
+        w = self._aworker
+        if w is None or not self._audio_ok or not self.playing:
+            return None
+        now = self.clock() * self._rate() / TICKS_PER_SECOND
+        with w.levels_lock:
+            items = list(w.levels)
+        best = None
+        for end, gen, lv in items:
+            if gen != self._gen:
+                continue
+            if end - AUDIO_CHUNK <= now or best is None:
+                best = lv
+            if end > now:
+                break
+        return best
 
     def _tick(self) -> None:
         if self.seq is None:

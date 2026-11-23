@@ -19,13 +19,16 @@ from pathlib import Path
 
 import numpy as np
 
+from studio_hd.video import audiofx as AFX
 from studio_hd.video.compositor import AudioMixer, Compositor
 from studio_hd.video.timeline import (TICKS_PER_SECOND, MediaPool, Sequence, frame_ticks, snap_to_frame,
                                       ticks_to_s)
 
 AUDIO_RATE = 48000
 AUDIO_BITRATE = 192_000
+MP3_BITRATE = 192_000
 AAC_FRAME = 1024
+MP3_FRAME = 1152
 QUALITIES = ("high", "standard", "small")
 QUALITY_LABELS = {"high": "Wysoka", "standard": "Standardowa", "small": "Mała"}
 # orientacyjna przepływność dla 1080p60 (Mb/s) – do szacowania rozmiaru pliku; skalowana pikselami i klatkami
@@ -167,6 +170,7 @@ class ExportJob:
     limit_mb: float = 0.0                   # 0 = bez limitu rozmiaru
     audio: bool = True
     direct: bool = True                     # szybka ścieżka bez składania, gdy to możliwe
+    normalize: bool = False                 # głośność −14 LUFS (YouTube) + ogranicznik −1 dBTP
 
 
 @dataclass
@@ -180,10 +184,43 @@ class ExportResult:
     width: int
     height: int
     stats: dict = field(default_factory=dict)
+    lufs_in: float | None = None            # głośność przed normalizacją (gdy włączona)
+    gain_db: float = 0.0
 
 
-def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | None = None) -> ExportResult:
-    """Eksportuje sekwencję. ``progress(frame, total, eta_s, fps)`` wołane co kilka klatek.
+def prepare_denoise(seq: Sequence, pool: MediaPool, stage=None, cancel: threading.Event | None = None) -> None:
+    """Odszumione ścieżki, których jeszcze nie ma w cache (eksport nie może użyć oryginału zamiast nich)."""
+    jobs = AFX.denoise_jobs(seq, pool)
+    for i, (ref, track) in enumerate(jobs):
+        def prog(done, total, i=i):
+            if stage is not None:
+                stage("Odszumianie dźwięku…", (i + done / max(1, total)) / len(jobs))
+        try:
+            AFX.build_denoised(ref, track, prog, cancel)
+        except InterruptedError:
+            raise ExportCancelled() from None
+
+
+def measure_mix(seq: Sequence, mixer: AudioMixer, a_start: int, a_total: int, stage=None,
+                cancel: threading.Event | None = None) -> float:
+    """Pierwsze przejście normalizacji: głośność zintegrowana (LUFS) miksu w zakresie."""
+    meter = AFX.LoudnessMeter(mixer.rate)
+    done = 0
+    while done < a_total:
+        if cancel is not None and cancel.is_set():
+            raise ExportCancelled()
+        n = min(mixer.rate, a_total - done)
+        meter.add(mixer.mix(seq, a_start + done, n, clip=False))
+        done += n
+        if stage is not None:
+            stage("Pomiar głośności…", done / a_total)
+    return meter.integrated()
+
+
+def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | None = None,
+                    stage=None) -> ExportResult:
+    """Eksportuje sekwencję. ``progress(frame, total, eta_s, fps)`` wołane co kilka klatek,
+    ``stage(tekst, ułamek)`` – etapy przed obrazem (odszumianie, pomiar głośności).
 
     Plik powstaje jako ``nazwa.part.mp4`` i dopiero po udanym końcu dostaje właściwą nazwę.
     """
@@ -211,10 +248,22 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
     part = final.with_name(final.stem + ".part" + final.suffix)
     comp = Compositor(job.pool, export=True)
     mixer = AudioMixer(job.pool, AUDIO_RATE) if job.audio else None
+    if mixer is not None:
+        mixer.meter = False
     t_begin = time.perf_counter()
     stats = {"render": 0.0, "convert": 0.0, "encode": 0.0, "audio": 0.0}
     direct = 0
+    lufs_in, gain_db = None, 0.0
     try:
+        a_start = int(round(start * AUDIO_RATE / TICKS_PER_SECOND))
+        a_total = int(round((end - start) * AUDIO_RATE / TICKS_PER_SECOND))
+        source = None
+        if mixer is not None:
+            prepare_denoise(seq, job.pool, stage, cancel)
+            if job.normalize:
+                lufs_in = measure_mix(seq, mixer, a_start, a_total, stage, cancel)
+                gain_db = AFX.norm_gain_db(lufs_in)
+                source = AFX.NormalizedSource(lambda s0, k: mixer.mix(seq, s0, k, clip=False), a_start, gain_db)
         with av.open(str(part), "w", format="mp4", options={"movflags": "+faststart"}) as out:
             vs = out.add_stream(enc.name, rate=Fraction(seq.fps_num, seq.fps_den),
                                 options=encoder_options(enc.name, job.quality, bitrate))
@@ -229,8 +278,6 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
                 as_.layout = "stereo"
                 as_.bit_rate = AUDIO_BITRATE
             tb = Fraction(seq.fps_den, seq.fps_num)
-            a_start = int(round(start * AUDIO_RATE / TICKS_PER_SECOND))
-            a_total = int(round((end - start) * AUDIO_RATE / TICKS_PER_SECOND))
             a_done = 0
             last_report = 0.0
             for i in range(total):
@@ -265,7 +312,7 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
                     want = min(a_total, int(round((i + 1) * ft * AUDIO_RATE / TICKS_PER_SECOND)))
                     while a_done + AAC_FRAME <= want or (i == total - 1 and a_done < a_total):
                         n = AAC_FRAME
-                        data = mixer.mix(seq, a_start + a_done, n)
+                        data = source.read(n) if source is not None else mixer.mix(seq, a_start + a_done, n)
                         if a_done + n > a_total:          # ostatnia ramka: cisza po końcu zakresu
                             data[a_total - a_done:] = 0
                         af = av.AudioFrame.from_ndarray(np.ascontiguousarray(data.T), format="fltp", layout="stereo")
@@ -309,13 +356,13 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
     secs = time.perf_counter() - t_begin
     st = {k: round(1000 * v / total, 2) for k, v in stats.items()}
     st["direct"] = direct
-    return ExportResult(str(final), enc.name, total, secs, duration, final.stat().st_size, w, h, st)
+    return ExportResult(str(final), enc.name, total, secs, duration, final.stat().st_size, w, h, st, lufs_in, gain_db)
 
 
-def export_audio_wav(seq: Sequence, pool: MediaPool, path: str, tracks: set[str] | None = None,
-                     start: int = 0, end: int | None = None, cancel: threading.Event | None = None,
-                     progress=None) -> str:
-    """Miks wybranych ścieżek audio (np. tylko „głos”) do WAV 48 kHz 16 bit stereo."""
+def export_audio(seq: Sequence, pool: MediaPool, path: str, tracks: set[str] | None = None,
+                 start: int = 0, end: int | None = None, cancel: threading.Event | None = None,
+                 progress=None, stage=None) -> str:
+    """Miks wybranych ścieżek audio (np. tylko „głos”) do WAV 48 kHz 16 bit albo MP3 192 kb/s (po rozszerzeniu)."""
     import wave
     end = seq.duration if end is None else min(end, seq.duration)
     a0 = int(round(start * AUDIO_RATE / TICKS_PER_SECOND))
@@ -327,26 +374,56 @@ def export_audio_wav(seq: Sequence, pool: MediaPool, path: str, tracks: set[str]
         for t in seq.tracks:
             if t.uid in tracks:
                 t.muted = False
+                t.solo = False
+    mp3 = str(path).lower().endswith(".mp3")
+    prepare_denoise(seq, pool, stage, cancel)
     mixer = AudioMixer(pool, AUDIO_RATE)
+    mixer.meter = False
     final = Path(path)
     final.parent.mkdir(parents=True, exist_ok=True)
     part = final.with_name(final.stem + ".part" + final.suffix)
-    chunk = AUDIO_RATE  # 1 s
+    chunk = MP3_FRAME * 40 if mp3 else AUDIO_RATE   # ok. 1 s
     try:
-        with wave.open(str(part), "wb") as wf:
-            wf.setnchannels(2)
-            wf.setsampwidth(2)
-            wf.setframerate(AUDIO_RATE)
-            done = 0
-            while done < n_total:
-                if cancel is not None and cancel.is_set():
-                    raise ExportCancelled()
-                n = min(chunk, n_total - done)
-                data = mixer.mix(seq, a0 + done, n, tracks or None)
-                wf.writeframes((np.clip(data, -1, 1) * 32767).astype("<i2").tobytes())
-                done += n
-                if progress is not None:
-                    progress(done, n_total, 0.0, 0.0)
+        if mp3:
+            import av
+            with av.open(str(part), "w", format="mp3") as out:
+                st = out.add_stream("libmp3lame", rate=AUDIO_RATE)
+                st.layout = "stereo"
+                st.bit_rate = MP3_BITRATE
+                done = 0
+                while done < n_total:
+                    if cancel is not None and cancel.is_set():
+                        raise ExportCancelled()
+                    n = min(chunk, n_total - done)
+                    data = mixer.mix(seq, a0 + done, n, tracks or None)
+                    for i in range(0, n, MP3_FRAME):
+                        part_ = np.ascontiguousarray(data[i:i + MP3_FRAME].T)
+                        af = av.AudioFrame.from_ndarray(part_, format="fltp", layout="stereo")
+                        af.sample_rate = AUDIO_RATE
+                        af.pts = done + i
+                        af.time_base = Fraction(1, AUDIO_RATE)
+                        for pkt in st.encode(af):
+                            out.mux(pkt)
+                    done += n
+                    if progress is not None:
+                        progress(done, n_total, 0.0, 0.0)
+                for pkt in st.encode(None):
+                    out.mux(pkt)
+        else:
+            with wave.open(str(part), "wb") as wf:
+                wf.setnchannels(2)
+                wf.setsampwidth(2)
+                wf.setframerate(AUDIO_RATE)
+                done = 0
+                while done < n_total:
+                    if cancel is not None and cancel.is_set():
+                        raise ExportCancelled()
+                    n = min(chunk, n_total - done)
+                    data = mixer.mix(seq, a0 + done, n, tracks or None)
+                    wf.writeframes((np.clip(data, -1, 1) * 32767).astype("<i2").tobytes())
+                    done += n
+                    if progress is not None:
+                        progress(done, n_total, 0.0, 0.0)
         if final.exists():
             final.unlink()
         part.replace(final)
@@ -356,3 +433,10 @@ def export_audio_wav(seq: Sequence, pool: MediaPool, path: str, tracks: set[str]
     finally:
         mixer.close()
     return str(final)
+
+
+def export_audio_wav(seq: Sequence, pool: MediaPool, path: str, tracks: set[str] | None = None,
+                     start: int = 0, end: int | None = None, cancel: threading.Event | None = None,
+                     progress=None) -> str:
+    """Zgodność z etapem 3: eksport do WAV."""
+    return export_audio(seq, pool, path, tracks, start, end, cancel, progress)

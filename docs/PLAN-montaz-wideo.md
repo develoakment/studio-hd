@@ -257,12 +257,41 @@ dźwięk przy zmianie prędkości zmienia wysokość jak taśma + opcja „Wycis
   najechaniu w liście.
 - Testy: `test_video_animation.py` (17); cały zestaw 163.
 
-### Etap 6 – Audio (≈2 tyg.)
-- Głośność klipu i ścieżki, obwiednia, fade in/out, mute/solo, wskaźniki poziomu.
-- Osobna kontrola każdej ścieżki (gra / mikrofon / kamera), odłączanie audio od wideo.
-- **Flaga ścieżki „głos”** (pod przyszłe napisy i eksport do tłumaczenia).
-- Ściszanie muzyki pod głosem, redukcja szumów mikrofonu, normalizacja głośności (−14 LUFS).
-- **Eksport samej ścieżki głosu** do pliku (WAV/MP3) – do tłumaczenia poza programem.
+### Etap 6 – Audio ✅ zrobiony 2026-11-23
+Ustalenia z początku etapu: ściszanie muzyki przez nową flagę ścieżki „muzyka” + automatycznie dla klipów z
+kategorii *Muzyka* (−12 dB, narastanie 0,2 s, powrót 0,6 s); normalizacja −14 LUFS i w eksporcie (domyślnie
+włączona, ogranicznik −1 dBTP), i przyciskiem *Normalizuj klip*; odszumianie jednym pokrętłem *Siła* z
+automatycznym profilem szumu; eksport głosu także do MP3 192 kb/s.
+- ✅ **Miks** (`video/audiofx.py` + `AudioMixer` w `compositor.py`): głośność klipu w dB (−∞…+12), obwiednia
+  (klatki `volume`, siatka 5 ms), wejście/wyjście równej mocy, panorama równej mocy, głośność ścieżki,
+  mute / **solo** (mute ma pierwszeństwo). Miks liczony na bezwzględnej siatce próbek – podgląd (porcje 960)
+  = eksport (porcje 1024), różnica < 1e-6.
+- ✅ **Oś czasu**: wyższe ścieżki audio; w nagłówku wycisz / **S** (solo) / głos / **muzyka** (nuta) / blokada,
+  suwak głośności ścieżki (Shift – pełne dB, dwuklik – 0 dB) i **wskaźnik poziomu** (szczyt + RMS z miksera,
+  33 ms, opadanie). Na klipie: uchwyty wejścia/wyjścia w górnych rogach, linia głośności przeciągana w pionie,
+  Ctrl+klik dodaje punkt obwiedni (romby jak w etapie 5, Delete usuwa), dwuklik linii – 0 dB.
+- ✅ **Panel Właściwości → Dźwięk**: głośność (◆ klatki), panorama, wejście, wyjście, odszumianie, *Normalizuj
+  klip* (stała korekta do −14 LUFS, z możliwością usunięcia), *Wycisz dźwięk*, *Odłącz od obrazu*. Klik na
+  klip dźwięku połączonej pary edytuje tylko ten klip (zaznaczenie z „kotwicą”).
+- ✅ **Odłączanie i łączenie** obrazu z dźwiękiem (menu Wideo, menu klipu); podział usuwa wyjście z lewej
+  części i wejście z prawej.
+- ✅ **Ściszanie muzyki pod głosem** (ducking): VAD w oknach 10 ms (RMS > −40 dBFS sumy ścieżek głosu),
+  obwiednia z wyprzedzeniem narastania; działa tak samo od dowolnego miejsca (cache na sekwencję).
+- ✅ **Normalizacja −14 LUFS** (BS.1770-4: filtr K, bramki −70/−10, zgodność z wartościami referencyjnymi
+  ±0,01 LU); w eksporcie dwa przejścia: pomiar miksu, potem korekta + ogranicznik true-peak (×4) −1 dBTP.
+  Okno eksportu: pole *Normalizuj głośność (−14 LUFS)* (zapamiętywane), w wyniku korekta.
+- ✅ **Odszumianie** (bramkowanie widmowe STFT 1024/256, profil z najcichszych 0,5 s, wygładzanie 3×3, próg
+  3 %): pełna siła liczona raz w tle (pasek postępu w panelu) do FLAC w cache mediów, pokrętło *Siła* miesza
+  na żywo oryginał z odszumionym. Szum −21 dB, sinus bez zmian (test SNR).
+- ✅ **Eksport głosu** do WAV albo **MP3 192 kb/s** (format zapamiętywany).
+- Sprawdzone na nagraniu 1080p60 (~24,6 min, 1 ścieżka audio): głośność nagrania −48 LUFS (pomiar całości
+  35 s); eksport 30 s 1080p60 z muzyką i normalizacją 7,1 s (NVENC, szybka ścieżka), plik −14,01 LUFS;
+  odszumianie całej ścieżki 76 s (FLAC 71 MB); miks 10 ścieżek po 20 ms: bez efektów średnio 1,0 ms, z
+  efektami średnio ~2 ms (95 % < 4,5 ms). Ducking na tym nagraniu ścisza muzykę prawie cały czas – to jedna
+  ścieżka z dźwiękiem gry, nie osobny mikrofon (najpierw *Normalizuj klip*, bo nagranie jest ciche).
+- Na później: odsłuch na żywo w trakcie przeciągania suwaków bez przerw przy > 10 ścieżkach z efektami,
+  czułość VAD do ustawienia, kompresor / korektor głosu, odszumianie z ręcznie wskazanym fragmentem szumu.
+- Testy: `test_video_audio.py` (21); cały zestaw 184.
 
 ### Etap 7 – Przejścia i efekty (≈2 tyg.)
 - Przejścia: przenikanie, przez czerń/biel, przesunięcie, wipe, zoom, rozmycie, whip.

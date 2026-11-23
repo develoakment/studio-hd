@@ -4,18 +4,22 @@ wpis cofania (strzałki, kółko myszy).
 
 Klatki kluczowe (jak w Camtasii): przycisk ◆ przy właściwości dodaje / usuwa klatkę w miejscu głowicy, strzałki
 przeskakują do poprzedniej / następnej. Gdy właściwość ma klatki, każda zmiana w panelu i na podglądzie tworzy
-albo aktualizuje klatkę w głowicy (auto-klucz); bez klatek zmienia się wartość stała."""
+albo aktualizuje klatkę w głowicy (auto-klucz); bez klatek zmienia się wartość stała.
+
+Grupa „Dźwięk” (etap 6) – dla klipu audio i dla klipu wideo z połączonym dźwiękiem (zmiany dotyczą wszystkich
+jego klipów dźwięku): głośność w dB (z obwiednią ◆), panorama, wejście/wyjście, odszumianie, normalizacja."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QToolButton,
-                               QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
+                               QToolButton, QVBoxLayout, QWidget)
 
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import ColorButton, SliderSpin
+from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import keyframes as KF
 from studio_hd.video import presets as P
@@ -205,11 +209,7 @@ class ClipInspector(QWidget):
         self.reverse = QCheckBox(tr("Odwróć"))
         set_tip(self.reverse, "Odwróć klip")
         self.reverse.toggled.connect(lambda on: None if self._loading else self.ws.set_reverse(on))
-        self.mute = QCheckBox(tr("Wycisz dźwięk"))
-        set_tip(self.mute, "Wycisz dźwięk klipu")
-        self.mute.toggled.connect(lambda on: None if self._loading else self.ws.set_clip_muted(on))
         crow.addWidget(self.reverse)
-        crow.addWidget(self.mute)
         crow.addStretch(1)
         sl.addLayout(crow)
         self.b_freeze = QPushButton(icon("freeze"), tr("Stopklatka w miejscu głowicy"))
@@ -259,6 +259,78 @@ class ClipInspector(QWidget):
         srow.addWidget(self.shadow_op)
         lf.addRow("", srow)
         lay.addWidget(self.g_look)
+
+        # ---- dźwięk
+        self.audio_uids: list[str] = []
+        self.g_audio = QGroupBox(tr("Dźwięk"))
+        df = QFormLayout(self.g_audio)
+        self.volume = SliderSpin(AFX.SILENT_DB, AFX.MAX_DB, 0.5, 1, " dB")
+        self.volume.spin.setRange(AFX.SILENT_DB, AFX.MAX_DB)
+        self.volume.spin.setSpecialValueText("−∞ dB")
+        self.volume.spin.setFixedWidth(70)
+        set_tip(self.volume.spin, "Głośność klipu")
+        set_tip(self.volume.slider, "Głośność klipu")
+        self.volume.value_changed.connect(self._apply_volume)
+        self.volume.slider.setMinimumWidth(40)
+        self.volume.layout().addLayout(self._kf_row("volume", audio=True))
+        df.addRow(tr("Głośność"), self.volume)
+        self.pan = SliderSpin(-100, 100, 1, 0, "")
+        set_tip(self.pan.spin, "Panorama")
+        set_tip(self.pan.slider, "Panorama")
+        self.pan.slider.setMinimumWidth(60)
+        self.pan.value_changed.connect(lambda v: self._edit_audio("pan", lambda c: c.props.__setitem__(
+            "pan", round(v / 100, 3)) if abs(v) > 0.01 else c.props.pop("pan", None)))
+        df.addRow(tr("Panorama"), self.pan)
+        self.fade_in = _spin(0, 600, 0.1, 2, " s")
+        self.fade_out = _spin(0, 600, 0.1, 2, " s")
+        set_tip(self.fade_in, "Wejście dźwięku")
+        set_tip(self.fade_out, "Wyjście dźwięku")
+        self.fade_in.setMaximumWidth(110)
+        self.fade_out.setMaximumWidth(110)
+        self.fade_in.valueChanged.connect(lambda v: self._apply_fade(v, None))
+        self.fade_out.valueChanged.connect(lambda v: self._apply_fade(None, v))
+        df.addRow(tr("Wejście"), self.fade_in)
+        df.addRow(tr("Wyjście"), self.fade_out)
+        self.denoise = SliderSpin(0, 100, 1, 0, " %")
+        set_tip(self.denoise.spin, "Odszumianie")
+        set_tip(self.denoise.slider, "Odszumianie")
+        self.denoise.slider.setMinimumWidth(60)
+        self.denoise.value_changed.connect(self._apply_denoise)
+        df.addRow(tr("Odszumianie"), self.denoise)
+        self.dn_bar = QProgressBar()
+        self.dn_bar.setRange(0, 1000)
+        self.dn_bar.setTextVisible(True)
+        self.dn_bar.setFormat(tr("Odszumianie w tle… %p%"))
+        self.dn_bar.setMaximumHeight(14)
+        self.dn_bar.setVisible(False)
+        df.addRow(self.dn_bar)
+        nrow = QHBoxLayout()
+        self.b_norm = QPushButton(icon("volume"), tr("Normalizuj klip"))
+        set_tip(self.b_norm, "Normalizuj klip")
+        self.b_norm.clicked.connect(lambda: self.ws.normalize_clips())
+        self.norm_label = QLabel()
+        self.norm_label.setStyleSheet("color:#9a9aab;")
+        self.b_norm_reset = QToolButton()
+        self.b_norm_reset.setIcon(icon("close"))
+        self.b_norm_reset.setAutoRaise(True)
+        set_tip(self.b_norm_reset, "Usuń korektę głośności")
+        self.b_norm_reset.clicked.connect(self._reset_norm)
+        nrow.addWidget(self.b_norm)
+        nrow.addWidget(self.norm_label, 1)
+        nrow.addWidget(self.b_norm_reset)
+        df.addRow(nrow)
+        mrow = QHBoxLayout()
+        self.mute = QCheckBox(tr("Wycisz dźwięk"))
+        set_tip(self.mute, "Wycisz dźwięk klipu")
+        self.mute.toggled.connect(lambda on: None if self._loading else self.ws.set_clip_muted(on))
+        self.b_unlink = QPushButton(icon("link_off"), tr("Odłącz od obrazu"))
+        set_tip(self.b_unlink, "Odłącz dźwięk od obrazu")
+        self.b_unlink.clicked.connect(lambda: self.ws.unlink_clips())
+        mrow.addWidget(self.mute)
+        mrow.addStretch(1)
+        mrow.addWidget(self.b_unlink)
+        df.addRow(mrow)
+        lay.addWidget(self.g_audio)
         lay.addStretch(1)
 
         self.x.valueChanged.connect(lambda _v: self._apply_pos())
@@ -269,7 +341,7 @@ class ClipInspector(QWidget):
         self.refresh()
 
     # ------------------------------------------------------------------ klatki kluczowe
-    def _kf_row(self, key: str) -> QHBoxLayout:
+    def _kf_row(self, key: str, audio: bool = False) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setSpacing(1)
         prev, add, nxt = QToolButton(), QToolButton(), QToolButton()
@@ -286,8 +358,19 @@ class ClipInspector(QWidget):
         for b in (prev, add, nxt):
             b.setAutoRaise(True)
             row.addWidget(b)
-        self.kf_btns[key] = (prev, add, nxt)
+        if audio:
+            self.audio_kf_btns = (prev, add, nxt)
+        else:
+            self.kf_btns[key] = (prev, add, nxt)
         return row
+
+    def audio_clip(self):
+        if not self.audio_uids or self.ws.doc is None:
+            return None
+        return edit.find_clip(self.ws.seq, self.audio_uids[0])[1]
+
+    def _kf_clip(self, key: str):
+        return self.audio_clip() if key == "volume" else self.clip()
 
     def _trel(self, c) -> int:
         """Czas głowicy względem początku klipu (w granicach klipu)."""
@@ -298,6 +381,8 @@ class ClipInspector(QWidget):
 
     def _value(self, c, key: str):
         seq, pool, t = self.ws.seq, self.ws.doc.pool, c.start + self._trel(c)
+        if key == "volume":
+            return float(KF.value_at(c, "volume", t - c.start, float(c.props.get("volume", 1.0))))
         if key == "rect":
             return clip_rect(seq, c, pool, t)
         if key == "rot":
@@ -330,8 +415,17 @@ class ClipInspector(QWidget):
 
     def refresh_time(self) -> None:
         """Głowica się przesunęła: odświeża tylko pola zależne od czasu (gdy klip ma klatki kluczowe)."""
+        if self._loading:
+            return
+        a = self.audio_clip()
+        if a is not None and KF.has_kf(a, "volume") and not self.volume.spin.hasFocus():
+            self._loading = True
+            try:
+                self._load_audio_timed(a)
+            finally:
+                self._loading = False
         c = self.clip()
-        if c is None or not KF.has_kf(c) or self._loading:
+        if c is None or not KF.has_kf(c):
             return
         if any(w.hasFocus() for w in (self.x, self.y, self.scale.spin, self.rot.spin, self.opacity.spin, *self.crop)):
             return
@@ -341,27 +435,43 @@ class ClipInspector(QWidget):
         finally:
             self._loading = False
 
+    def _load_audio_timed(self, a) -> None:
+        rel, tol = self._trel(a), self._tol()
+        self.volume.set_value(AFX.ui_db(self._value(a, "volume")))
+        prev, add, nxt = self.audio_kf_btns
+        times = [int(e[0]) for e in KF.kf_list(a, "volume")]
+        on = KF.kf_index(a, "volume", rel, tol) is not None
+        add.setChecked(on)
+        add.setIcon(icon("diamond", KF_ON) if on else icon("diamond"))
+        prev.setEnabled(any(x < rel - tol and x >= 0 for x in times))
+        nxt.setEnabled(any(x > rel + tol and x < a.duration for x in times))
+
     def _toggle_kf(self, key: str) -> None:
-        c = self.clip()
+        c = self._kf_clip(key)
         if c is None:
             return
         rel, tol, uid = self._trel(c), self._tol(), c.uid
         exists = KF.kf_index(c, key, rel, tol) is not None
         value = self._value(c, key)
 
+        uids = self.audio_uids if key == "volume" else [uid]
+
         def fn():
-            k = edit.find_clip(self.ws.seq, uid)[1]
-            if exists:
-                KF.remove_kf(k, rel, (key,), tol)
-            else:
-                if not KF.has_kf(k, key):          # pierwsza klatka: wartość stała staje się animowana
-                    k.props[key] = value
-                KF.set_kf(k, key, rel, value, tol=tol)
+            for u in uids:
+                k = edit.find_clip(self.ws.seq, u)[1]
+                if k is None:
+                    continue
+                if exists:
+                    KF.remove_kf(k, rel, (key,), tol)
+                else:
+                    if not KF.has_kf(k, key):      # pierwsza klatka: wartość stała staje się animowana
+                        k.props[key] = value
+                    KF.set_kf(k, key, rel, value, tol=tol)
         self.ws.doc.edit(tr("Usuń klatkę kluczową") if exists else tr("Dodaj klatkę kluczową"), fn)
         self.refresh()
 
     def _jump_kf(self, key: str, direction: int) -> None:
-        c = self.clip()
+        c = self._kf_clip(key)
         if c is None:
             return
         rel, tol = self._trel(c), self._tol()
@@ -408,10 +518,15 @@ class ClipInspector(QWidget):
     def refresh(self) -> None:
         c = self.ws.selected_visual_clip() if self.ws.doc is not None else None
         self.uid = c.uid if c is not None else None
+        audio = self.ws.selected_audio_clips() if self.ws.doc is not None else []
+        self.audio_uids = [a.uid for a in audio]
         groups = (self.g_text, self.g_pos, self.g_crop, self.g_look, self.g_anim, self.g_speed)
-        self.empty.setVisible(c is None)
+        self.empty.setVisible(c is None and not audio)
+        self.g_audio.setVisible(bool(audio))
+        if audio:
+            self._load_audio(audio)
         if c is None:
-            self.title.setText("")
+            self.title.setText(audio[0].name or tr("Dźwięk") if audio else "")
             for g in groups:
                 g.setVisible(False)
             return
@@ -448,9 +563,6 @@ class ClipInspector(QWidget):
             self.speed.setEnabled(not freeze)
             self.reverse.setChecked(TM.is_reversed(c))
             self.reverse.setEnabled(not freeze)
-            linked = [o for o in edit.all_clips(seq) if o[1].link and o[1].link == c.link and o[1].audio_track is not None]
-            self.mute.setEnabled(bool(linked))
-            self.mute.setChecked(bool(linked) and all(o.props.get("muted") for _t, o in linked))
             self.mask.setCurrentIndex(max(0, self.mask.findData(vprop(c, "mask"))))
             self.radius.setValue(float(vprop(c, "radius")))
             self.radius.setEnabled(vprop(c, "mask") == "rounded")
@@ -463,6 +575,87 @@ class ClipInspector(QWidget):
             self.shadow_op.setEnabled(bool(vprop(c, "shadow")))
         finally:
             self._loading = False
+
+    # ------------------------------------------------------------------ dźwięk
+    def _load_audio(self, audio: list) -> None:
+        a = audio[0]
+        self._loading = True
+        try:
+            self._load_audio_timed(a)
+            self.pan.set_value(round(float(a.props.get("pan", 0.0) or 0.0) * 100))
+            fi, fo = AFX.fade_ticks(a)
+            self.fade_in.setValue(ticks_to_s(fi))
+            self.fade_out.setValue(ticks_to_s(fo))
+            self.denoise.set_value(round(float(a.props.get("denoise", 0) or 0) * 100))
+            g = float(a.props.get("gain_norm", 0.0) or 0.0)
+            self.norm_label.setText(tr("korekta {g}").format(g=AFX.format_db(AFX.db_to_gain(g))) if g else "")
+            self.b_norm_reset.setVisible(bool(g))
+            self.mute.setChecked(all(x.props.get("muted") for x in audio))
+            self.b_unlink.setEnabled(any(x.link for x in audio))
+        finally:
+            self._loading = False
+        self.refresh_denoise()
+
+    def refresh_denoise(self) -> None:
+        """Pasek postępu odszumiania w tle dla zaznaczonego klipu."""
+        a = self.audio_clip()
+        ref = self.ws.doc.pool.get(a.media) if a is not None else None
+        jobs = getattr(self.ws, "denoise", None)
+        if ref is None or jobs is None or float(a.props.get("denoise", 0) or 0) <= 0:
+            self.dn_bar.setVisible(False)
+            return
+        k = jobs.key(ref, a.audio_track)
+        if k in jobs.state:
+            self.dn_bar.setVisible(True)
+            self.dn_bar.setValue(int(1000 * jobs.state.get(k, 0.0)))
+        else:
+            self.dn_bar.setVisible(False)
+
+    def _edit_audio(self, key: str, fn) -> None:
+        if self._loading or not self.audio_uids or self.ws.doc is None:
+            return
+        uids = list(self.audio_uids)
+
+        def run():
+            for u in uids:
+                c = edit.find_clip(self.ws.seq, u)[1]
+                if c is not None:
+                    fn(c)
+        self.ws.doc.edit_merge(tr("Dźwięk klipu"), "audio:" + ",".join(uids) + ":" + key, run)
+
+    def _apply_volume(self, db: float) -> None:
+        gain = round(AFX.from_ui_db(db), 5)
+
+        def fn(c):
+            if KF.has_kf(c, "volume"):
+                KF.apply_value(c, "volume", gain, self._trel(c), self._tol())
+            elif abs(gain - 1.0) < 1e-6:
+                c.props.pop("volume", None)
+            else:
+                c.props["volume"] = gain
+        self._edit_audio("volume", fn)
+
+    def _apply_fade(self, fi: float | None, fo: float | None) -> None:
+        def fn(c):
+            edit.set_fades(c, s_to_ticks(fi) if fi is not None else None, s_to_ticks(fo) if fo is not None else None)
+        self._edit_audio("fade_in" if fi is not None else "fade_out", fn)
+
+    def _apply_denoise(self, pct: float) -> None:
+        def fn(c):
+            if pct <= 0:
+                c.props.pop("denoise", None)
+            else:
+                c.props["denoise"] = round(pct / 100, 2)
+        self._edit_audio("denoise", fn)
+        if pct > 0 and not self._loading:
+            self.ws.ensure_denoise()
+            self.refresh_denoise()
+
+    def _reset_norm(self) -> None:
+        if self.audio_uids:
+            uids = list(self.audio_uids)
+            self.ws.doc.edit(tr("Usuń korektę głośności"), lambda: [edit.find_clip(self.ws.seq, u)[1].props.pop(
+                "gain_norm", None) for u in uids if edit.find_clip(self.ws.seq, u)[1] is not None])
 
     def _fill_styles(self) -> None:
         from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES

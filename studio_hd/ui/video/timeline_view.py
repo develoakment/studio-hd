@@ -7,6 +7,10 @@ a puszczenie przycisku zapisuje jeden wpis w historii cofania.
 
 Etap 5: na klipie romby klatek kluczowych (przeciąganie w czasie, Delete usuwa, prawy przycisk – krzywa),
 trójkąty animacji wejścia/wyjścia, etykieta prędkości („0,5×”) i miniatury/fala zgodne z prędkością klipu.
+
+Etap 6 (dźwięk): w nagłówku ścieżki audio solo (S), flaga „muzyka”, suwak głośności ścieżki (dB, dwuklik = 0 dB)
+i wskaźnik poziomu (RMS + szczyt). Na klipie audio uchwyty wejścia/wyjścia w górnych rogach (jak w Filmorze),
+linia głośności (przeciąganie w pionie – jak w Camtasii) i punkty obwiedni (Ctrl+klik na linii dodaje punkt).
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from studio_hd.i18n import tr
 from studio_hd.ui.icons import pixmap
 from studio_hd.ui.theme import BG, BG2, BG3, BORDER, TEXT, TEXT_DIM
 from studio_hd.ui.video.visuals import MediaVisuals
+from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import keyframes as KF
 from studio_hd.video import presets as P
@@ -33,7 +38,7 @@ from studio_hd.video.timeline import Clip, Track, frame_ticks, s_to_ticks, snap_
 
 RULER_H = 30
 HEADER_W = 172
-ROW_H = {"video": 66, "overlay": 46, "audio": 52}
+ROW_H = {"video": 66, "overlay": 46, "audio": 62}
 GAP_H = 8
 TITLE_H = 15
 EDGE_PX = 7
@@ -44,15 +49,34 @@ CLIP_COLORS = {"video": "#4c6ef5", "overlay": "#e8590c", "audio": "#2f9e44", "te
 PLAYHEAD = "#ff4d5e"
 KF_COLOR = QColor("#ffd43b")
 KF_PX = 5                   # pół przekątnej rombu klatki kluczowej
+FADE_R = 4.5               # promień uchwytu wejścia/wyjścia
+ENV_R = 4                   # promień punktu obwiedni
+VOL_PX = 4                  # tolerancja trafienia linii głośności
+METER_W = 7
+DB_LO, DB_HI = AFX.MIN_DB, AFX.MAX_DB        # zakres linii i suwaka głośności
 RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]      # sekundy
 FRAME_STEPS = [1, 2, 5, 10, 15, 30]                                            # klatki (przy dużym zbliżeniu)
 
 HEADER_BUTTONS = {
     "video": [("hidden", "eye", "eye_off", "Ukryj ścieżkę"), ("locked", "unlock", "lock", "Zablokuj ścieżkę")],
     "overlay": [("hidden", "eye", "eye_off", "Ukryj ścieżkę"), ("locked", "unlock", "lock", "Zablokuj ścieżkę")],
-    "audio": [("muted", "volume", "volume_off", "Wycisz ścieżkę"), ("voice", "mic", "mic", "Ścieżka z głosem"),
+    "audio": [("muted", "volume", "volume_off", "Wycisz ścieżkę"), ("solo", "S", "S", "Solo ścieżki"),
+              ("voice", "mic", "mic", "Ścieżka z głosem"), ("music", "music", "music", "Ścieżka z muzyką"),
               ("locked", "unlock", "lock", "Zablokuj ścieżkę")],
 }
+
+
+def db_frac(gain: float) -> float:
+    """Mnożnik → położenie (0 = dół, 1 = góra) na linii głośności / suwaku ścieżki."""
+    db = AFX.gain_to_db(gain)
+    if db == float("-inf"):
+        return 0.0
+    return max(0.0, min(1.0, (db - DB_LO) / (DB_HI - DB_LO)))
+
+
+def frac_gain(f: float) -> float:
+    f = max(0.0, min(1.0, f))
+    return 0.0 if f <= 0.002 else AFX.db_to_gain(DB_LO + f * (DB_HI - DB_LO))
 
 
 @dataclass
@@ -116,6 +140,7 @@ class TimelineCanvas(QWidget):
         self.scroll_y = 0
         self.playhead = 0
         self.selection: set[str] = set()
+        self.anchor: str | None = None           # ostatnio kliknięty klip w zaznaczeniu
         self.snapping = True
         self.linked = True
         self.in_point: int | None = None
@@ -128,6 +153,9 @@ class TimelineCanvas(QWidget):
         self._marker_hits: list[tuple[QRectF, str]] = []
         self._kf_hits: list[tuple[QRectF, str, int]] = []       # (obszar, uid klipu, t względem klipu)
         self.kf_sel: tuple[str, int] | None = None             # zaznaczona klatka kluczowa (uid, t)
+        self._vol_hits: list[tuple[QRectF, str]] = []           # suwaki głośności ścieżek (obszar, uid ścieżki)
+        self.levels: dict[str, list[float]] = {}                # uid ścieżki → [szczyt, RMS] (wyświetlane, z opadaniem)
+        self._drag_label: tuple[QPointF, str] | None = None     # wartość przy przeciąganiu (dB, s)
         self._pix: dict[tuple, object] = {}
         self._font = QFont(self.font())
         self._font.setPixelSize(11)
@@ -279,13 +307,21 @@ class TimelineCanvas(QWidget):
 
     def select(self, uids, add: bool = False) -> None:
         uids = set(uids)
+        old_anchor = self.anchor
+        if len(uids) == 1:                       # kliknięty klip (np. dźwięk z grupy obraz + dźwięk)
+            self.anchor = next(iter(uids))
         if self.seq is not None:
             uids = edit.with_linked(self.seq, uids, self.linked)
         new = (self.selection | uids) if add else uids
-        if new != self.selection:
+        if new != self.selection or self.anchor != old_anchor:
             self.selection = new
             self.selection_changed.emit()
             self.update()
+
+    def _set_anchor(self, uid: str) -> None:
+        if self.anchor != uid:
+            self.anchor = uid
+            self.selection_changed.emit()
 
     def clear_selection(self) -> None:
         if self.selection:
@@ -316,6 +352,61 @@ class TimelineCanvas(QWidget):
                 if x0 <= pos.x() <= x1 or best is None:
                     best = (row.track, c, zone)
         return best if best else (row.track, None, "")
+
+    # --- klip audio: uchwyty wejścia/wyjścia, linia głośności, punkty obwiedni
+    def _audio_geom(self, row: Row, c: Clip) -> tuple[QRectF, QRectF] | None:
+        """(prostokąt klipu, obszar fali) dla klipu audio dość szerokiego, by miał uchwyty."""
+        if c.audio_track is None or row.track.kind != "audio":
+            return None
+        x0, x1 = self.t_to_x(c.start), self.t_to_x(c.end)
+        if x1 - x0 < 40:
+            return None
+        y = self.row_y(row)
+        r = QRectF(x0, y + 2, x1 - x0, row.h - 5)
+        return r, QRectF(r.x(), r.y() + TITLE_H, r.width(), r.height() - TITLE_H)
+
+    def _line_y(self, body: QRectF, gain: float) -> float:
+        return body.bottom() - 2 - db_frac(gain) * (body.height() - 4)
+
+    def _gain_from_y(self, body: QRectF, y: float) -> float:
+        return frac_gain((body.bottom() - 2 - y) / max(1.0, body.height() - 4))
+
+    def _fade_points(self, c: Clip, r: QRectF) -> tuple[QPointF, QPointF]:
+        fi, fo = AFX.fade_ticks(c)
+        y = r.top() + TITLE_H
+        xa = max(r.left() + FADE_R + 1, r.left() + ticks_to_s(fi) * self.pps)
+        xb = min(r.right() - FADE_R - 1, r.right() - ticks_to_s(fo) * self.pps)
+        return QPointF(xa, y), QPointF(xb, y)
+
+    def _env_value(self, c: Clip, t_rel: int) -> float:
+        return float(KF.value_at(c, "volume", t_rel, float(c.props.get("volume", 1.0))))
+
+    def audio_hit(self, pos: QPointF) -> tuple[str, Track, Clip, object] | None:
+        """Co pod kursorem na klipie audio: ("fade_in"|"fade_out"|"env"|"vol", ścieżka, klip, t punktu)."""
+        row = self.row_at(pos.y())
+        if row is None or row.track.kind != "audio" or row.track.locked or pos.x() < HEADER_W:
+            return None
+        for c in row.track.clips:
+            g = self._audio_geom(row, c)
+            if g is None or not g[0].adjusted(-FADE_R, 0, FADE_R, 0).contains(pos):
+                continue
+            r, body = g
+            a, b = self._fade_points(c, r)
+            for name, pt in (("fade_in", a), ("fade_out", b)):
+                if abs(pos.x() - pt.x()) <= FADE_R + 2 and abs(pos.y() - pt.y()) <= FADE_R + 2:
+                    return name, row.track, c, None
+            if not body.contains(pos):
+                continue
+            for t in KF.kf_times(c, ("volume",)):
+                if 0 <= t <= c.duration:
+                    px = self.t_to_x(c.start + t)
+                    py = self._line_y(body, self._env_value(c, t))
+                    if abs(pos.x() - px) <= ENV_R + 2 and abs(pos.y() - py) <= ENV_R + 2:
+                        return "env", row.track, c, t
+            t_rel = self.x_to_t(pos.x()) - c.start
+            if abs(pos.y() - self._line_y(body, self._env_value(c, max(0, t_rel)))) <= VOL_PX:
+                return "vol", row.track, c, t_rel
+        return None
 
     def _kf_at(self, pos: QPointF) -> tuple[str, int] | None:
         for r, uid, t in reversed(self._kf_hits):
@@ -395,9 +486,39 @@ class TimelineCanvas(QWidget):
                 if r.contains(pos) and left:
                     self._toggle_track(uid, attr)
                     return
+            for r, uid in self._vol_hits:
+                if r.adjusted(-4, -4, 4, 4).contains(pos) and left:
+                    self.doc.begin()
+                    self._drag = {"mode": "track_vol", "uid": uid, "rect": r, "moved": False}
+                    self._drag_track_vol(pos)
+                    return
             row = self.row_at(pos.y())
             if row and e.button() == Qt.MouseButton.RightButton:
                 self.context_requested.emit(e.globalPosition().toPoint(), None, row.track.uid, None)
+            return
+        ah = self.audio_hit(pos) if left else None
+        if ah is not None:
+            kind, track, clip, kt = ah
+            ctrl = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            if clip.uid not in self.selection:
+                self.select([clip.uid])
+            else:
+                self._set_anchor(clip.uid)
+            if kind == "vol" and ctrl:                       # Ctrl+klik na linii: nowy punkt obwiedni
+                kt = max(0, min(snap_to_frame(kt, self.seq.fps), clip.duration))
+                value = self._env_value(clip, kt)
+                uid = clip.uid
+                self.doc.edit(tr("Dodaj punkt głośności"), lambda: KF.set_kf(
+                    edit.find_clip(self.seq, uid)[1], "volume", kt, value, tol=self._tol()))
+                self.kf_sel = (uid, kt)
+                self.update()
+                return
+            self.kf_sel = (clip.uid, kt) if kind == "env" else None
+            self.doc.begin()
+            self._drag = {"mode": "audio", "kind": kind, "uid": clip.uid, "track": track.uid, "t0": kt,
+                          "x0": pos.x(), "y0": pos.y(), "moved": False, "start": clip.start, "dur": clip.duration,
+                          "fades": AFX.fade_ticks(clip), "vol0": self._env_value(clip, max(0, kt or 0))}
+            self.update()
             return
         hit_kf = self._kf_at(pos)
         if hit_kf is not None and (left or e.button() == Qt.MouseButton.RightButton):
@@ -447,6 +568,8 @@ class TimelineCanvas(QWidget):
             self.select([clip.uid], add=True)
         elif clip.uid not in self.selection:
             self.select([clip.uid])
+        else:
+            self._set_anchor(clip.uid)
         if track.locked:
             return
         if zone in ("start", "end"):
@@ -459,6 +582,72 @@ class TimelineCanvas(QWidget):
             self._drag = {"mode": "move", "uid": clip.uid, "x0": pos.x(), "track": track.uid, "kind": track.kind,
                           "start0": clip.start, "end0": clip.end, "uids": set(self.selection), "moved": False,
                           "exclude": edit.with_linked(self.seq, self.selection, self.linked)}
+
+    def _drag_track_vol(self, pos: QPointF) -> None:
+        d = self._drag
+        r = d["rect"]
+        gain = frac_gain((pos.x() - r.left()) / max(1.0, r.width()))
+        uid = d["uid"]
+        if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
+            gain = AFX.db_to_gain(round(AFX.gain_to_db(gain))) if gain > 0 else 0.0   # Shift: pełne dB
+        self.doc.preview(lambda: setattr(self.doc.track(uid), "volume", round(gain, 5)))
+        d["moved"] = True
+        self._drag_label = (QPointF(r.right(), r.top()), AFX.format_db(gain))
+
+    def _drag_audio(self, d: dict, pos: QPointF) -> None:
+        """Przeciąganie uchwytu wejścia/wyjścia, linii głośności albo punktu obwiedni (od stanu sprzed chwytu)."""
+        if not d["moved"] and abs(pos.x() - d["x0"]) < 3 and abs(pos.y() - d["y0"]) < 3:
+            return
+        d["moved"] = True
+        uid, kind, tol = d["uid"], d["kind"], self._tol()
+        row = next((r for r in self.rows() if r.track.uid == d["track"]), None)
+        if row is None:
+            return
+        _t, c0 = edit.find_clip(self.seq, uid)
+        geom = self._audio_geom(row, c0) if c0 is not None else None
+        if geom is None:
+            return
+        r, body = geom
+        ft = int(frame_ticks(self.seq.fps))
+        if kind in ("fade_in", "fade_out"):
+            if kind == "fade_in":
+                v = snap_to_frame(max(0, self.x_to_t(pos.x()) - d["start"]), self.seq.fps)
+                v = min(v, d["dur"] - d["fades"][1])
+                self.doc.preview(lambda: edit.set_fades(edit.find_clip(self.seq, uid)[1], fade_in=v))
+            else:
+                v = snap_to_frame(max(0, d["start"] + d["dur"] - self.x_to_t(pos.x())), self.seq.fps)
+                v = min(v, d["dur"] - d["fades"][0])
+                self.doc.preview(lambda: edit.set_fades(edit.find_clip(self.seq, uid)[1], fade_out=v))
+            self._drag_label = (QPointF(pos.x(), r.top()), f"{ticks_to_s(v):.2f} s".replace(".", ","))
+        elif kind == "vol":
+            gain = self._gain_from_y(body, pos.y())
+            old = max(d["vol0"], 1e-9)
+
+            def fn():
+                c = edit.find_clip(self.seq, uid)[1]
+                if KF.has_kf(c, "volume"):                   # z obwiednią: cała linia w górę / w dół
+                    k = gain / old
+                    c.props["kf"]["volume"] = [[e[0], round(float(e[1]) * k, 5), e[2]] for e in KF.kf_list(c, "volume")]
+                    c.props["volume"] = round(float(c.props.get("volume", 1.0)) * k, 5)
+                else:
+                    c.props["volume"] = round(gain, 5)
+            self.doc.preview(fn)
+            self._drag_label = (QPointF(pos.x(), self._line_y(body, gain)), AFX.format_db(gain))
+        elif kind == "env":
+            t0 = int(d["t0"])
+            nt = snap_to_frame(self.x_to_t(pos.x()) - d["start"], self.seq.fps)
+            nt = max(0, min(nt, d["dur"] - ft))
+            gain = self._gain_from_y(body, pos.y())
+
+            def fn():
+                c = edit.find_clip(self.seq, uid)[1]
+                if nt != t0:
+                    KF.move_kf(c, t0, nt, tol)
+                KF.set_kf(c, "volume", nt, round(gain, 5), tol=tol)
+            self.doc.preview(fn)
+            self.kf_sel = (uid, nt)
+            d["t1"] = nt
+            self._drag_label = (QPointF(pos.x(), self._line_y(body, gain)), AFX.format_db(gain))
 
     def _scrub_time(self, x: float) -> int:
         t = self.x_to_t(x)
@@ -475,6 +664,10 @@ class TimelineCanvas(QWidget):
         mode = d["mode"]
         if mode == "scrub":
             self.seek_requested.emit(self._scrub_time(pos.x()))
+        elif mode == "track_vol":
+            self._drag_track_vol(pos)
+        elif mode == "audio":
+            self._drag_audio(d, pos)
         elif mode == "rubber":
             d["p1"] = pos
             self._rubber_select()
@@ -549,11 +742,23 @@ class TimelineCanvas(QWidget):
     def mouseReleaseEvent(self, e):
         d, self._drag = self._drag, None
         self._snap_line = None
+        self._drag_label = None
         if d is None:
             return
         mode = d["mode"]
         if mode == "scrub":
             self.scrub_active.emit(False)
+        elif mode == "track_vol":
+            self.doc.commit(tr("Głośność ścieżki"))
+        elif mode == "audio":
+            if not d["moved"]:
+                self.doc.cancel()
+                if d["kind"] == "env":
+                    self.seek_requested.emit(d["start"] + int(d["t0"]))
+            else:
+                names = {"fade_in": "Wejście dźwięku", "fade_out": "Wyjście dźwięku", "vol": "Głośność klipu",
+                         "env": "Przesuń punkt głośności"}
+                self.doc.commit(tr(names[d["kind"]]))
         elif mode == "marker":
             if d["moved"]:
                 self.doc.commit(tr("Przesuń znacznik"))
@@ -582,6 +787,16 @@ class TimelineCanvas(QWidget):
 
     def mouseDoubleClickEvent(self, e):
         pos = e.position()
+        if self.doc is not None and pos.x() < HEADER_W:
+            for r, uid in self._vol_hits:                    # dwuklik na suwaku: 0 dB
+                if r.adjusted(-4, -4, 4, 4).contains(pos):
+                    self.doc.edit(tr("Głośność ścieżki"), lambda: setattr(self.doc.track(uid), "volume", 1.0))
+                    return
+        ah = self.audio_hit(pos) if self.doc is not None else None
+        if ah is not None and ah[0] == "vol" and not KF.has_kf(ah[2], "volume"):     # dwuklik na linii: 0 dB
+            uid = ah[2].uid
+            self.doc.edit(tr("Głośność klipu"), lambda: edit.find_clip(self.seq, uid)[1].props.pop("volume", None))
+            return
         if pos.y() < RULER_H:
             mk = self._marker_at(pos)
             if mk:
@@ -608,6 +823,11 @@ class TimelineCanvas(QWidget):
         if self.seq is None or pos.y() < RULER_H or pos.x() < HEADER_W:
             self.unsetCursor()
             return
+        ah = self.audio_hit(pos)
+        if ah is not None:
+            self.setCursor({"fade_in": Qt.CursorShape.SizeHorCursor, "fade_out": Qt.CursorShape.SizeHorCursor,
+                            "env": Qt.CursorShape.SizeAllCursor, "vol": Qt.CursorShape.SizeVerCursor}[ah[0]])
+            return
         track, clip, zone = self.clip_at(pos)
         if clip is not None and zone in ("start", "end") and not track.locked:
             self.setCursor(Qt.CursorShape.SizeHorCursor)
@@ -616,12 +836,16 @@ class TimelineCanvas(QWidget):
 
     def _toggle_track(self, uid: str, attr: str) -> None:
         names = {"hidden": "Ukryj ścieżkę", "locked": "Zablokuj ścieżkę", "muted": "Wycisz ścieżkę",
-                 "voice": "Ścieżka z głosem"}
+                 "voice": "Ścieżka z głosem", "music": "Ścieżka z muzyką", "solo": "Solo ścieżki"}
 
         def fn():
             t = self.doc.track(uid)
             if t is not None:
                 setattr(t, attr, not getattr(t, attr))
+                if attr == "voice" and t.voice:              # głos i muzyka wykluczają się
+                    t.music = False
+                elif attr == "music" and t.music:
+                    t.voice = False
         self.doc.edit(tr(names.get(attr, attr)), fn)
 
     def wheelEvent(self, e):
@@ -650,6 +874,20 @@ class TimelineCanvas(QWidget):
                 if r.contains(pos):
                     QToolTip.showText(e.globalPos(), tr(tip), self)
                     return True
+            for r, uid in self._vol_hits:
+                if r.adjusted(-4, -4, 4, 4).contains(pos) and self.doc is not None:
+                    t = self.doc.track(uid)
+                    QToolTip.showText(e.globalPos(), tr("Głośność ścieżki") + f": {AFX.format_db(t.volume)}\n"
+                                      + tr("Dwuklik – 0 dB, Shift – pełne decybele"), self)
+                    return True
+            ah = self.audio_hit(pos) if self.doc is not None else None
+            if ah is not None:
+                tips = {"fade_in": "Przeciągnij, aby ustawić wejście dźwięku",
+                        "fade_out": "Przeciągnij, aby ustawić wyjście dźwięku",
+                        "env": "Punkt głośności – przeciągnij; Delete usuwa",
+                        "vol": "Linia głośności – przeciągnij w pionie; Ctrl+klik dodaje punkt"}
+                QToolTip.showText(e.globalPos(), tr(tips[ah[0]]), self)
+                return True
             mk = self._marker_at(pos)
             if mk and self.seq is not None:
                 m = next((m for m in self.seq.markers if m["uid"] == mk), None)
@@ -722,7 +960,7 @@ class TimelineCanvas(QWidget):
         p = QPainter(self)
         w, h = self.width(), self.height()
         p.fillRect(self.rect(), QColor(BG))
-        self._header_hits, self._marker_hits, self._kf_hits = [], [], []
+        self._header_hits, self._marker_hits, self._kf_hits, self._vol_hits = [], [], [], []
         self._missing: dict[str, bool] = {}       # stan plików liczony raz na rysowanie (stat na dysku)
         if self.seq is None:
             p.setPen(QColor(TEXT_DIM))
@@ -768,6 +1006,16 @@ class TimelineCanvas(QWidget):
         self._paint_headers(p, rows, h, accent)
         self._paint_ruler(p, w, accent)
         self._paint_playhead(p, h)
+        if self._drag_label is not None:
+            pt, text = self._drag_label
+            p.setFont(self._small)
+            tw = self._small_fm.horizontalAdvance(text) + 10
+            box = QRectF(pt.x() + 8, pt.y() - 18, tw, 16)
+            if box.right() > w - 2:
+                box.moveRight(pt.x() - 8)
+            p.fillRect(box, QColor(0, 0, 0, 200))
+            p.setPen(QColor("white"))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def _is_missing(self, ref) -> bool:
         if ref is None:
@@ -835,6 +1083,8 @@ class TimelineCanvas(QWidget):
         if TM.is_retimed(c) and not element:            # inny wzór: zmieniona prędkość / stopklatka / odwrócenie
             p.fillRect(body, QBrush(QColor(255, 255, 255, 34), Qt.BrushStyle.BDiagPattern))
         self._paint_anims(p, c, r)
+        if c.audio_track is not None and row.track.kind == "audio" and not missing:
+            self._paint_audio(p, c, r, body)
         if not c.enabled:
             p.fillRect(r, QColor(0, 0, 0, 90))
         p.restore()
@@ -889,7 +1139,7 @@ class TimelineCanvas(QWidget):
             vals = peaks[idx]
         if TM.is_reversed(c):
             vals = vals[::-1]
-        gain = 0.0 if (c.props.get("muted") or TM.is_freeze(c)) else float(c.props.get("volume", 1.0))
+        gain = 0.0 if (c.props.get("muted") or TM.is_freeze(c)) else AFX.clip_gain(c)
         amp = np.clip(vals * gain, 0, 1) * (area.height() / 2 - 2)
         cy = area.center().y()
         xs = lo + np.arange(n) + 0.5
@@ -899,6 +1149,60 @@ class TimelineCanvas(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(col)
         p.drawPolygon(QPolygonF(top + bot))
+
+    def _paint_audio(self, p: QPainter, c: Clip, r: QRectF, body: QRectF) -> None:
+        """Wejście/wyjście (przyciemnienie nad krzywą i uchwyty), linia głośności i punkty obwiedni."""
+        if r.width() < 40:
+            return
+        fi, fo = AFX.fade_ticks(c)
+        shade = QColor(0, 0, 0, 110)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for length, left in ((fi, True), (fo, False)):
+            if length <= 0:
+                continue
+            fw = ticks_to_s(length) * self.pps
+            pts = []
+            for i in range(17):
+                f = i / 16
+                x = r.left() + f * fw if left else r.right() - f * fw
+                pts.append(QPointF(x, body.bottom() - math.sin(0.5 * math.pi * f) * body.height()))
+            edge_x = r.left() if left else r.right()
+            far_x = r.left() + fw if left else r.right() - fw
+            poly = [QPointF(edge_x, body.top())] + pts + [QPointF(far_x, body.top())]
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(shade)
+            p.drawPolygon(QPolygonF(poly))
+            p.setPen(QPen(QColor(255, 255, 255, 150), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolyline(QPolygonF(pts))
+        # linia głośności (z obwiednią: łamana przez punkty)
+        lo = max(r.left(), float(HEADER_W))
+        hi = min(r.right(), float(self.width()))
+        times = [t for t in KF.kf_times(c, ("volume",)) if 0 <= t <= c.duration]
+        line = QColor("#ffd43b") if times else QColor(255, 255, 255, 200)
+        p.setPen(QPen(line, 1.3))
+        if times:
+            xs = sorted({lo, hi, *[self.t_to_x(c.start + t) for t in times if lo <= self.t_to_x(c.start + t) <= hi]})
+            pts = [QPointF(x, self._line_y(body, self._env_value(c, self.x_to_t(x) - c.start))) for x in xs]
+            p.drawPolyline(QPolygonF(pts))
+            for t in times:
+                x = self.t_to_x(c.start + t)
+                if x < lo - ENV_R or x > hi + ENV_R:
+                    continue
+                y = self._line_y(body, self._env_value(c, t))
+                sel = self.kf_sel is not None and self.kf_sel[0] == c.uid and abs(self.kf_sel[1] - t) <= 1
+                p.setPen(QPen(QColor(0, 0, 0, 200), 1))
+                p.setBrush(KF_COLOR if sel else QColor("white"))
+                p.drawEllipse(QPointF(x, y), ENV_R, ENV_R)
+        else:
+            y = self._line_y(body, float(c.props.get("volume", 1.0)))
+            p.drawLine(QPointF(lo, y), QPointF(hi, y))
+        a, b = self._fade_points(c, r)
+        for pt in (a, b):
+            p.setPen(QPen(QColor(0, 0, 0, 200), 1))
+            p.setBrush(QColor("white"))
+            p.drawEllipse(pt, FADE_R, FADE_R)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
 
     def _paint_anims(self, p: QPainter, c: Clip, r: QRectF) -> None:
         """Trójkąty wejścia / wyjścia na pasku tytułu (jak w Camtasii) i znaczek animacji „w trakcie”."""
@@ -919,6 +1223,8 @@ class TimelineCanvas(QWidget):
             p.fillRect(QRectF(r.left(), bot - 2, r.width(), 2), QColor(255, 212, 59, 150))
 
     def _paint_kf(self, p: QPainter, c: Clip, r: QRectF) -> None:
+        if c.audio_track is not None:                    # dźwięk: punkty obwiedni na linii głośności
+            return
         times = [t for t in KF.kf_times(c) if 0 <= t < c.duration]
         if not times:
             return
@@ -951,28 +1257,98 @@ class TimelineCanvas(QWidget):
             p.fillRect(r, QColor(BG3 if row.track.kind != "audio" else BG2))
             p.fillRect(QRectF(0, y, 3, row.h - 1), QColor(CLIP_COLORS.get(row.track.kind, "#888")))
             p.setPen(QColor(TEXT))
-            p.drawText(QRectF(10, y + 4, HEADER_W - 16, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       row.track.name)
+            p.drawText(QRectF(10, y + 4, HEADER_W - 26, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       QFontMetrics(self._font).elidedText(row.track.name, Qt.TextElideMode.ElideRight, HEADER_W - 26))
             bx = 10
             by = y + row.h - 22
             for attr, on_icon, off_icon, tip in HEADER_BUTTONS[row.track.kind]:
                 val = bool(getattr(row.track, attr))
-                if attr in ("hidden", "muted", "locked"):
-                    name = off_icon if val else on_icon
-                    color = "#ff8787" if (val and attr != "locked") else ("#ffd43b" if val else TEXT_DIM)
-                else:                            # voice: podświetlony, gdy włączony
-                    name, color = on_icon, (accent.name() if val else "#5c5f66")
                 br = QRectF(bx, by, 18, 18)
-                if val and attr == "voice":
-                    bg = QColor(accent)
-                    bg.setAlpha(60)
-                    p.fillRect(br, bg)
-                p.drawPixmap(int(bx + 1.5), int(by + 1.5), self._icon(name, color))
+                if attr == "solo":               # „S” jak w mikserach: żółte, gdy włączone
+                    if val:
+                        p.fillRect(br, QColor("#ffd43b"))
+                    p.setPen(QColor("#1a1a1f") if val else QColor(TEXT_DIM))
+                    f = QFont(self._font)
+                    f.setBold(True)
+                    p.setFont(f)
+                    p.drawText(br, Qt.AlignmentFlag.AlignCenter, "S")
+                    p.setFont(self._font)
+                else:
+                    if attr in ("hidden", "muted", "locked"):
+                        name = off_icon if val else on_icon
+                        color = "#ff8787" if (val and attr != "locked") else ("#ffd43b" if val else TEXT_DIM)
+                    else:                        # głos / muzyka: podświetlone, gdy włączone
+                        name, color = on_icon, (accent.name() if val else "#5c5f66")
+                    if val and attr in ("voice", "music"):
+                        bg = QColor(accent)
+                        bg.setAlpha(60)
+                        p.fillRect(br, bg)
+                    p.drawPixmap(int(bx + 1.5), int(by + 1.5), self._icon(name, color))
                 self._header_hits.append((br, row.track.uid, attr, tip))
                 bx += 24
+            if row.track.kind == "audio":
+                self._paint_track_volume(p, row, y)
+                self._paint_meter(p, row, y)
             p.fillRect(QRectF(0, y + row.h - 1, HEADER_W, 1), QColor(BORDER))
         p.fillRect(HEADER_W - 1, RULER_H, 1, h - RULER_H, QColor(BORDER))
         p.restore()
+
+    def _paint_track_volume(self, p: QPainter, row: Row, y: int) -> None:
+        """Suwak głośności ścieżki pod nazwą (−60…+12 dB) z wartością w dB."""
+        x0, x1 = 10.0, float(HEADER_W - 66)
+        cy = y + 27
+        r = QRectF(x0, cy - 4, x1 - x0, 8)
+        f = db_frac(row.track.volume)
+        p.fillRect(QRectF(x0, cy - 1.5, x1 - x0, 3), QColor(BORDER))
+        p.fillRect(QRectF(x0, cy - 1.5, (x1 - x0) * f, 3), QColor("#2f9e44"))
+        zx = x0 + (x1 - x0) * db_frac(1.0)                 # kreska 0 dB
+        p.fillRect(QRectF(zx, cy - 4, 1, 8), QColor(TEXT_DIM))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(QPen(QColor(0, 0, 0, 160), 1))
+        p.setBrush(QColor("white"))
+        p.drawEllipse(QPointF(x0 + (x1 - x0) * f, cy), 4.5, 4.5)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        p.setFont(self._small)
+        p.setPen(QColor(TEXT_DIM))
+        p.drawText(QRectF(x1 + 6, cy - 8, HEADER_W - METER_W - 10 - x1 - 6, 16),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, AFX.format_db(row.track.volume))
+        p.setFont(self._font)
+        self._vol_hits.append((r, row.track.uid))
+
+    def _paint_meter(self, p: QPainter, row: Row, y: int) -> None:
+        """Pionowy wskaźnik poziomu: RMS (pasek) i szczyt (kreska), skala −60…0 dBFS."""
+        r = QRectF(HEADER_W - METER_W - 5, y + 4, METER_W, row.h - 9)
+        p.fillRect(r, QColor(0, 0, 0, 120))
+        peak, rms = self.levels.get(row.track.uid, (0.0, 0.0))
+
+        def h(v):
+            if v <= 1e-6:
+                return 0.0
+            return max(0.0, min(1.0, (20 * math.log10(v) + 60) / 60)) * r.height()
+        hr = h(rms)
+        if hr > 0:
+            db = 20 * math.log10(max(rms, 1e-9))
+            col = "#2f9e44" if db < -12 else ("#fab005" if db < -3 else "#fa5252")
+            p.fillRect(QRectF(r.x(), r.bottom() - hr, r.width(), hr), QColor(col))
+        hp = h(peak)
+        if hp > 0:
+            p.fillRect(QRectF(r.x(), r.bottom() - hp, r.width(), 2), QColor("#fa5252" if peak >= 0.89 else "white"))
+
+    def set_levels(self, levels: dict | None) -> bool:
+        """Poziomy z odtwarzacza (co ok. 30 ms); bez danych wskaźniki opadają. Zwraca, czy coś jeszcze widać."""
+        if self.seq is None:
+            return False
+        alive = False
+        for t in self.seq.tracks_of("audio"):
+            new = (levels or {}).get(t.uid, (0.0, 0.0))
+            old = self.levels.get(t.uid, [0.0, 0.0])
+            cur = [max(float(new[0]), old[0] * 0.82), max(float(new[1]), old[1] * 0.75)]
+            if cur[0] < 1e-4:
+                cur = [0.0, 0.0]
+            alive = alive or cur[0] > 0
+            self.levels[t.uid] = cur
+        self.update(0, RULER_H, HEADER_W, self.height() - RULER_H)
+        return alive
 
     def _paint_ruler(self, p: QPainter, w: int, accent: QColor) -> None:
         p.fillRect(0, 0, w, RULER_H, QColor(BG2))

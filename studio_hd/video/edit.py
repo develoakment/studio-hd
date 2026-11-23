@@ -92,6 +92,8 @@ def split(seq: Sequence, t: int, uids=None) -> list[str]:
             TM.split_at(c, right, off)              # źródło obu części zgodne z prędkością / odwróceniem
             KF.split_kf(c, right, off, total)
             P.split_anims(c, right, off)
+            c.props.pop("fade_out", None)           # wejście zostaje na lewej części, wyjście na prawej
+            right.props.pop("fade_in", None)
             track.clips.append(right)
             created.append(right.uid)
     return created
@@ -518,3 +520,47 @@ def add_zoom(seq: Sequence, uid: str, t: int, region: list[float], pool: MediaPo
     for tt, v in ((rel, base), (rel + a, zoom), (rel + a + h, zoom), (rel + a + h + b, base)):
         KF.set_kf(c, "crop", tt, v, KF.DEFAULT_EASE, tol)
     return True
+
+
+# ---------------------------------------------------------------- dźwięk (etap 6)
+
+def audio_clips(seq: Sequence, uids, linked: bool = True) -> list[Clip]:
+    """Klipy dźwięku wśród ``uids`` (z połączonymi – np. dźwięk klipu wideo)."""
+    group = with_linked(seq, uids, linked)
+    return [c for _t, c in all_clips(seq) if c.uid in group and c.audio_track is not None]
+
+
+def unlink(seq: Sequence, uids) -> int:
+    """„Odłącz dźwięk od obrazu”: klipy przestają się razem zaznaczać i przesuwać."""
+    n = 0
+    for u in with_linked(seq, uids):
+        _t, c = find_clip(seq, u)
+        if c is not None and c.link:
+            c.link = ""
+            n += 1
+    return n
+
+
+def link(seq: Sequence, uids) -> str:
+    """„Połącz obraz i dźwięk”: wspólny link dla zaznaczonych klipów (co najmniej dwóch)."""
+    clips = [find_clip(seq, u)[1] for u in uids]
+    clips = [c for c in clips if c is not None and c.stream != "element"]
+    if len(clips) < 2:
+        return ""
+    key = new_uid()
+    for c in clips:
+        c.link = key
+    return key
+
+
+def set_fades(c: Clip, fade_in: int | None = None, fade_out: int | None = None) -> None:
+    """Wejście / wyjście głośności (ticki); razem nie dłuższe niż klip, 0 usuwa."""
+    for key, v in (("fade_in", fade_in), ("fade_out", fade_out)):
+        if v is None:
+            continue
+        other = int(c.props.get("fade_out" if key == "fade_in" else "fade_in", 0) or 0)
+        v = max(0, min(int(v), c.duration - other))
+        if v:
+            c.props[key] = v
+        else:
+            c.props.pop(key, None)

@@ -1,6 +1,7 @@
 """Okno eksportu wideo: plik, zakres, rozdzielczość, jakość, koder, limit rozmiaru; postęp i anulowanie."""
 from __future__ import annotations
 
+import inspect
 import re
 import threading
 import time
@@ -48,6 +49,7 @@ class ExportRunner(QObject):
     """Eksport w zwykłym wątku Pythona (Media Foundation wymaga COM w trybie MTA – inaczej niż wątek GUI Qt)."""
 
     progress = Signal(int, int, float, float)       # klatka, wszystkie, pozostało (s), kl/s
+    stage = Signal(str, float)                      # etap przed obrazem (odszumianie, pomiar głośności), ułamek
     finished = Signal(object)                       # ExportResult
     failed = Signal(str)
     cancelled = Signal()
@@ -64,9 +66,16 @@ class ExportRunner(QObject):
     def start(self, fn, *args) -> None:
         self.cancel_event.clear()
 
+        kw = {"progress": lambda *a: self.progress.emit(*a), "cancel": self.cancel_event}
+        try:
+            if "stage" in inspect.signature(fn).parameters:
+                kw["stage"] = lambda text, frac: self.stage.emit(text, float(frac))
+        except (TypeError, ValueError):
+            pass
+
         def run():
             try:
-                res = fn(*args, progress=lambda *a: self.progress.emit(*a), cancel=self.cancel_event)
+                res = fn(*args, **kw)
             except E.ExportCancelled:
                 self.cancelled.emit()
             except E.ExportError as e:
@@ -96,6 +105,7 @@ class VideoExportDialog(QDialog):
         self.runner.finished.connect(self._on_finished)
         self.runner.failed.connect(self._on_failed)
         self.runner.cancelled.connect(self._on_cancelled)
+        self.runner.stage.connect(self._on_stage)
         self._t0 = 0.0
 
         lay = QVBoxLayout(self)
@@ -171,6 +181,10 @@ class VideoExportDialog(QDialog):
         self.estimate.setStyleSheet("color:#9a9aab;")
         form.addRow(tr("Szacowany rozmiar"), self.estimate)
         form.addRow(tr("Dźwięk"), QLabel("AAC 192 kb/s, 48 kHz " + tr("stereo")))
+        self.normalize = QCheckBox(tr("Normalizuj głośność (−14 LUFS)"))
+        set_tip(self.normalize, "Normalizuj głośność (−14 LUFS)")
+        self.normalize.setChecked(str(settings.value("video/normalize", "1")) not in ("0", "false", "False"))
+        form.addRow("", self.normalize)
         lay.addLayout(form)
         for w in (self.range, self.res, self.quality):
             w.currentIndexChanged.connect(self._update_estimate)
@@ -210,7 +224,8 @@ class VideoExportDialog(QDialog):
         btns.addWidget(self.b_export)
         btns.addWidget(self.b_close)
         lay.addLayout(btns)
-        self._form_widgets = [self.path, self.range, self.res, self.quality, self.encoder, self.limit_on, self.limit, self.b_browse]
+        self._form_widgets = [self.path, self.range, self.res, self.quality, self.encoder, self.limit_on, self.limit, self.b_browse,
+                              self.normalize]
         self._update_estimate()
         if not names:
             self.b_export.setEnabled(False)
@@ -229,7 +244,8 @@ class VideoExportDialog(QDialog):
         a, b = self.span()
         return E.ExportJob(self.seq, self.pool, self.path.text().strip(), a, b, self.res.currentData(),
                            self.quality.currentData(), self.encoder.currentData(),
-                           self.limit.value() if self.limit_on.isChecked() else 0.0)
+                           self.limit.value() if self.limit_on.isChecked() else 0.0,
+                           normalize=self.normalize.isChecked())
 
     def _update_estimate(self, *_a) -> None:
         a, b = self.span()
@@ -262,6 +278,7 @@ class VideoExportDialog(QDialog):
             return
         self.settings.setValue("video/export_dir", str(Path(path).parent))
         self.settings.setValue("video/quality", self.quality.currentData())
+        self.settings.setValue("video/normalize", "1" if self.normalize.isChecked() else "0")
         for w in self._form_widgets:
             w.setEnabled(False)
         self.b_export.setEnabled(False)
@@ -273,6 +290,10 @@ class VideoExportDialog(QDialog):
         self.status.setText(tr("Przygotowanie…"))
         self._t0 = time.perf_counter()
         self.runner.start(E.export_sequence, self.job())
+
+    def _on_stage(self, text: str, frac: float) -> None:
+        self.bar.setValue(int(1000 * frac))
+        self.status.setText(f"{tr(text)}  {int(round(100 * frac))} %")
 
     def _on_progress(self, frame: int, total: int, eta: float, fps: float) -> None:
         self.bar.setValue(int(1000 * frame / max(1, total)))
@@ -292,10 +313,14 @@ class VideoExportDialog(QDialog):
         self._finish_ui()
         self.bar.setValue(1000)
         speed = res.duration / res.seconds if res.seconds else 0
-        self.status.setText(tr("Gotowe: {name} – {size}, {w}×{h}, wyeksportowano w {t} ({speed}× czasu rzeczywistego, {enc}).")
-                            .format(name=Path(res.path).name, size=_fmt_size(res.size), w=res.width, h=res.height,
-                                    t=_clock(res.seconds), speed=f"{speed:.1f}".replace(".", ","),
-                                    enc=E.ENCODER_BY_NAME[res.encoder].label))
+        txt = tr("Gotowe: {name} – {size}, {w}×{h}, wyeksportowano w {t} ({speed}× czasu rzeczywistego, {enc}).").format(
+            name=Path(res.path).name, size=_fmt_size(res.size), w=res.width, h=res.height,
+            t=_clock(res.seconds), speed=f"{speed:.1f}".replace(".", ","), enc=E.ENCODER_BY_NAME[res.encoder].label)
+        if res.lufs_in is not None and res.lufs_in != float("-inf"):
+            txt += " " + tr("Głośność: {a} → −14 LUFS (korekta {g}).").format(
+                a=f"{res.lufs_in:.1f}".replace(".", ",").replace("-", "−"),
+                g=f"{res.gain_db:+.1f} dB".replace(".", ",").replace("-", "−"))
+        self.status.setText(txt)
         self.b_folder.setVisible(True)
         self.b_open.setVisible(True)
 

@@ -7,7 +7,7 @@ import threading
 from fractions import Fraction
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QProgressDialog, QSizePolicy,
@@ -23,6 +23,7 @@ from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, Transpo
 from studio_hd.ui.video.preview_edit import PreviewEditor
 from studio_hd.ui.video.timeline_view import TimelinePanel
 from studio_hd.ui.video.visuals import MediaVisuals
+from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import export as vexport
 from studio_hd.video import elements as velements
@@ -32,7 +33,7 @@ from studio_hd.video.transform import is_visual
 from studio_hd.video.document import SequenceDocument
 from studio_hd.video.media import MediaError, format_duration
 from studio_hd.video.playback import Player
-from studio_hd.video.timeline import MediaRef, Sequence, frame_ticks, s_to_ticks, snap_to_frame, ticks_to_s
+from studio_hd.video.timeline import Clip, MediaRef, Sequence, frame_ticks, s_to_ticks, snap_to_frame, ticks_to_s
 
 SEQ_PRESETS = [
     ("YouTube 16:9 – 1080p 60 kl/s", 1920, 1080, Fraction(60)),
@@ -128,6 +129,72 @@ class SequenceDialog(QDialog):
         return (self.name.text().strip() or tr("Sekwencja"), w - w % 2, h - h % 2, self.fps.currentData())
 
 
+class DenoiseJobs(QObject):
+    """Odszumianie ścieżek w tle (jedna na raz). Mikser sam zauważa gotowy plik w cache."""
+
+    progress = Signal(str, float)            # klucz „sygnatura:ścieżka”, ułamek
+    finished = Signal(str, bool)             # klucz, czy się udało
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.queue: list[tuple] = []
+        self.running: str | None = None
+        self.state: dict[str, float] = {}    # klucz → postęp (0–1) dla zadań w kolejce i w toku
+        self.cancel = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.finished.connect(self._next)
+
+    @staticmethod
+    def key(ref, track: int) -> str:
+        return f"{ref.signature}:{track}"
+
+    def add(self, ref, track: int) -> None:
+        k = self.key(ref, track)
+        if k in self.state or AFX.denoise_path(ref.signature, track).exists():
+            return
+        self.state[k] = 0.0
+        self.queue.append((ref, track))
+        if self.running is None:
+            self._next()
+
+    def _next(self, *_a) -> None:
+        if self.running is not None and self.running in self.state:
+            self.state.pop(self.running, None)
+        self.running = None
+        if not self.queue or self.cancel.is_set():
+            return
+        ref, track = self.queue.pop(0)
+        k = self.key(ref, track)
+        self.running = k
+
+        def run():
+            ok = True
+            try:
+                AFX.build_denoised(ref, track, lambda d, n: self.progress.emit(k, d / max(1, n)), self.cancel)
+            except Exception:  # noqa: BLE001 – uszkodzony plik / anulowanie: miks zostaje z oryginałem
+                ok = False
+            self.finished.emit(k, ok)
+        self._thread = threading.Thread(target=run, name="studiohd-denoise", daemon=True)
+        self._thread.start()
+
+    def wait(self, timeout: float = 60.0) -> bool:
+        """Do testów: czeka, aż kolejka się opróżni (przetwarzając zdarzenia)."""
+        import time
+        end = time.perf_counter() + timeout
+        while time.perf_counter() < end:
+            QApplication.processEvents()
+            if self.running is None and not self.queue:
+                return True
+            time.sleep(0.01)
+        return False
+
+    def stop(self) -> None:
+        self.cancel.set()
+        self.queue.clear()
+        if self._thread is not None:
+            self._thread.join(5)
+
+
 class VideoWorkspace(QWidget):
     status = Signal(str)
     active_stack_changed = Signal(object)        # QUndoStack bieżącej sekwencji
@@ -152,6 +219,11 @@ class VideoWorkspace(QWidget):
         self._resume_after_scrub = False
         self.scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
         self.actions_by_id: dict[str, QAction] = {}
+        self.denoise = DenoiseJobs(self)
+        self.denoise.finished.connect(self._denoise_done)
+        self.meter_timer = QTimer(self)
+        self.meter_timer.setInterval(33)
+        self.meter_timer.timeout.connect(self._update_meters)
         self._build_ui()
         self._build_actions()
         self._build_toolbar()
@@ -222,6 +294,8 @@ class VideoWorkspace(QWidget):
         t.selection_changed.connect(self._update_actions)
         t.selection_changed.connect(self.inspector.refresh)
         t.selection_changed.connect(self.preview.update)
+        self.denoise.progress.connect(lambda _k, _f: self.inspector.refresh_denoise())
+        self.denoise.finished.connect(lambda _k, _ok: self.inspector.refresh_denoise())
 
     def _va(self, aid: str, slot, ic: str | None = None, checkable: bool = False) -> QAction:
         label = KEYS[aid][0]
@@ -268,6 +342,9 @@ class VideoWorkspace(QWidget):
         V("snapping", self._set_snapping, "magnet", checkable=True).setChecked(True)
         V("linking", self._set_linking, "link", checkable=True).setChecked(True)
         V("unlink", self.unlink_clips, "link_off")
+        V("link", self.link_clips, "link")
+        V("mute_clip", self.toggle_clip_mute, "volume_off")
+        V("normalize_clip", self.normalize_clips, "volume")
         V("toggle_clip", self.toggle_clips, "eye")
         V("select_all", self.select_all)
         V("fullscreen", self.toggle_fullscreen, "fullscreen")
@@ -346,12 +423,15 @@ class VideoWorkspace(QWidget):
         for aid in ("vertical", "sync_audio", "freeze", "reverse", "zoom_region", "nudge_left", "nudge_right"):
             m.addAction(A[aid])
         m.addSeparator()
+        for aid in ("mute_clip", "normalize_clip", "unlink", "link"):
+            m.addAction(A[aid])
+        m.addSeparator()
         m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
         m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
         m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
         m.addSeparator()
         for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", None, "split", "delete", "ripple_delete",
-                    "trim_start", "trim_end", "unlink", "toggle_clip", "select_all", None, "marker", "next_marker",
+                    "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "next_marker",
                     "prev_marker", "mark_in", "mark_out", "clear_range", None, "prev_edit", "next_edit",
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
@@ -389,6 +469,7 @@ class VideoWorkspace(QWidget):
         self.player.playing_changed.connect(self.transport.set_playing)
         self.player.audio_available.connect(
             lambda ok: None if ok else self.status.emit(tr("Brak urządzenia audio – odtwarzanie bez dźwięku.")))
+        self.player.playing_changed.connect(lambda on: self.meter_timer.start() if on else None)
         if not project.sequences:
             seq = Sequence.create(tr("Sekwencja 1"))
             project.sequences.append(seq)
@@ -397,6 +478,8 @@ class VideoWorkspace(QWidget):
             self._add_doc(seq)
         self._fill_combo()
         self.set_current(0)
+        for seq in project.sequences:                    # cache odszumiania mógł zostać wyczyszczony
+            self.ensure_denoise(seq)
         # sprawdzenie koderów (ok. 1–2 s) w tle, żeby okno eksportu otwierało się od razu
         threading.Thread(target=vexport.available_encoders, name="studiohd-encoders", daemon=True).start()
 
@@ -494,6 +577,8 @@ class VideoWorkspace(QWidget):
             self.doc.edit(tr("Dodaj ścieżkę"), lambda: self.seq.add_track(kind))
 
     def close(self) -> bool:
+        self.denoise.stop()
+        self.meter_timer.stop()
         if self._fullscreen is not None:
             self._fullscreen.close()
         if self.player is not None:
@@ -520,7 +605,7 @@ class VideoWorkspace(QWidget):
             return []
         if a.name and not ref.name:
             ref.name = a.name
-        return self.insert_ref(ref, at, track_uid)
+        return self.insert_ref(ref, at, track_uid, music=a.kind == "music")
 
     def insert_library_element(self, a, at: int | None = None, track_uid: str | None = None) -> list:
         """Obraz, zapisany element albo styl tekstu z biblioteki jako klip nakładki."""
@@ -611,7 +696,8 @@ class VideoWorkspace(QWidget):
         txt = tr("Dopasować sekwencję do klipu ({w}×{h}, {fps} kl/s)?").format(w=w, h=h, fps=fps_label(fps))
         return QMessageBox.question(self, tr("Ustawienia sekwencji"), txt) == QMessageBox.StandardButton.Yes
 
-    def insert_ref(self, ref: MediaRef, at: int | None = None, track_uid: str | None = None) -> list:
+    def insert_ref(self, ref: MediaRef, at: int | None = None, track_uid: str | None = None,
+                   music: bool = False) -> list:
         if self.doc is None:
             return []
         seq = self.seq
@@ -623,6 +709,11 @@ class VideoWorkspace(QWidget):
                 edit.match_media(seq, ref)
             clips = seq.insert_media(ref, at=t)
             self._prefer_track(clips, track_uid)
+            if music:                                    # kategoria „Muzyka”: ścieżka ściszana pod głosem
+                for c in clips:
+                    tr_, _c = edit.find_clip(seq, c.uid)
+                    if tr_ is not None and tr_.kind == "audio" and not tr_.voice:
+                        tr_.music = True
             return clips
         clips = self.doc.edit(tr("Dodaj klip"), fn) or []
         self.auto_match.discard(seq.uid)
@@ -706,13 +797,42 @@ class VideoWorkspace(QWidget):
             self.preview.update()
         self._update_actions()
 
+    def _anchor_audio(self):
+        """Kliknięty klip dźwięku (zaznaczenie z linkowaniem obejmuje też jego obraz) albo None."""
+        uid = self.timeline.anchor
+        if self.doc is None or uid is None or uid not in self.timeline.selection:
+            return None
+        _t, c = edit.find_clip(self.seq, uid)
+        return c if c is not None and c.audio_track is not None else None
+
     def selected_visual_clip(self):
-        """Jedyny zaznaczony klip obrazu (wideo albo element) – dla panelu Właściwości i uchwytów podglądu."""
-        if self.doc is None:
+        """Jedyny zaznaczony klip obrazu (wideo albo element) – dla panelu Właściwości i uchwytów podglądu.
+        Gdy kliknięto klip dźwięku z grupy obraz + dźwięk – None (panel pokazuje sam dźwięk)."""
+        if self.doc is None or self._anchor_audio() is not None:
             return None
         sel = self.timeline.selection
         vis = [c for t, c in edit.all_clips(self.seq) if c.uid in sel and is_visual(c, t)]
         return vis[0] if len(vis) == 1 else None
+
+    def selected_audio_clips(self) -> list:
+        """Klipy dźwięku dla panelu Właściwości: zaznaczone klipy audio albo dźwięk jedynego zaznaczonego klipu
+        wideo (połączony)."""
+        if self.doc is None:
+            return []
+        sel = self.timeline.selection
+        clips = [(t, c) for t, c in edit.all_clips(self.seq) if c.uid in sel]
+        vis = [c for t, c in clips if is_visual(c, t)]
+        aud = [c for _t, c in clips if c.audio_track is not None]
+        anchor = self._anchor_audio()
+        if anchor is not None:                       # kliknięty dźwięk: bez jego „rodzeństwa” z tego samego nagrania
+            return [anchor] + [c for c in aud if c is not anchor and (not c.link or c.link != anchor.link)]
+        if len(vis) > 1:
+            return []
+        if len(vis) == 1:
+            v = vis[0]
+            linked = [c for _t, c in edit.all_clips(self.seq) if v.link and c.link == v.link and c.audio_track is not None]
+            return linked + [c for c in aud if c not in linked]
+        return aud
 
     def _edit_text(self, _uid: str) -> None:
         self.side.setCurrentWidget(self.inspector)
@@ -788,15 +908,123 @@ class VideoWorkspace(QWidget):
         sel = self._sel()
         if not self.doc or not sel:
             return
-
-        def fn():
-            for u in sel:
-                _t, c = edit.find_clip(self.seq, u)
-                if c is not None:
-                    c.link = ""
-        self.doc.edit(tr("Odłącz dźwięk od obrazu"), fn)
+        if not self.doc.edit(tr("Odłącz dźwięk od obrazu"), lambda: edit.unlink(self.seq, sel)):
+            self.status.emit(tr("Zaznaczony klip nie jest połączony z dźwiękiem."))
         self.timeline.selection = set(sel)
         self.timeline.update()
+        self.inspector.refresh()
+
+    def link_clips(self) -> None:
+        sel = self._sel()
+        if not self.doc or len(sel) < 2:
+            self.status.emit(tr("Zaznacz klip wideo i klip dźwięku (Ctrl+klik), aby je połączyć."))
+            return
+        self.doc.edit(tr("Połącz obraz i dźwięk"), lambda: edit.link(self.seq, sel))
+        self.inspector.refresh()
+
+    def toggle_clip_mute(self) -> None:
+        uids = self._targets()
+        if not self.doc or not uids:
+            return
+        clips = edit.audio_clips(self.seq, uids)
+        if clips:
+            self.set_clip_muted(not all(c.props.get("muted") for c in clips))
+
+    def ensure_denoise(self, seq: Sequence | None = None) -> None:
+        """Odszumione pliki dla klipów z „Odszumianiem” – w tle; do czasu gotowości słychać oryginał."""
+        seq = seq or self.seq
+        if seq is None or self.project is None:
+            return
+        for ref, track in AFX.denoise_jobs(seq, self.project.media):
+            self.denoise.add(ref, track)
+
+    def _denoise_done(self, _key: str, ok: bool) -> None:
+        if not ok:
+            if not self.denoise.cancel.is_set():
+                self.status.emit(tr("Nie udało się odszumić dźwięku – klip gra bez odszumiania."))
+            return
+        self.status.emit(tr("Odszumianie gotowe."))
+        if self.player is not None:
+            self.player.refresh()
+
+    def normalize_clips(self, uids: list[str] | None = None) -> bool:
+        """„Normalizuj klip”: pomiar LUFS fragmentu pliku i stała korekta do −14 LUFS (``gain_norm``)."""
+        if not self.doc:
+            return False
+        self._pause()
+        clips = [c for c in (self.selected_audio_clips() if uids is None else
+                             [edit.find_clip(self.seq, u)[1] for u in uids]) if c is not None]
+        if not clips:
+            self.status.emit(tr("Zaznacz klip z dźwiękiem, aby go znormalizować."))
+            return False
+        from studio_hd.ui.video.export_dialog import ExportRunner
+        pool = self.project.media
+        items = [(c.uid, Clip.from_dict(c.to_dict()), pool.get(c.media)) for c in clips]
+        items = [it for it in items if it[2] is not None and not it[2].missing]
+        if not items:
+            return False
+        pd = QProgressDialog(tr("Pomiar głośności…"), tr("Anuluj"), 0, 1000, self)
+        pd.setWindowTitle(tr("Normalizuj głośność klipu"))
+        pd.setWindowModality(Qt.WindowModality.WindowModal)
+        pd.setMinimumDuration(400)
+        runner = ExportRunner(self)
+        result: dict = {}
+
+        def measure(progress, cancel):
+            out = {}
+            for i, (uid, c, ref) in enumerate(items):
+                def prog(d, n, i=i):
+                    progress(int(1000 * (i + d / max(1, n)) / len(items)), 1000, 0.0, 0.0)
+                try:
+                    out[uid] = AFX.measure_clip(c, ref, progress=prog, cancel=cancel)
+                except InterruptedError:
+                    raise vexport.ExportCancelled() from None
+            return out
+        runner.progress.connect(lambda f, n, _e, _s: pd.setValue(int(1000 * f / max(1, n))))
+        runner.finished.connect(lambda r: result.update(values=r))
+        runner.failed.connect(lambda m: result.update(error=m))
+        runner.cancelled.connect(lambda: result.update(cancelled=True))
+        pd.canceled.connect(runner.cancel_event.set)
+        runner.start(measure)
+        while runner.running:
+            QApplication.processEvents()
+            runner.thread.join(0.02)
+        QApplication.processEvents()
+        pd.reset()
+        pd.deleteLater()
+        runner.deleteLater()
+        values = result.get("values")
+        if not values:
+            if "error" in result:
+                QMessageBox.warning(self, tr("Normalizuj głośność klipu"), result["error"])
+            return False
+
+        def fn():
+            for uid, lufs in values.items():
+                c = edit.find_clip(self.seq, uid)[1]
+                if c is None:
+                    continue
+                g = AFX.norm_gain_db(lufs)
+                if abs(g) < 0.05:
+                    c.props.pop("gain_norm", None)
+                else:
+                    c.props["gain_norm"] = round(g, 2)
+        self.doc.edit(tr("Normalizuj głośność klipu"), fn)
+        lufs = next(iter(values.values()))
+        if lufs == float("-inf"):
+            self.status.emit(tr("Klip jest cichy – nie ma czego normalizować."))
+        else:
+            self.status.emit(tr("Głośność klipu: {a} LUFS → −14 LUFS.").format(
+                a=f"{lufs:.1f}".replace(".", ",").replace("-", "−")))
+        self.inspector.refresh()
+        return True
+
+    def _update_meters(self) -> None:
+        """Wskaźniki poziomu na nagłówkach ścieżek (co ok. 30 ms podczas odtwarzania; potem opadają)."""
+        lv = self.player.current_levels() if self.player is not None else None
+        alive = self.timeline.set_levels(lv)
+        if not alive and (self.player is None or not self.player.playing):
+            self.meter_timer.stop()
 
     def toggle_clips(self) -> None:
         sel = self._sel()
@@ -889,8 +1117,9 @@ class VideoWorkspace(QWidget):
 
     def _update_actions(self) -> None:
         has = bool(self.timeline.selection)
-        for aid in ("delete", "ripple_delete", "unlink", "toggle_clip"):
+        for aid in ("delete", "ripple_delete", "unlink", "toggle_clip", "mute_clip", "normalize_clip"):
             self.actions_by_id[aid].setEnabled(has)
+        self.actions_by_id["link"].setEnabled(len(self.timeline.selection) >= 2)
 
     # ================================================================ menu kontekstowe
     def _context_menu(self, gpos, clip_uid, track_uid, t) -> None:
@@ -904,7 +1133,8 @@ class VideoWorkspace(QWidget):
             m.addAction(icon("trash"), tr("Usuń znacznik"),
                         lambda: self.doc.edit(tr("Usuń znacznik"), lambda: edit.remove_marker(self.seq, uid)))
         elif clip_uid:
-            for aid in ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "unlink", "toggle_clip"):
+            for aid in ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "unlink", "link",
+                        "toggle_clip", None, "mute_clip", "normalize_clip"):
                 m.addSeparator() if aid is None else m.addAction(A[aid])
             _tr, c = edit.find_clip(self.seq, clip_uid)
             if c is not None and c.stream != "element":
@@ -1150,33 +1380,42 @@ class VideoWorkspace(QWidget):
         return {t.uid for t in self.seq.tracks_of("audio") if t.voice} if self.seq else set()
 
     def export_voice(self) -> None:
-        """Ścieżki oznaczone jako głos → WAV (np. do tłumaczenia albo napisów w zewnętrznym programie)."""
+        """Ścieżki oznaczone jako głos → WAV albo MP3 (np. do tłumaczenia albo napisów w zewnętrznym programie)."""
         if not self.doc:
             return
         self._pause()
         if not self.voice_tracks():
-            QMessageBox.information(self, tr("Eksportuj głos do WAV"), tr(
+            QMessageBox.information(self, tr("Eksportuj głos"), tr(
                 "Żadna ścieżka nie jest oznaczona jako głos. Kliknij ikonę mikrofonu w nagłówku ścieżki audio "
                 "z Twoim głosem i spróbuj ponownie."))
             return
         from studio_hd.ui.video.export_dialog import default_dir, safe_name
         base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
         name = safe_name(f"{base} - " + tr("głos"))
-        path, _ = QFileDialog.getSaveFileName(self, tr("Eksportuj głos do WAV"),
-                                              str(Path(default_dir(self.settings)) / f"{name}.wav"), "WAV (*.wav)")
+        fmt = str(self.settings.value("video/voice_format", "wav") or "wav")
+        filters = ["WAV (*.wav)", tr("MP3 192 kb/s (*.mp3)")]
+        if fmt == "mp3":
+            filters.reverse()
+        path, chosen = QFileDialog.getSaveFileName(self, tr("Eksportuj głos"),
+                                                   str(Path(default_dir(self.settings)) / f"{name}.{fmt}"),
+                                                   ";;".join(filters))
         if path:
+            if not path.lower().endswith((".wav", ".mp3")):
+                path += ".mp3" if "mp3" in chosen.lower() else ".wav"
+            self.settings.setValue("video/voice_format", "mp3" if path.lower().endswith(".mp3") else "wav")
             self.export_voice_to(path)
 
     def export_voice_to(self, path: str) -> str | None:
-        """Eksport głosu z oknem postępu (zakres I/O, gdy jest ustawiony). Zwraca ścieżkę pliku albo None."""
+        """Eksport głosu z oknem postępu (zakres I/O, gdy jest ustawiony), WAV albo MP3 po rozszerzeniu.
+        Zwraca ścieżkę pliku albo None."""
         from studio_hd.ui.video.export_dialog import ExportRunner
-        if not path.lower().endswith(".wav"):
+        if not path.lower().endswith((".wav", ".mp3")):
             path += ".wav"
         seq = self.seq
         a = seq.in_point or 0
         b = seq.out_point if seq.out_point is not None else seq.duration
         pd = QProgressDialog(tr("Eksport głosu…"), tr("Anuluj"), 0, 1000, self)
-        pd.setWindowTitle(tr("Eksportuj głos do WAV"))
+        pd.setWindowTitle(tr("Eksportuj głos"))
         pd.setWindowModality(Qt.WindowModality.WindowModal)
         pd.setMinimumDuration(400)
         runner = ExportRunner(self)
@@ -1187,8 +1426,11 @@ class VideoWorkspace(QWidget):
         runner.cancelled.connect(lambda: result.update(cancelled=True))
         pd.canceled.connect(runner.cancel_event.set)
         voice, media = self.voice_tracks(), self.project.media
-        runner.start(lambda progress, cancel: vexport.export_audio_wav(
-            seq, media, path, voice, a, b, cancel=cancel, progress=progress))
+        runner.stage.connect(lambda _t, f: pd.setValue(int(1000 * f)))
+
+        def job(progress, cancel, stage):
+            return vexport.export_audio(seq, media, path, voice, a, b, cancel=cancel, progress=progress, stage=stage)
+        runner.start(job)
         while runner.running:
             QApplication.processEvents()
             runner.thread.join(0.02)
@@ -1200,7 +1442,7 @@ class VideoWorkspace(QWidget):
             self.status.emit(tr("Zapisano głos: {path}").format(path=result["path"]))
             return result["path"]
         if "error" in result:
-            QMessageBox.warning(self, tr("Eksportuj głos do WAV"), result["error"])
+            QMessageBox.warning(self, tr("Eksportuj głos"), result["error"])
         return None
 
     def _rename_track(self, uid: str) -> None:

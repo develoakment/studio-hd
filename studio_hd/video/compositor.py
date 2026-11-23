@@ -9,6 +9,7 @@ i czas źródła z prędkością / stopklatką / odwróceniem (``timemap``).
 from __future__ import annotations
 
 import math
+import time
 from collections import OrderedDict
 
 import numpy as np
@@ -16,6 +17,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
 
 from studio_hd.i18n import tr
+from studio_hd.video import audiofx as AFX
 from studio_hd.video import keyframes as KF
 from studio_hd.video import timemap as TM
 from studio_hd.video.decoder import AudioReader, ReaderPool, VideoReader
@@ -266,12 +268,23 @@ class Compositor:
 
 
 class AudioMixer:
-    """Miks wszystkich niewyciszonych ścieżek audio do float32 stereo. Jeden obiekt na wątek."""
+    """Miks ścieżek audio do float32 stereo. Jeden obiekt na wątek.
+
+    Kolejność dla klipu: odczyt (z prędkością) → odszumianie (gotowy plik z cache, mieszany z oryginałem wg siły)
+    → głośność × obwiednia × wejście/wyjście → panorama → suma ścieżki → głośność ścieżki → ściszanie muzyki pod
+    głosem → suma. Wszystko liczone od bezwzględnych numerów próbek, więc wynik nie zależy od podziału na porcje.
+    """
 
     def __init__(self, pool: MediaPool, rate: int = 48000):
         self.pool = pool
         self.rate = rate
         self.readers = ReaderPool(lambda path, pos, r: AudioReader(path, pos, r))
+        self.levels: dict[str, tuple[float, float]] = {}    # uid ścieżki / "master" → (szczyt, RMS) ostatniej porcji
+        self._vad: dict[int, float] = {}                     # okno 10 ms → głos (1/0) – cache dla ściszania muzyki
+        self._vad_seq: Sequence | None = None
+        self._dn_ready: dict[tuple, float | str] = {}        # (sygnatura, ścieżka) → plik albo czas sprawdzenia
+        self._missing: dict[str, tuple[bool, float]] = {}    # uid medium → (brak pliku, czas sprawdzenia)
+        self.meter = True                                    # poziomy dla wskaźników (eksport ich nie potrzebuje)
 
     def close(self) -> None:
         self.readers.close()
@@ -279,44 +292,155 @@ class AudioMixer:
     def ticks_per_sample(self) -> float:
         return TICKS_PER_SECOND / self.rate
 
-    def mix(self, seq: Sequence, start: int, n: int, solo: set[str] | None = None) -> np.ndarray:
-        """``n`` próbek od próbki ``start`` sekwencji (próbka 0 = początek osi)."""
+    def mix(self, seq: Sequence, start: int, n: int, solo: set[str] | None = None, clip: bool = True) -> np.ndarray:
+        """``n`` próbek od próbki ``start`` sekwencji (próbka 0 = początek osi). ``clip=False`` – bez obcinania do ±1
+        (eksport z normalizacją obcina dopiero po ograniczniku)."""
         out = np.zeros((n, 2), np.float32)
+        tracks = seq.tracks_of("audio")
+        solo_set = set(solo or ()) | {t.uid for t in tracks if t.solo}
+        levels: dict[str, tuple[float, float]] = {}
+        duck = None
+        for track in tracks:
+            if track.muted or (solo_set and track.uid not in solo_set):
+                continue
+            buf = self._track_mix(seq, track, start, n)
+            if buf is None:
+                continue
+            if track.music and not track.voice:
+                if duck is None:
+                    duck = self._duck(seq, start, n)
+                if duck is not False:
+                    buf *= duck[:, None]
+            if self.meter:
+                levels[track.uid] = _level(buf)
+            out += buf
+        if self.meter:
+            levels["master"] = _level(out)
+            self.levels = levels
+        if clip:
+            np.clip(out, -1.0, 1.0, out=out)
+        return out
+
+    # ------------------------------------------------------------------ ścieżka i klip
+    def _track_mix(self, seq: Sequence, track: Track, start: int, n: int, ns: str = "") -> np.ndarray | None:
+        """Suma klipów jednej ścieżki (z głośnością ścieżki); None – nic nie gra w tym fragmencie."""
         tps = self.ticks_per_sample()
         end = start + n
-        for track in seq.tracks_of("audio"):
-            if track.muted or (solo and track.uid not in solo):
+        buf = None
+        for c in track.clips:
+            if not c.enabled or c.audio_track is None:
                 continue
-            for c in track.clips:
-                if not c.enabled or c.audio_track is None:
-                    continue
-                cs, ce = int(round(c.start / tps)), int(round(c.end / tps))
-                lo, hi = max(start, cs), min(end, ce)
-                if lo >= hi:
-                    continue
-                if c.props.get("muted") or TM.is_freeze(c):      # stopklatka: cisza
-                    continue
-                ref = self.pool.get(c.media)
-                if ref is None or ref.missing or not ref.info.has_audio:
-                    continue
-                reader = self.readers.get((c.media, c.audio_track, track.uid), ref.path, c.audio_track, self.rate)
-                if reader is None:
-                    continue
-                if TM.is_retimed(c):
-                    chunk = self._retimed(reader, c, lo - cs, hi - lo, tps)
-                else:
-                    src = int(round(c.src_in / tps)) + (lo - cs)
-                    chunk = reader.read(src, hi - lo)
-                gain = float(c.props.get("volume", 1.0))
-                if KF.has_kf(c, "volume"):
-                    rel = (np.arange(lo - cs, hi - cs, dtype=np.float64) * tps)
-                    chunk = chunk * (KF.values_at(c, "volume", rel, gain)[:, None])
-                elif gain != 1.0:
-                    chunk = chunk * gain
-                _edge_fades(chunk, lo - cs, ce - hi)
-                out[lo - start:hi - start] += chunk
-        np.clip(out, -1.0, 1.0, out=out)
-        return out
+            cs, ce = int(round(c.start / tps)), int(round(c.end / tps))
+            lo, hi = max(start, cs), min(end, ce)
+            if lo >= hi or c.props.get("muted") or TM.is_freeze(c):      # stopklatka: cisza
+                continue
+            chunk = self._clip_samples(c, track, lo - cs, hi - lo, ce - cs, tps, ns)
+            if chunk is None:
+                continue
+            if buf is None:
+                buf = np.zeros((n, 2), np.float32)
+            buf[lo - start:hi - start] += chunk
+        if buf is not None and track.volume != 1.0:
+            buf *= np.float32(track.volume)
+        return buf
+
+    def _clip_samples(self, c: Clip, track: Track, rel0: int, n: int, dur: int, tps: float, ns: str = ""):
+        ref = self.pool.get(c.media)
+        if ref is None or not ref.info.has_audio or self._is_missing(ref):
+            return None
+        reader = self.readers.get((ns, c.media, c.audio_track, track.uid), ref.path, c.audio_track, self.rate)
+        if reader is None:
+            return None
+        chunk = self._read(reader, c, rel0, n, tps)
+        strength = float(c.props.get("denoise", 0) or 0)
+        if strength > 0:
+            dn_path = self._denoised(ref, c.audio_track)
+            if dn_path:
+                dr = self.readers.get((ns + "dn", c.media, c.audio_track, track.uid), dn_path, 0, self.rate)
+                if dr is not None:
+                    dn = self._read(dr, c, rel0, n, tps)
+                    chunk = chunk + np.float32(min(1.0, strength)) * (dn - chunk)
+        vol = float(c.props.get("volume", 1.0))
+        norm = AFX.db_to_gain(float(c.props.get("gain_norm", 0.0) or 0.0))
+        if KF.has_kf(c, "volume"):
+            g = AFX.envelope(c, rel0, n, tps, vol)
+            if norm != 1.0:
+                g = g * np.float32(norm)
+            chunk = chunk * g[:, None]
+        elif vol * norm != 1.0:
+            chunk = chunk * np.float32(vol * norm)
+        fi, fo = AFX.fade_ticks(c)
+        if fi or fo:
+            rel = np.arange(rel0, rel0 + n, dtype=np.int64)
+            fg = AFX.fade_gain(rel, dur, int(round(fi / tps)), int(round(fo / tps)))
+            if fg is not None:
+                chunk = chunk * fg[:, None]
+        pan = float(c.props.get("pan", 0.0) or 0.0)
+        if pan:
+            gl, gr = AFX.pan_gains(pan)
+            chunk = chunk * np.array([gl, gr], np.float32)[None, :]
+        chunk = np.ascontiguousarray(chunk, np.float32)
+        _edge_fades(chunk, rel0, dur - (rel0 + n))
+        return chunk
+
+    def _read(self, reader, c: Clip, rel0: int, n: int, tps: float) -> np.ndarray:
+        if TM.is_retimed(c):
+            return self._retimed(reader, c, rel0, n, tps)
+        return reader.read(int(round(c.src_in / tps)) + rel0, n)
+
+    def _is_missing(self, ref) -> bool:
+        """Brak pliku – sprawdzany najwyżej raz na sekundę (stat na dysku przy każdej porcji 20 ms kosztuje)."""
+        now = time.perf_counter()
+        v = self._missing.get(ref.uid)
+        if v is None or now - v[1] > 1.0:
+            v = self._missing[ref.uid] = (ref.missing, now)
+        return v[0]
+
+    def _denoised(self, ref, track: int) -> str | None:
+        """Plik odszumiony z cache, gdy już gotowy (sprawdzany najwyżej co 0,5 s – wątek dźwięku nie czeka)."""
+        key = (ref.signature, track)
+        v = self._dn_ready.get(key)
+        if isinstance(v, str):
+            return v
+        now = time.perf_counter()
+        if v is not None and now - v < 0.5:
+            return None
+        p = AFX.denoise_path(ref.signature, track)
+        if p.exists():
+            self._dn_ready[key] = str(p)
+            return str(p)
+        self._dn_ready[key] = now
+        return None
+
+    # ------------------------------------------------------------------ ściszanie muzyki pod głosem
+    def _duck(self, seq: Sequence, start: int, n: int):
+        """Wzmocnienie ścieżek muzyki dla próbek porcji (False – brak ścieżek głosu)."""
+        voices = [t for t in seq.tracks_of("audio") if t.voice and not t.muted and not t.music]
+        if not voices:
+            return False
+        if seq is not self._vad_seq:                  # nowa kopia sekwencji (edycja) – głos liczony od nowa
+            self._vad, self._vad_seq = {}, seq
+        win, att, rel = AFX.vad_windows(self.rate)
+        k_lo = start // win - 1                        # okna, których środki obejmują porcję
+        k_hi = (start + n - 1) // win + 1
+        need = range(k_lo - rel, k_hi + att + 1)
+        missing = [k for k in need if k not in self._vad]
+        if missing:
+            a, b = missing[0], missing[-1] + 1
+            v = np.zeros(((b - a) * win, 2), np.float32)
+            for t in voices:
+                buf = self._track_mix(seq, t, a * win, (b - a) * win, ns="vad")
+                if buf is not None:
+                    v += buf
+            for k, on in zip(range(a, b), AFX.voice_activity(v, win)):
+                self._vad[k] = float(on)
+            if len(self._vad) > 200_000:               # ok. 30 min – stare okna precz
+                self._vad = {k: x for k, x in self._vad.items() if k_lo - 6000 <= k <= k_hi + 6000}
+        act = np.array([self._vad[k] for k in need], np.float32)
+        g = AFX.duck_gain(AFX.duck_envelope(act, att, rel))      # okna k_lo..k_hi
+        centers = (np.arange(k_lo, k_hi + 1, dtype=np.float64) + 0.5) * win
+        pos = np.arange(start, start + n, dtype=np.float64)
+        return np.interp(pos, centers, g.astype(np.float64)).astype(np.float32)
 
     def _retimed(self, reader, c: Clip, rel0: int, n: int, tps: float) -> np.ndarray:
         """Próbki klipu z prędkością ≠ 1 / odwróconego: przepróbkowanie liniowe (wysokość zmienia się jak
@@ -327,21 +451,29 @@ class AudioMixer:
             src = (c.src_out / tps - 1.0) - pos
         else:
             src = c.src_in / tps + pos
-        a = int(np.floor(src.min())) - 1
-        b = int(np.ceil(src.max())) + 2
+        width = int(round(sp)) if sp > 1.25 else 1
+        a = int(np.floor(src.min())) - 1 - width       # zapas na wygładzenie – wynik nie zależy od porcji
+        b = int(np.ceil(src.max())) + 2 + width
         if TM.is_reversed(c):
             a2 = max(0, a - self.rate // 4)           # zapas wstecz: następny blok trafi do bufora czytnika
             raw = reader.read(a2, b - a2)[a - a2:] if a >= 0 else reader.read(a, b - a)
         else:
             raw = reader.read(a, b - a)
-        if sp > 1.25:
-            raw = _smooth(raw, int(round(sp)))
+        if width > 1:
+            raw = _smooth(raw, width)
         idx = src - a
         xs = np.arange(len(raw), dtype=np.float64)
         outp = np.empty((n, 2), np.float32)
         outp[:, 0] = np.interp(idx, xs, raw[:, 0])
         outp[:, 1] = np.interp(idx, xs, raw[:, 1])
         return outp
+
+
+def _level(buf: np.ndarray) -> tuple[float, float]:
+    """(szczyt, RMS) porcji – do wskaźników poziomu."""
+    if not len(buf):
+        return 0.0, 0.0
+    return float(np.max(np.abs(buf))), float(np.sqrt(np.mean(np.square(buf, dtype=np.float32))))
 
 
 def _smooth(x: np.ndarray, width: int) -> np.ndarray:

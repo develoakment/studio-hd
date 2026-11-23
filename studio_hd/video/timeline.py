@@ -256,6 +256,9 @@ class Track:
     locked: bool = False
     hidden: bool = False
     voice: bool = False         # ścieżka z głosem (pod napisy i eksport głosu do tłumaczenia)
+    music: bool = False         # muzyka – ściszana automatycznie, gdy na ścieżce głosu ktoś mówi (etap 6)
+    solo: bool = False          # słychać tylko ścieżki z solo (wyciszenie ma pierwszeństwo)
+    volume: float = 1.0         # głośność ścieżki (mnożnik; w UI w dB)
 
     def sorted_clips(self) -> list[Clip]:
         return sorted(self.clips, key=lambda c: c.start)
@@ -269,7 +272,8 @@ class Track:
 
     def to_dict(self) -> dict:
         return {"uid": self.uid, "kind": self.kind, "name": self.name, "muted": self.muted, "locked": self.locked,
-                "hidden": self.hidden, "voice": self.voice, "clips": [c.to_dict() for c in self.sorted_clips()]}
+                "hidden": self.hidden, "voice": self.voice, "music": self.music, "solo": self.solo,
+                "volume": self.volume, "clips": [c.to_dict() for c in self.sorted_clips()]}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Track":
@@ -277,7 +281,8 @@ class Track:
         if kind not in TRACK_KINDS:
             kind = "video"
         return cls(d["uid"], kind, d.get("name", ""), [Clip.from_dict(c) for c in d.get("clips", [])],
-                   bool(d.get("muted")), bool(d.get("locked")), bool(d.get("hidden")), bool(d.get("voice")))
+                   bool(d.get("muted")), bool(d.get("locked")), bool(d.get("hidden")), bool(d.get("voice")),
+                   bool(d.get("music")), bool(d.get("solo")), float(d.get("volume", 1.0)))
 
 
 @dataclass
