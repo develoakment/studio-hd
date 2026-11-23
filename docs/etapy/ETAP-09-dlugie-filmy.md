@@ -85,6 +85,6 @@ Zmieniane (zależnie od pomiarów): `video/document.py`, `video/transform.py`, `
 
 ## Prompt startowy dla nowego czatu
 
-> Zaczynamy etap 9 Trybu Wideo w Studio-HD (gałąź `development/studio-hd`). Przeczytaj
+> Zaczynamy etap 9 Trybu Wideo w Studio-HD (gałąź `dev`). Przeczytaj
 > `docs/etapy/00-KONTEKST.md` i `docs/etapy/ETAP-09-dlugie-filmy.md`, zadaj mi pytania z sekcji „Do
 > potwierdzenia”, zacznij od pomiarów, potem realizuj etap. Nie pushuj.

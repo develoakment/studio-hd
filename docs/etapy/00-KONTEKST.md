@@ -22,9 +22,10 @@ Stan na 2026-11-23: etapy 0–5 zrobione (commit etapu 5: „Tryb Wideo, etap 5:
 | Gałąź | Wersja | Zasady |
 |---|---|---|
 | `main` (tag `v1.0.0`) | 1.0.x | tylko poprawki błędów |
-| `development/studio-hd` | 2.0.0.dev0 | **cała praca nad Trybem Wideo** |
+| `dev` | 2.0.0.dev0 | **cała praca nad Trybem Wideo** |
 
-- Pracuj na `development/studio-hd`. **Nie pushuj.** Commit tylko po zakończeniu etapu (albo gdy użytkownik
+- Repozytorium: **`github.com/develoakment/studio-hd`** (prywatne, organizacja użytkownika), zdalne `origin`.
+- Pracuj na `dev`. **Push tylko na wyraźną prośbę użytkownika.** Commit tylko po zakończeniu etapu (albo gdy użytkownik
   poprosi). Tytuł commita: `Tryb Wideo, etap N: <temat>`, w treści lista zmian, na końcu:
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Wersje są w `studio_hd/__init__.py`, `pyproject.toml`, `packaging/installer.iss`,
@@ -166,7 +167,7 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 ## 6. Jak prowadzić etap (lista kontrolna)
 
 1. Przeczytaj ten plik, plik etapu i sekcję etapu w `PLAN-montaz-wideo.md`. Sprawdź `git log -3` i
-   `git status` (powinno być czysto na `development/studio-hd`).
+   `git status` (powinno być czysto na `dev`).
 2. **Pytania z sekcji „Do potwierdzenia” w pliku etapu zadaj użytkownikowi na początku** (jedno okno pytań).
 3. Zrób model + logikę z testami, potem interfejs, potem tłumaczenia i podpowiedzi.
 4. Pełny zestaw testów, smoke na prawdziwym nagraniu, aktualizacja planu, commit (bez push).
@@ -174,8 +175,8 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 
 ## 7. Otwarte pytania do użytkownika (z wcześniejszych etapów)
 
-1. Nazwa gałęzi `development/studio-hd` – OK?
 2. Import przetłumaczonego SRT jako napisy – w planie „na później”?
 3. ~~Lista 10 presetów animowanego tekstu (etap 5)~~ – zaakceptowana na początku etapu 5.
 4. LICENSE także na `main`?
-5. Czy repozytorium będzie publiczne (wymóg GPL przy wydaniu – etap 11)?
+5. Repo `develoakment/studio-hd` jest **prywatne** (decyzja 2026-11-23) – czy upublicznić je przy wydaniu 2.0.0
+   (wymóg GPL: źródła dla odbiorców instalatora – etap 11)?

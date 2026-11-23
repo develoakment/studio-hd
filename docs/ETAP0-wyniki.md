@@ -1,6 +1,6 @@
 # Etap 0 – wyniki testu technicznego
 
-Data: 2026-11-20 · gałąź `development/studio-hd` · skrypty: `spikes/stage0/`
+Data: 2026-11-20 · gałąź `dev` · skrypty: `spikes/stage0/`
 
 ## Materiał testowy
 

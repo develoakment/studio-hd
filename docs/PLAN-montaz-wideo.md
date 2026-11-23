@@ -1,15 +1,15 @@
 # Studio-HD 2.0 – plan trybu „Wideo” (montaż)
 
-Status: **plan po 2. rundzie pytań** · 2026-11-20 · gałąź `development/studio-hd`
+Status: **plan po 2. rundzie pytań** · 2026-11-20 · gałąź `dev`
 
 ## 0. Wersje i gałęzie
 
 | Gałąź | Wersja | Co to jest |
 |---|---|---|
 | `main` (tag `v1.0.0`) | 1.0.x | Obecny edytor grafik. Tylko poprawki błędów → 1.0.1, 1.0.2… |
-| `development/studio-hd` | 2.0.0.dev0 → 2.0.x | Tryb Wideo i dalszy rozwój |
+| `dev` | 2.0.0.dev0 → 2.0.x | Tryb Wideo i dalszy rozwój |
 
-Poprawka zrobiona w 1.0.x trafia też do gałęzi rozwojowej (merge `main` → `development/studio-hd`).
+Poprawka zrobiona w 1.0.x trafia też do gałęzi rozwojowej (merge `main` → `dev`).
 Przy wydaniu 2.0.0: merge do `main`, tag `v2.0.0`.
 
 ## 1. Ustalenia
@@ -311,7 +311,7 @@ dźwięk przy zmianie prędkości zmienia wysokość jak taśma + opcja „Wycis
 
 ## 7. Otwarte pytania
 
-1. Nazwa gałęzi: przyjąłem `development/studio-hd` (w wiadomości było „develoakment”) – OK?
+1. ~~Nazwa gałęzi~~ – rozstrzygnięte 2026-11-23: „develoakment” to organizacja na GitHubie; repo `develoakment/studio-hd` (prywatne), gałąź rozwojowa `dev`.
 2. Import przetłumaczonego SRT z powrotem jako napisy – chcesz to w planie „na później”?
 3. Lista 10 presetów tekstu z etapu 5 – coś zmienić?
 4. Skróty: domyślnie jak w Filmorze, z przełącznikiem na Camtasię – OK?

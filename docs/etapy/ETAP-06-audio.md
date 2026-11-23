@@ -118,6 +118,6 @@ muzyki), odsłuch 30 s eksportu, czas miksu porcji 20 ms przy 10 ścieżkach (ce
 
 ## Prompt startowy dla nowego czatu
 
-> Zaczynamy etap 6 Trybu Wideo w Studio-HD (gałąź `development/studio-hd`). Przeczytaj
+> Zaczynamy etap 6 Trybu Wideo w Studio-HD (gałąź `dev`). Przeczytaj
 > `docs/etapy/00-KONTEKST.md` i `docs/etapy/ETAP-06-audio.md`, zadaj mi pytania z sekcji „Do
 > potwierdzenia”, potem realizuj etap. Nie pushuj.

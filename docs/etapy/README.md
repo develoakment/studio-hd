@@ -15,7 +15,7 @@ pliku etapu jest gotowy prompt startowy do wklejenia.
 | 11 – Pakowanie i wydanie 2.0.0 | `ETAP-11-wydanie.md` | 5–10 | 1 tydz. |
 
 **Kolejność:** etapy robimy **po kolei, jeden naraz** – wszystkie pracują na tej samej gałęzi
-`development/studio-hd` i w dużej części na tych samych plikach (`compositor.py`, `workspace.py`,
+`dev` i w dużej części na tych samych plikach (`compositor.py`, `workspace.py`,
 `inspector.py`, `timeline_view.py`). Etap 8 nie zależy od 5–7, więc może iść wcześniej, ale też nie
 równolegle z innym etapem.
 
