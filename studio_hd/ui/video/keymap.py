@@ -49,6 +49,8 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "freeze": ("Stopklatka", "Alt+F", "Alt+F"),
     "reverse": ("Odwróć klip", "", ""),
     "zoom_region": ("Zoom na fragment", "Alt+Z", "Alt+Z"),
+    "add_transition": ("Dodaj domyślne przejście", "Ctrl+Shift+T", "Ctrl+Shift+T"),
+    "blur_bg": ("Rozmyte tło pod klipem", "", ""),
     "nudge_left": ("Przesuń klip o klatkę w lewo", "Alt+Left", "Alt+Left"),
     "nudge_right": ("Przesuń klip o klatkę w prawo", "Alt+Right", "Alt+Right"),
     "nudge_left10": ("Przesuń klip o 10 klatek w lewo", "Alt+Shift+Left", "Alt+Shift+Left"),

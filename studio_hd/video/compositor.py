@@ -5,6 +5,8 @@ Każdy klip ma prostokąt w kadrze, obrót, kadr źródła, krycie, maskę, obry
 bez ustawień klip wideo jest wpisany w kadr (czarne pasy), a element ma swój naturalny rozmiar.
 Etap 5: wartości z klatek kluczowych w chwili t (``keyframes``), animacje wejścia/wyjścia (``presets``)
 i czas źródła z prędkością / stopklatką / odwróceniem (``timemap``).
+Etap 7: przejścia (dwie strony w osobnych buforach ARGB składane przez ``transitions.compose``), efekty klipu
+(``vfx``: shake, flash, glitch, rozmycie), filtry kolorów (``vfilters``) i przyciemnienie (``props["dim"]``).
 """
 from __future__ import annotations
 
@@ -24,11 +26,22 @@ from studio_hd.video.decoder import AudioReader, ReaderPool, VideoReader
 from studio_hd.video.elements import ElementRenderer
 from studio_hd.video.presets import anim_at
 from studio_hd.video.timeline import TICKS_PER_SECOND, Clip, MediaPool, Sequence, Track, ticks_to_s
-from studio_hd.video.transform import (clip_opacity, clip_rect, clip_rot, crop_of, is_element, is_identity,
-                                       visible_at, vprop)
+from studio_hd.video import transitions as TR
+from studio_hd.video import vfilters as VF
+from studio_hd.video import vfx as VFX
+from studio_hd.video.transform import (Layer, clip_opacity, clip_rect, clip_rot, crop_of, is_element, is_identity,
+                                       layers_at, vprop)
 
 FADE_SAMPLES = 96          # 2 ms przy 48 kHz – bez trzasków na cięciach
 SHADOW_CACHE = 16
+
+
+def _qimage_array(img: QImage) -> np.ndarray:
+    """Kopia pikseli QImage (32 bity) jako tablica H×W×4."""
+    w, h = img.width(), img.height()
+    ptr = img.constBits()
+    arr = np.frombuffer(ptr, np.uint8, count=img.bytesPerLine() * h).reshape(h, img.bytesPerLine() // 4, 4)
+    return np.ascontiguousarray(arr[:, :w])
 
 
 def visual_tracks(seq: Sequence) -> list[Track]:
@@ -91,21 +104,49 @@ class Compositor:
         sx, sy = w / seq.width, h / seq.height
         p.scale(sx, sy)
         try:
-            for track, c in visible_at(seq, t):
-                self._draw_clip(p, seq, c, track, t, max(sx, sy))
+            for layer in layers_at(seq, t):
+                if layer.trans is not None:
+                    self._draw_transition(p, seq, layer, t, w, h, sx, sy)
+                else:
+                    self._draw_clip(p, seq, layer.clip, layer.track, t, max(sx, sy), layer.slot)
         finally:
             p.end()
         return img
+
+    def _draw_transition(self, p: QPainter, seq: Sequence, layer: Layer, t: int, w: int, h: int,
+                         sx: float, sy: float) -> None:
+        """Obie strony przejścia do buforów w rozmiarze kadru, potem złożenie według rodzaju."""
+        bufs = []
+        for c, slot in ((layer.clip, layer.slot), (layer.other, layer.other_slot)):
+            img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+            img.fill(Qt.GlobalColor.transparent)
+            q = QPainter(img)
+            q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            q.scale(sx, sy)
+            try:
+                self._draw_clip(q, seq, c, layer.track, t, max(sx, sy), slot, extend=True)
+            finally:
+                q.end()
+            bufs.append(img)
+        tr = layer.trans or {}
+        p.save()
+        p.resetTransform()
+        try:
+            TR.compose(p, bufs[0], bufs[1], layer.prog, str(tr.get("kind", TR.DEFAULT_KIND)), str(tr.get("dir", "")),
+                       w, h)
+        finally:
+            p.restore()
 
     def direct_frame(self, seq: Sequence, t: int, size: tuple[int, int]):
         """Klatka z pliku bez składania – gdy jedyny widoczny klip wypełnia kadr 1:1 (zwykły film z gry z cięciami).
 
         Eksport pomija wtedy konwersję YUV→RGB→YUV (ok. 8 ms na klatkę 1080p). None = trzeba składać.
         """
-        vis = visible_at(seq, t)
-        if len(vis) != 1:
+        vis = layers_at(seq, t)
+        if len(vis) != 1 or vis[0].trans is not None:
             return None
-        track, c = vis[0]
+        track, c, slot = vis[0].track, vis[0].clip, vis[0].slot
         if not is_identity(seq, c, self.pool):
             return None
         ref = self.pool.get(c.media)
@@ -113,7 +154,7 @@ class Compositor:
             return None
         if (ref.info.width, ref.info.height) != tuple(size) or ref.info.color_space != "bt709":
             return None
-        reader = self.readers.get((c.media, track.uid), ref.path, ref.info)
+        reader = self.readers.get((c.media, track.uid, slot), ref.path, ref.info)
         if reader is None:
             return None
         fr = reader.av_frame(ticks_to_s(TM.src_time(c, t)))
@@ -122,11 +163,18 @@ class Compositor:
         return fr
 
     # ------------------------------------------------------------------ klip
-    def _draw_clip(self, p: QPainter, seq: Sequence, c: Clip, track: Track, t: int, px: float) -> None:
-        x, y, rw, rh = clip_rect(seq, c, self.pool, t)
-        opacity = clip_opacity(c, t) / 100.0
-        rot = clip_rot(c, t)
-        mods = anim_at(c, t - c.start, {"w": seq.width, "h": seq.height, "rect": [x, y, rw, rh]})
+    def _draw_clip(self, p: QPainter, seq: Sequence, c: Clip, track: Track, t: int, px: float, slot: int = 0,
+                   extend: bool = False) -> None:
+        """Klip w chwili ``t``. ``extend`` – strona przejścia: obraz z materiału za / przed klipem, a geometria,
+        animacje i efekty z najbliższej chwili wewnątrz klipu."""
+        tg = min(max(t, c.start), max(c.start, c.end - 1)) if extend else t
+        x, y, rw, rh = clip_rect(seq, c, self.pool, tg)
+        opacity = clip_opacity(c, tg) / 100.0
+        rot = clip_rot(c, tg)
+        mods = dict(anim_at(c, tg - c.start, {"w": seq.width, "h": seq.height, "rect": [x, y, rw, rh]}) or {})
+        if "fx" in c.props:
+            for k, v in VFX.transform_mods(c, tg - c.start, seq.width, seq.height, TICKS_PER_SECOND).items():
+                mods[k] = mods.get(k, 1.0) * v if k == "scale" else mods.get(k, 0.0) + v
         if mods:
             s = float(mods.get("scale", 1.0))
             cx, cy = x + rw / 2 + mods.get("dx", 0.0), y + rh / 2 + mods.get("dy", 0.0)
@@ -137,6 +185,10 @@ class Compositor:
         rect = QRectF(x, y, rw, rh)
         if opacity <= 0 or rw <= 0.5 or rh <= 0.5:
             return
+        tint = VFX.flash_layers(c, tg - c.start, TICKS_PER_SECOND) if "fx" in c.props else []
+        dim = float(c.props.get("dim", 0) or 0)
+        if dim > 0:
+            tint.append(("#000000", min(1.0, dim / 100.0)))
         p.save()
         if rot:
             cx, cy = x + rw / 2, y + rh / 2
@@ -146,13 +198,14 @@ class Compositor:
         p.setOpacity(opacity)
         try:
             if is_element(c):
-                self._draw_element(p, c, rect, px, mods)
+                self._draw_element(p, c, rect, px, mods, tint, tg)
             else:
-                self._draw_video(p, c, track, t, rect, px, mods)
+                self._draw_video(p, c, track, t, rect, px, mods, slot, extend, tint, tg)
         finally:
             p.restore()
 
-    def _draw_element(self, p: QPainter, c: Clip, rect: QRectF, px: float, mods: dict | None = None) -> None:
+    def _draw_element(self, p: QPainter, c: Clip, rect: QRectF, px: float, mods: dict | None = None,
+                      tint: list | None = None, tg: int | None = None) -> None:
         data = c.props.get("element") or {}
         mods = mods or {}
         w, h = rect.width() * px, rect.height() * px
@@ -171,29 +224,60 @@ class Compositor:
             img, mx, my = self.elements.render(data, w, h)
         else:
             img, mx, my = self.elements.render_anim(data, w, h, reveal, mods.get("reveal_mode", "chars"), blur)
+        glitches = VFX.glitch_params(c, (tg if tg is not None else c.start) - c.start, TICKS_PER_SECOND) \
+            if "fx" in c.props else []
+        if glitches or tint:
+            img = img.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+            for level, seed in glitches:
+                arr = _qimage_array(img)
+                g = VFX.glitch(arr, level, seed + VFX._seed(c))
+                img = QImage(g.data, g.shape[1], g.shape[0], g.strides[0],
+                             QImage.Format.Format_ARGB32_Premultiplied).copy()
+            if tint:                                  # błysk / przyciemnienie tylko na pikselach napisu
+                q = QPainter(img)
+                q.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)
+                for color, alpha in tint:
+                    col = QColor(color)
+                    col.setAlphaF(max(0.0, min(1.0, alpha)))
+                    q.fillRect(img.rect(), col)
+                q.end()
         p.drawImage(rect.adjusted(-mx / px, -my / px, mx / px, my / px), img)
 
     def _draw_video(self, p: QPainter, c: Clip, track: Track, t: int, rect: QRectF, px: float,
-                    mods: dict | None = None) -> None:
+                    mods: dict | None = None, slot: int = 0, extend: bool = False, tint: list | None = None,
+                    tg: int | None = None) -> None:
         ref = self.pool.get(c.media)
         if ref is None or not ref.info.has_video:
             return
+        tg = t if tg is None else tg
         mask, radius = str(vprop(c, "mask")), float(vprop(c, "radius"))
         if vprop(c, "shadow"):
             self._draw_shadow(p, c, rect, mask, radius, px)
-        reader = None if ref.missing else self.readers.get((c.media, track.uid), ref.path, ref.info)
+        reader = None if ref.missing else self.readers.get((c.media, track.uid, slot), ref.path, ref.info)
         if reader is None:
             self._draw_missing(p, ref.display_name, rect)
             return
-        l, tp, r, b = crop_of(c, t)
+        l, tp, r, b = crop_of(c, tg)
         dw, dh = ref.info.display_size
         vis_w, vis_h = max(0.02, 1 - l - r), max(0.02, 1 - tp - b)
         # dekodujemy tylko tyle pikseli, ile widać (kamerka z rogu kadru nie potrzebuje powiększonego 1080p)
         need = max(rect.width() * px / vis_w / dw, rect.height() * px / vis_h / dh)
-        s = min(1.0, need * 1.05)
-        fw, fh = max(2, int(round(dw * s / 2)) * 2), max(2, int(round(dh * s / 2)) * 2)
-        arr = reader.frame(ticks_to_s(TM.src_time(c, t)), fw, fh, backward=TM.is_reversed(c))
+        # skala zaokrąglona w górę do 1/16 – animowana skala (shake, zoom) nie zmienia rozmiaru dekodowania co
+        # klatkę (każdy nowy rozmiar to nowy kontekst skalowania w PyAV i chybienie bufora klatek)
+        s = min(1.0, math.ceil(need * 1.05 * 16) / 16)
+        # szerokość po zmniejszeniu – wielokrotność 8: swscale przy innych szerokościach daje niepowtarzalne
+        # piksele na krawędzi (różnice do ~60 między dwoma dekoderami), a podgląd musi = eksport
+        fw = int(dw) if s >= 1.0 else max(8, int(round(dw * s / 8)) * 8)
+        fh = max(2, int(round(dh * s / 2)) * 2)
+        arr = reader.frame(ticks_to_s(TM.src_time(c, t, extend)), fw, fh, backward=TM.is_reversed(c))
         ah, aw = arr.shape[:2]
+        k_img = aw * vis_w / max(1e-6, rect.width())          # piksele klatki na piksel sekwencji
+        vign: list = []
+        if "color" in c.props:
+            arr, vign = VF.apply(arr, VF.color_list(c), k_img)
+        if "fx" in c.props:
+            for level, seed in VFX.glitch_params(c, tg - c.start, TICKS_PER_SECOND):
+                arr = VFX.glitch(arr, level, seed + VFX._seed(c))
         qimg = QImage(arr.data, aw, ah, arr.strides[0], QImage.Format.Format_ARGB32)
         blur = float((mods or {}).get("blur", 0.0)) * px
         if blur >= 1.0:                               # tanie rozmycie: pomniejszenie i powiększenie przy rysowaniu
@@ -204,6 +288,8 @@ class Compositor:
         src = QRectF(l * aw, tp * ah, vis_w * aw, vis_h * ah)
         if mask == "none":
             p.drawImage(rect, qimg, src)
+            if vign or tint:
+                self._overlay(p, rect, vign, tint)
         else:
             # maska z wygładzoną krawędzią: obraz w buforze, potem DestinationIn z kształtem maski
             dev_w, dev_h = max(1, math.ceil(rect.width() * px)), max(1, math.ceil(rect.height() * px))
@@ -213,6 +299,8 @@ class Compositor:
             q.setRenderHint(QPainter.RenderHint.Antialiasing)
             q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             q.drawImage(QRectF(0, 0, dev_w, dev_h), qimg, src)
+            if vign or tint:
+                self._overlay(q, QRectF(0, 0, dev_w, dev_h), vign, tint)
             # DestinationIn działa tylko tam, gdzie się rysuje – dlatego cała maska jako obraz (poza kształtem 0)
             m = QImage(dev_w, dev_h, QImage.Format.Format_ARGB32_Premultiplied)
             m.fill(Qt.GlobalColor.transparent)
@@ -231,6 +319,21 @@ class Compositor:
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(mask_path(rect, mask, radius))
+
+    @staticmethod
+    def _overlay(p: QPainter, rect: QRectF, vign: list, tint: list) -> None:
+        """Winieta (mnożenie przez maskę) i warstwy koloru (błysk, przyciemnienie) na prostokącie obrazu."""
+        p.save()
+        if vign:
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+            for amount, size in vign:
+                p.drawImage(rect, VF.vignette_mask(amount, size))
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        for color, alpha in tint:
+            col = QColor(color)
+            col.setAlphaF(max(0.0, min(1.0, alpha)))
+            p.fillRect(rect, col)
+        p.restore()
 
     def _draw_shadow(self, p: QPainter, c: Clip, rect: QRectF, mask: str, radius: float, px: float) -> None:
         blur = float(vprop(c, "shadow_blur"))
@@ -285,6 +388,8 @@ class AudioMixer:
         self._dn_ready: dict[tuple, float | str] = {}        # (sygnatura, ścieżka) → plik albo czas sprawdzenia
         self._missing: dict[str, tuple[bool, float]] = {}    # uid medium → (brak pliku, czas sprawdzenia)
         self.meter = True                                    # poziomy dla wskaźników (eksport ich nie potrzebuje)
+        self._xf: dict = {}                                  # okna przenikania dźwięku (przejścia obrazu)
+        self._xf_seq: Sequence | None = None
 
     def close(self) -> None:
         self.readers.close()
@@ -327,16 +432,38 @@ class AudioMixer:
         tps = self.ticks_per_sample()
         end = start + n
         buf = None
+        xf = self._xfades(seq)
         for c in track.clips:
             if not c.enabled or c.audio_track is None:
                 continue
             cs, ce = int(round(c.start / tps)), int(round(c.end / tps))
-            lo, hi = max(start, cs), min(end, ce)
+            win = xf.get(c.link) if c.link else None
+            head = tail = None
+            if win:                                   # przejście obrazu: dźwięk gra dalej / wcześniej i się przenika
+                if "head" in win:
+                    head = (int(round(win["head"][0] / tps)), int(round(win["head"][1] / tps)))
+                if "tail" in win:
+                    tail = (int(round(win["tail"][0] / tps)), int(round(win["tail"][1] / tps)))
+            es = min(cs, head[0]) if head else cs
+            ee = max(ce, tail[1]) if tail else ce
+            lo, hi = max(start, es), min(end, ee)
             if lo >= hi or c.props.get("muted") or TM.is_freeze(c):      # stopklatka: cisza
                 continue
-            chunk = self._clip_samples(c, track, lo - cs, hi - lo, ce - cs, tps, ns)
+            slot = int(win.get("slot", 0)) if win else 0
+            chunk = self._clip_samples(c, track, lo - cs, hi - lo, ce - cs, tps, ns, slot,
+                                       head is not None, tail is not None)
             if chunk is None:
                 continue
+            if head or tail:
+                pos = np.arange(lo, hi, dtype=np.float64)
+                g = np.ones(hi - lo, np.float64)
+                if head and head[1] > head[0]:
+                    x = np.clip((pos - head[0]) / (head[1] - head[0]), 0.0, 1.0)
+                    g *= np.sin(0.5 * np.pi * x)
+                if tail and tail[1] > tail[0]:
+                    x = np.clip((pos - tail[0]) / (tail[1] - tail[0]), 0.0, 1.0)
+                    g *= np.cos(0.5 * np.pi * x)
+                chunk = chunk * g.astype(np.float32)[:, None]
             if buf is None:
                 buf = np.zeros((n, 2), np.float32)
             buf[lo - start:hi - start] += chunk
@@ -344,11 +471,19 @@ class AudioMixer:
             buf *= np.float32(track.volume)
         return buf
 
-    def _clip_samples(self, c: Clip, track: Track, rel0: int, n: int, dur: int, tps: float, ns: str = ""):
+    def _xfades(self, seq: Sequence) -> dict:
+        """Okna przenikania dźwięku z przejść obrazu (``transitions.xfade_windows``) – liczone raz na kopię
+        sekwencji."""
+        if seq is not self._xf_seq:
+            self._xf, self._xf_seq = TR.xfade_windows(seq), seq
+        return self._xf
+
+    def _clip_samples(self, c: Clip, track: Track, rel0: int, n: int, dur: int, tps: float, ns: str = "",
+                      slot: int = 0, ext_head: bool = False, ext_tail: bool = False):
         ref = self.pool.get(c.media)
         if ref is None or not ref.info.has_audio or self._is_missing(ref):
             return None
-        reader = self.readers.get((ns, c.media, c.audio_track, track.uid), ref.path, c.audio_track, self.rate)
+        reader = self.readers.get((ns, c.media, c.audio_track, track.uid, slot), ref.path, c.audio_track, self.rate)
         if reader is None:
             return None
         chunk = self._read(reader, c, rel0, n, tps)
@@ -356,7 +491,7 @@ class AudioMixer:
         if strength > 0:
             dn_path = self._denoised(ref, c.audio_track)
             if dn_path:
-                dr = self.readers.get((ns + "dn", c.media, c.audio_track, track.uid), dn_path, 0, self.rate)
+                dr = self.readers.get((ns + "dn", c.media, c.audio_track, track.uid, slot), dn_path, 0, self.rate)
                 if dr is not None:
                     dn = self._read(dr, c, rel0, n, tps)
                     chunk = chunk + np.float32(min(1.0, strength)) * (dn - chunk)
@@ -380,7 +515,8 @@ class AudioMixer:
             gl, gr = AFX.pan_gains(pan)
             chunk = chunk * np.array([gl, gr], np.float32)[None, :]
         chunk = np.ascontiguousarray(chunk, np.float32)
-        _edge_fades(chunk, rel0, dur - (rel0 + n))
+        # brzeg z przejściem nie dostaje krótkiego wyciszenia – zastępuje je przenikanie
+        _edge_fades(chunk, 1 << 40 if ext_head else rel0, 1 << 40 if ext_tail else dur - (rel0 + n))
         return chunk
 
     def _read(self, reader, c: Clip, rel0: int, n: int, tps: float) -> np.ndarray:

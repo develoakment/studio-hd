@@ -64,10 +64,18 @@ def src_offset(c, rel: int) -> int:
     return int(round(rel * sp)) if sp != 1.0 else int(rel)
 
 
-def src_time(c, t: int) -> int:
-    """Czas w pliku źródłowym (ticki) dla czasu osi ``t``; poza klipem – wartość na brzegu."""
+def src_time(c, t: int, extend: bool = False) -> int:
+    """Czas w pliku źródłowym (ticki) dla czasu osi ``t``; poza klipem – wartość na brzegu.
+
+    ``extend`` (okno przejścia, etap 7): poza klipem czas biegnie dalej – za ``src_out`` albo przed ``src_in``;
+    najwyżej do początku pliku (koniec pliku obcina dekoder – zostaje ostatnia klatka)."""
     if is_freeze(c):
         return c.src_in
+    if extend:
+        off = src_offset(c, t - c.start)
+        if is_reversed(c):
+            return max(0, c.src_out - 1 - off)
+        return max(0, c.src_in + off)
     rel = min(max(0, t - c.start), max(0, clip_duration(c) - 1))
     off = src_offset(c, rel)
     if is_reversed(c):

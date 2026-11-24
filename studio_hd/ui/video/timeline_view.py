@@ -11,6 +11,10 @@ trójkąty animacji wejścia/wyjścia, etykieta prędkości („0,5×”) i mini
 Etap 6 (dźwięk): w nagłówku ścieżki audio solo (S), flaga „muzyka”, suwak głośności ścieżki (dB, dwuklik = 0 dB)
 i wskaźnik poziomu (RMS + szczyt). Na klipie audio uchwyty wejścia/wyjścia w górnych rogach (jak w Filmorze),
 linia głośności (przeciąganie w pionie – jak w Camtasii) i punkty obwiedni (Ctrl+klik na linii dodaje punkt).
+
+Etap 7: przejście jako półprzezroczysty blok na cięciu (klik zaznacza, przeciąganie krawędzi zmienia długość,
+Delete usuwa, dwuklik otwiera Właściwości), znaczek „fx” na klipach z efektami / kolorem, upuszczanie kafelków
+z zakładek Przejścia / Efekty (przejście – na podświetlone cięcie, efekt – na klip pod kursorem).
 """
 from __future__ import annotations
 
@@ -26,12 +30,16 @@ from studio_hd.canvas.view import ASSET_MIME
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import pixmap
 from studio_hd.ui.theme import BG, BG2, BG3, BORDER, TEXT, TEXT_DIM
+from studio_hd.ui.video.fx_browser import FX_MIME, decode as decode_fx
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import keyframes as KF
 from studio_hd.video import presets as P
 from studio_hd.video import timemap as TM
+from studio_hd.video import transitions as TR
+from studio_hd.video import vfilters as VF
+from studio_hd.video import vfx as VFX
 from studio_hd.video.document import SequenceDocument
 from studio_hd.video.media import MEDIA_EXT, WAVE_RATE
 from studio_hd.video.timeline import Clip, Track, frame_ticks, s_to_ticks, snap_to_frame, ticks_to_s
@@ -53,6 +61,9 @@ FADE_R = 4.5               # promień uchwytu wejścia/wyjścia
 ENV_R = 4                   # promień punktu obwiedni
 VOL_PX = 4                  # tolerancja trafienia linii głośności
 METER_W = 7
+TRANS_EDGE = 5              # trafienie krawędzi bloku przejścia (zmiana długości)
+TRANS_MIN_PX = 12           # najwęższy rysowany blok przejścia
+CUT_SNAP_PX = 40            # upuszczone przejście trafia na cięcie w tej odległości od kursora
 DB_LO, DB_HI = AFX.MIN_DB, AFX.MAX_DB        # zakres linii i suwaka głośności
 RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]      # sekundy
 FRAME_STEPS = [1, 2, 5, 10, 15, 30]                                            # klatki (przy dużym zbliżeniu)
@@ -125,6 +136,8 @@ class TimelineCanvas(QWidget):
     media_dropped = Signal(object, object, object)   # ("assets", [id]) | ("paths", [str]), ticki, uid ścieżki
     marker_activated = Signal(str)
     view_changed = Signal()                      # przewinięcie / zbliżenie / rozmiar treści
+    fx_dropped = Signal(object, object, object, object)   # (rodzaj, …), uid ścieżki, ticki cięcia, uid klipu
+    transition_activated = Signal(str)           # dwuklik na przejściu (uid klipu prawego)
 
     def __init__(self, visuals: MediaVisuals | None = None, parent=None):
         super().__init__(parent)
@@ -156,6 +169,10 @@ class TimelineCanvas(QWidget):
         self._vol_hits: list[tuple[QRectF, str]] = []           # suwaki głośności ścieżek (obszar, uid ścieżki)
         self.levels: dict[str, list[float]] = {}                # uid ścieżki → [szczyt, RMS] (wyświetlane, z opadaniem)
         self._drag_label: tuple[QPointF, str] | None = None     # wartość przy przeciąganiu (dB, s)
+        self.trans_sel: str | None = None                       # zaznaczone przejście (uid klipu prawego)
+        self._trans_hits: list[tuple[QRectF, str, int]] = []    # (blok, uid klipu prawego, cięcie)
+        self._drop_cut: tuple[str, int] | None = None           # przeciągane przejście: (uid ścieżki, cięcie)
+        self._drop_clip: str | None = None                      # przeciągany efekt: klip pod kursorem
         self._pix: dict[tuple, object] = {}
         self._font = QFont(self.font())
         self._font.setPixelSize(11)
@@ -188,6 +205,9 @@ class TimelineCanvas(QWidget):
             alive = {c.uid for _t, c in edit.all_clips(self.seq)}
             if not self.selection <= alive:
                 self.selection &= alive
+                self.selection_changed.emit()
+            if self.trans_sel is not None and self.trans_sel not in edit.trans_pairs(self.seq):
+                self.trans_sel = None
                 self.selection_changed.emit()
         self.view_changed.emit()
         self.update()
@@ -305,8 +325,22 @@ class TimelineCanvas(QWidget):
             self.update(lo, 0, hi - lo, self.height())
             self.update(0, 0, HEADER_W, RULER_H)
 
+    def select_transition(self, uid: str | None) -> None:
+        """Zaznacza przejście (klip prawy ``uid``) – zaznaczenie klipów znika."""
+        if uid == self.trans_sel and not self.selection:
+            return
+        self.trans_sel = uid
+        self.selection = set()
+        self.kf_sel = None
+        self.selection_changed.emit()
+        self.update()
+
     def select(self, uids, add: bool = False) -> None:
         uids = set(uids)
+        if uids and self.trans_sel is not None:
+            self.trans_sel = None
+            if not add and edit.with_linked(self.seq, uids, self.linked) == self.selection:
+                self.selection_changed.emit()
         old_anchor = self.anchor
         if len(uids) == 1:                       # kliknięty klip (np. dźwięk z grupy obraz + dźwięk)
             self.anchor = next(iter(uids))
@@ -324,8 +358,9 @@ class TimelineCanvas(QWidget):
             self.selection_changed.emit()
 
     def clear_selection(self) -> None:
-        if self.selection:
+        if self.selection or self.trans_sel is not None:
             self.selection = set()
+            self.trans_sel = None
             self.selection_changed.emit()
             self.update()
 
@@ -406,6 +441,17 @@ class TimelineCanvas(QWidget):
             t_rel = self.x_to_t(pos.x()) - c.start
             if abs(pos.y() - self._line_y(body, self._env_value(c, max(0, t_rel)))) <= VOL_PX:
                 return "vol", row.track, c, t_rel
+        return None
+
+    def trans_at(self, pos: QPointF) -> tuple[str, int, str] | None:
+        """Przejście pod kursorem: (uid klipu prawego, cięcie, strefa "start"/"end"/"body")."""
+        for r, uid, cut in reversed(self._trans_hits):
+            if r.adjusted(-2, 0, 2, 0).contains(pos):
+                if pos.x() <= r.left() + TRANS_EDGE:
+                    return uid, cut, "start"
+                if pos.x() >= r.right() - TRANS_EDGE:
+                    return uid, cut, "end"
+                return uid, cut, "body"
         return None
 
     def _kf_at(self, pos: QPointF) -> tuple[str, int] | None:
@@ -538,6 +584,18 @@ class TimelineCanvas(QWidget):
         if self.kf_sel is not None:
             self.kf_sel = None
             self.update()
+        th = self.trans_at(pos)
+        if th is not None and (left or e.button() == Qt.MouseButton.RightButton):
+            uid, cut, zone = th
+            self.select_transition(uid)
+            if e.button() == Qt.MouseButton.RightButton:
+                self.context_requested.emit(e.globalPosition().toPoint(), None, None, ("trans", uid))
+                return
+            tr_ = TR.trans_of(edit.find_clip(self.seq, uid)[1])
+            self.doc.begin()
+            self._drag = {"mode": "trans", "uid": uid, "cut": cut, "zone": zone, "x0": pos.x(), "moved": False,
+                          "dur0": int(tr_["dur"]) if tr_ else 0}
+            return
         track, clip, zone = self.clip_at(pos)
         t = self.x_to_t(pos.x())
         if e.button() == Qt.MouseButton.RightButton:
@@ -691,6 +749,22 @@ class TimelineCanvas(QWidget):
             d["t1"] = nt
             self.kf_sel = (uid, nt)
             self.peek_requested.emit(d["start"] + nt)
+        elif mode == "trans":
+            if abs(pos.x() - d["x0"]) < 3 and not d["moved"]:
+                return
+            d["moved"] = True
+            if d["zone"] == "body":                  # przeciąganie środka: zmiana długości jak krawędzią
+                dur = d["dur0"] + 2 * abs(s_to_ticks((pos.x() - d["x0"]) / self.pps))
+            else:
+                dur = 2 * abs(self.x_to_t(pos.x()) - d["cut"])
+            uid = d["uid"]
+            self.doc.preview(lambda: edit.set_transition(self.seq, uid, dur=max(1, dur)))
+            _t, c = edit.find_clip(self.seq, uid)
+            tr_ = TR.trans_of(c) if c is not None else None
+            if tr_:
+                self._drag_label = (QPointF(pos.x(), self.row_y(self.row_at(pos.y())) if self.row_at(pos.y())
+                                            else RULER_H + 18),
+                                    f"{ticks_to_s(int(tr_['dur'])):.2f} s".replace(".", ","))
         elif mode == "move":
             if abs(pos.x() - d["x0"]) < 3 and not d["moved"] and self.row_at(pos.y()) and \
                     self.row_at(pos.y()).track.uid == d["track"]:
@@ -767,6 +841,11 @@ class TimelineCanvas(QWidget):
                 m = next((m for m in self.seq.markers if m["uid"] == d["uid"]), None)
                 if m:
                     self.seek_requested.emit(int(m["time"]))
+        elif mode == "trans":
+            if d["moved"]:
+                self.doc.commit(tr("Długość przejścia"))
+            else:
+                self.doc.cancel()
         elif mode == "move":
             if d["moved"]:
                 self.doc.commit(tr("Przesuń klip"))
@@ -787,6 +866,11 @@ class TimelineCanvas(QWidget):
 
     def mouseDoubleClickEvent(self, e):
         pos = e.position()
+        th = self.trans_at(pos) if self.doc is not None else None
+        if th is not None:
+            self.select_transition(th[0])
+            self.transition_activated.emit(th[0])
+            return
         if self.doc is not None and pos.x() < HEADER_W:
             for r, uid in self._vol_hits:                    # dwuklik na suwaku: 0 dB
                 if r.adjusted(-4, -4, 4, 4).contains(pos):
@@ -827,6 +911,10 @@ class TimelineCanvas(QWidget):
         if ah is not None:
             self.setCursor({"fade_in": Qt.CursorShape.SizeHorCursor, "fade_out": Qt.CursorShape.SizeHorCursor,
                             "env": Qt.CursorShape.SizeAllCursor, "vol": Qt.CursorShape.SizeVerCursor}[ah[0]])
+            return
+        th = self.trans_at(pos)
+        if th is not None:
+            self.setCursor(Qt.CursorShape.SizeHorCursor if th[2] != "body" else Qt.CursorShape.PointingHandCursor)
             return
         track, clip, zone = self.clip_at(pos)
         if clip is not None and zone in ("start", "end") and not track.locked:
@@ -888,6 +976,15 @@ class TimelineCanvas(QWidget):
                         "vol": "Linia głośności – przeciągnij w pionie; Ctrl+klik dodaje punkt"}
                 QToolTip.showText(e.globalPos(), tr(tips[ah[0]]), self)
                 return True
+            th = self.trans_at(pos) if self.doc is not None else None
+            if th is not None:
+                _t, c = edit.find_clip(self.seq, th[0])
+                tr_ = TR.trans_of(c) if c is not None else None
+                if tr_:
+                    QToolTip.showText(e.globalPos(), tr("Przejście: {kind}, {s} s").format(
+                        kind=tr(TR.KINDS[tr_["kind"]].label), s=f"{ticks_to_s(int(tr_['dur'])):.2f}".replace(
+                            ".", ",")) + "\n" + tr("Krawędzie – długość, Delete usuwa, dwuklik – ustawienia"), self)
+                    return True
             mk = self._marker_at(pos)
             if mk and self.seq is not None:
                 m = next((m for m in self.seq.markers if m["uid"] == mk), None)
@@ -911,6 +1008,9 @@ class TimelineCanvas(QWidget):
     # ------------------------------------------------------------------ przeciągnij i upuść
     @staticmethod
     def _payload(md):
+        fx = decode_fx(md)
+        if fx is not None:
+            return ("fx", fx)
         if md.hasFormat(ASSET_MIME):
             ids = [int(x) for x in bytes(md.data(ASSET_MIME)).decode().split(",") if x.strip().isdigit()]
             return ("assets", ids) if ids else None
@@ -926,8 +1026,34 @@ class TimelineCanvas(QWidget):
         else:
             e.ignore()
 
+    def _fx_target(self, fx: tuple, pos: QPointF) -> bool:
+        """Cel upuszczanego kafelka: przejście – cięcie najbliżej kursora na ścieżce obrazu, efekt – klip obrazu."""
+        self._drop_cut, self._drop_clip = None, None
+        row = self.row_at(pos.y())
+        if row is None or row.track.kind == "audio" or row.track.locked or pos.x() < HEADER_W:
+            return False
+        if fx[0] == "trans":
+            hit = edit.cut_near(self.seq, self.x_to_t(pos.x()), s_to_ticks(CUT_SNAP_PX / self.pps), row.track.uid)
+            if hit is not None:
+                self._drop_cut = (row.track.uid, hit[2].start)
+            return hit is not None
+        _t, clip, _z = self.clip_at(pos)
+        if clip is None or not (fx[0] == "fx" or clip.stream == "video"):
+            return False
+        self._drop_clip = clip.uid
+        return True
+
     def dragMoveEvent(self, e):
         if self.seq is None:
+            return
+        payload = self._payload(e.mimeData())
+        if payload and payload[0] == "fx":
+            ok = self._fx_target(payload[1], e.position())
+            if ok:
+                e.acceptProposedAction()
+            else:
+                e.ignore()
+            self.update()
             return
         t, _hit = self._snap(self.x_to_t(e.position().x()), ())
         self._drop_t = t
@@ -936,10 +1062,20 @@ class TimelineCanvas(QWidget):
 
     def dragLeaveEvent(self, e):
         self._drop_t = None
+        self._drop_cut, self._drop_clip = None, None
         self.update()
 
     def dropEvent(self, e):
         payload = self._payload(e.mimeData())
+        if payload and payload[0] == "fx":
+            ok = self._fx_target(payload[1], e.position())
+            cut, clip = self._drop_cut, self._drop_clip
+            self._drop_cut, self._drop_clip = None, None
+            self.update()
+            if ok:
+                e.acceptProposedAction()
+                self.fx_dropped.emit(payload[1], cut[0] if cut else None, cut[1] if cut else None, clip)
+            return
         t = self._drop_t if self._drop_t is not None else self.x_to_t(e.position().x())
         self._drop_t = None
         row = self.row_at(e.position().y())
@@ -961,6 +1097,7 @@ class TimelineCanvas(QWidget):
         w, h = self.width(), self.height()
         p.fillRect(self.rect(), QColor(BG))
         self._header_hits, self._marker_hits, self._kf_hits, self._vol_hits = [], [], [], []
+        self._trans_hits = []
         self._missing: dict[str, bool] = {}       # stan plików liczony raz na rysowanie (stat na dysku)
         if self.seq is None:
             p.setPen(QColor(TEXT_DIM))
@@ -981,6 +1118,8 @@ class TimelineCanvas(QWidget):
                 if x1 < HEADER_W or x0 > w:
                     continue
                 self._paint_clip(p, row, c, x0, x1, y, accent)
+            if row.track.kind != "audio":
+                self._paint_transitions(p, row, y, w, accent)
             if row.track.locked:
                 p.fillRect(HEADER_W, y, w - HEADER_W, row.h - 1, QColor(0, 0, 0, 70))
         if rows and self.seq.tracks_of("audio"):
@@ -1016,6 +1155,37 @@ class TimelineCanvas(QWidget):
             p.fillRect(box, QColor(0, 0, 0, 200))
             p.setPen(QColor("white"))
             p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _paint_transitions(self, p: QPainter, row: Row, y: int, w: int, accent: QColor) -> None:
+        """Bloki przejść na cięciach ścieżki (i podświetlenie cięcia przy przeciąganiu kafelka)."""
+        for lft, rgt, tr_ in TR.pairs(row.track):
+            a, b = TR.window(lft, rgt, tr_)
+            xa, xb = self.t_to_x(a), self.t_to_x(b)
+            xc = self.t_to_x(rgt.start)
+            if xb - xa < TRANS_MIN_PX:
+                xa, xb = xc - TRANS_MIN_PX / 2, xc + TRANS_MIN_PX / 2
+            if xb < HEADER_W or xa > w:
+                continue
+            r = QRectF(xa, y + 2 + TITLE_H, xb - xa, row.h - 5 - TITLE_H)
+            sel = rgt.uid == self.trans_sel
+            p.fillRect(r, QColor(20, 20, 28, 150))
+            p.fillRect(r, QBrush(QColor(255, 255, 255, 60), Qt.BrushStyle.Dense6Pattern))
+            pen = QPen(accent if sel else QColor(255, 255, 255, 200), 2 if sel else 1)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
+            p.drawLine(r.topLeft(), r.bottomRight())           # „klepsydra” jak w Filmorze
+            p.drawLine(r.bottomLeft(), r.topRight())
+            if sel:
+                p.fillRect(QRectF(r.left(), r.top(), 3, r.height()), accent)
+                p.fillRect(QRectF(r.right() - 3, r.top(), 3, r.height()), accent)
+            self._trans_hits.append((r, rgt.uid, rgt.start))
+        if self._drop_cut is not None and self._drop_cut[0] == row.track.uid:
+            x = self.t_to_x(self._drop_cut[1])
+            glow = QColor(accent)
+            glow.setAlpha(110)
+            p.fillRect(QRectF(x - 6, y + 2, 12, row.h - 5), glow)
+            p.fillRect(QRectF(x - 1, y + 2, 2, row.h - 5), accent)
 
     def _is_missing(self, ref) -> bool:
         if ref is None:
@@ -1082,6 +1252,12 @@ class TimelineCanvas(QWidget):
                        self._small_fm.elidedText(label, Qt.TextElideMode.ElideRight, int(max(0, r.right() - tx - 4))))
         if TM.is_retimed(c) and not element:            # inny wzór: zmieniona prędkość / stopklatka / odwrócenie
             p.fillRect(body, QBrush(QColor(255, 255, 255, 34), Qt.BrushStyle.BDiagPattern))
+        if r.width() > 46 and (VFX.has_fx(c) or VF.has_color(c) or c.props.get("dim")):   # znaczek „fx”
+            fb = QRectF(r.right() - 22, r.y() + 2, 19, TITLE_H - 4)
+            p.fillRect(fb, QColor(0, 0, 0, 150))
+            p.setPen(QColor("#ffd43b"))
+            p.setFont(self._small)
+            p.drawText(fb, Qt.AlignmentFlag.AlignCenter, "fx")
         self._paint_anims(p, c, r)
         if c.audio_track is not None and row.track.kind == "audio" and not missing:
             self._paint_audio(p, c, r, body)
@@ -1089,7 +1265,10 @@ class TimelineCanvas(QWidget):
             p.fillRect(r, QColor(0, 0, 0, 90))
         p.restore()
         p.setBrush(Qt.BrushStyle.NoBrush)
-        if sel:
+        if c.uid == self._drop_clip:                   # cel upuszczanego efektu
+            p.setPen(QPen(accent, 3))
+            p.drawRect(r.adjusted(1.5, 1.5, -1.5, -1.5))
+        elif sel:
             p.setPen(QPen(QColor("white"), 2))
             p.drawRect(r.adjusted(1, 1, -1, -1))
         else:

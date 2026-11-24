@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QPushButton,
-                               QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
+                               QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from studio_hd.i18n import tr
 from studio_hd.ui.tips import set_tip
@@ -161,6 +161,10 @@ class VerticalDialog(QDialog):
         form.addRow(tr("Napis u góry"), self.top)
         form.addRow(tr("Napis na dole"), self.bottom)
         form.addRow(tr("Styl napisów"), self.style)
+        self.blur_bg = QCheckBox(tr("Rozmyte tło zamiast czarnych pasów"))
+        self.blur_bg.setChecked(True)
+        set_tip(self.blur_bg, "Rozmyte tło zamiast czarnych pasów")
+        form.addRow(self.blur_bg)
         self.name = QLineEdit(tr("{name} – Shorts").format(name=source_name))
         form.addRow(tr("Nazwa"), self.name)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -182,6 +186,7 @@ class VerticalDialog(QDialog):
             lab = self._rows.labelForField(w)
             if lab is not None:
                 lab.setVisible(cam)
+        self.blur_bg.setVisible(not cam)
         for w in (self.top, self.bottom, self.style):
             w.setVisible(not cam)
             lab = self._rows.labelForField(w)

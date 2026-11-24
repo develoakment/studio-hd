@@ -16,6 +16,7 @@ Funkcje są bez Qt-owych obiektów graficznych – używa ich kompozytor, podgl�
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from studio_hd.video import keyframes as KF
 from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track
@@ -134,7 +135,13 @@ def is_identity(seq: Sequence, c: Clip, pool: MediaPool | None) -> bool:
     if is_element(c) or is_retimed(c) or KF.has_kf(c):
         return False
     for k, v in c.props.items():
-        if k in ("volume", "rect", "muted") or v is None or v == {} or (k == "speed" and float(v) == 1.0):
+        # przejście (trans_in) zmienia obraz tylko w swoim oknie – to sprawdza kompozytor (layers_at)
+        if k in ("volume", "rect", "muted", "trans_in") or v is None or v == {} or v == [] or \
+                (k == "speed" and float(v) == 1.0):
+            continue
+        if k in ("fx", "color") and not any(f.get("on", f.get("enabled", True)) for f in v):
+            continue
+        if k == "dim" and not float(v):
             continue
         if k in VISUAL_DEFAULTS and (v == VISUAL_DEFAULTS[k] or _inactive(c, k)):
             continue
@@ -301,6 +308,41 @@ def fit_clip(seq: Sequence, c: Clip, pool: MediaPool | None, mode: str) -> None:
         w, h = cropped_size(c, pool)
         c.props["rect"] = fit_into(w, h, seq.width, seq.height, cover=(mode == "fill"))
     c.props["rot"] = 0.0
+
+
+@dataclass
+class Layer:
+    """Warstwa obrazu w chwili t: zwykły klip albo przejście (``clip`` = lewy, ``other`` = prawy, ``prog`` 0–1).
+    ``slot`` / ``other_slot`` – numer czytnika (dwa klipy z jednego pliku nie dzielą dekodera)."""
+    track: Track
+    clip: Clip
+    slot: int = 0
+    other: Clip | None = None
+    other_slot: int = 0
+    prog: float = 0.0
+    trans: dict | None = None
+
+
+def layers_at(seq: Sequence, t: int) -> list[Layer]:
+    """Jak ``visible_at``, ale z aktywnymi przejściami (dwa klipy jednej ścieżki) i numerami czytników."""
+    from studio_hd.video import transitions as TR
+    out: list[Layer] = []
+    for track in seq.tracks_of("video") + seq.tracks_of("overlay"):
+        if track.hidden:
+            continue
+        has_tr = any("trans_in" in c.props for c in track.clips)
+        act = TR.active_at(track, t) if has_tr else None
+        if act is not None:
+            lft, rgt, tr, prog = act
+            if is_visual(lft, track) and is_visual(rgt, track):
+                sl = TR.slots(track)
+                out.append(Layer(track, lft, sl.get(lft.uid, 0), rgt, sl.get(rgt.uid, 0), prog, tr))
+                continue
+        for c in track.clips:
+            if c.enabled and c.start <= t < c.end and is_visual(c, track):
+                out.append(Layer(track, c, TR.slots(track).get(c.uid, 0) if has_tr else 0))
+                break
+    return out
 
 
 def visible_at(seq: Sequence, t: int) -> list[tuple[Track, Clip]]:

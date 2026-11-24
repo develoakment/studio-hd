@@ -293,10 +293,43 @@ automatycznym profilem szumu; eksport głosu także do MP3 192 kb/s.
   czułość VAD do ustawienia, kompresor / korektor głosu, odszumianie z ręcznie wskazanym fragmentem szumu.
 - Testy: `test_video_audio.py` (21); cały zestaw 184.
 
-### Etap 7 – Przejścia i efekty (≈2 tyg.)
-- Przejścia: przenikanie, przez czerń/biel, przesunięcie, wipe, zoom, rozmycie, whip.
-- Efekty: **shake, flash, glitch, rozmycie** (+ rozmyte tło w szablonach pionowych).
-- Obecne filtry na klipach wideo + presety kolorystyczne.
+### Etap 7 – Przejścia i efekty ✅ zrobiony 2026-11-24
+Ustalenia z początku etapu: lista przejść z planu, domyślna długość 0,5 s; gdy za cięciem brakuje materiału –
+stopklatka (długość filmu bez zmian); najpierw efekty klipu, warstwa korekcyjna później; filtry: jasność, kontrast,
+nasycenie, ekspozycja, temperatura, odcień, cz-b, sepia, winieta, wyostrzenie, rozmycie + 8 presetów.
+- ✅ **Przejścia** (`video/transitions.py`): przenikanie, przez czerń, przez biel, przesunięcie (4 kierunki), wipe
+  (4 kierunki), zoom, rozmycie, whip (4 kierunki). Zapis `trans_in` na prawym klipie cięcia, okno wyśrodkowane
+  na cięciu, długość ≤ krótszy klip. Brak materiału = stopklatka (`src_time(extend=True)`). Dwa odczyty z jednego
+  pliku przez naprzemienne sloty czytników; `direct_frame` wyłączony w oknie. Dźwięk: przenikanie równej mocy.
+  Operacje edycji (podział, usuwanie, przesuwanie, przycinanie, prędkość, stopklatka) usuwają przejście, gdy
+  klipy przestają przylegać (`fix_transitions`, z cofaniem).
+- ✅ **Efekty klipu** (`video/vfx.py`): potrząśnięcie, błysk (moment, czas, powtarzanie, kolor), glitch (rozjechane
+  kanały + pasy), rozmycie; deterministyczne (ziarno z uid klipu), siła z klatkami kluczowymi (◆), kolejność na
+  liście = kolejność działania, wyłączanie pola wyboru.
+- ✅ **Kolor** (`video/vfilters.py`): filtry Grafiki na klatkach wideo – kanałowe złożone w jedną tablicę LUT
+  Pillow, mieszające w macierz 3×4, winieta jako maska Multiply; zgodne z `core/filters` (średnia różnica
+  < 2,5). Presety: Ciepły, Chłodny, Kino, Wyblakły, Żywy, Noc, Retro, Czarno-biały kontrast. Przyciemnienie klipu
+  (`dim`).
+- ✅ **Rozmyte tło**: szablon pionowy „Napis / gra / napis” ma pole *Rozmyte tło zamiast czarnych pasów*
+  (domyślnie włączone; ścieżka „Tło” z powiększoną, rozmytą, przyciemnioną kopią); dla dowolnego klipu –
+  *Rozmyte tło pod klipem* (menu Wideo, menu klipu, Właściwości → Wygląd).
+- ✅ **Interfejs**: zakładki *Przejścia* (15 kafelków z miniaturą, domyślna długość) i *Efekty* (4 efekty + 8
+  presetów koloru) – przeciąganie na cięcie / klip (podświetlenie celu) albo klik na zaznaczonym klipie. Na osi
+  blok przejścia na cięciu: zaznaczenie, ciągnięcie krawędzi = długość, Delete usuwa, dwuklik / menu – ustawienia.
+  Właściwości: grupy *Przejście*, *Efekty* (lista, parametry), *Kolor* (preset + 12 suwaków). Skrót
+  **Ctrl+Shift+T** – domyślne przejście na cięciach zaznaczonego klipu albo najbliższym głowicy. Znaczek „fx” na
+  klipie z efektami.
+- Sprawdzone na nagraniu 1080p60: przenikanie i whip na dwóch cięciach, shake, flash, glitch, preset Kino na
+  wszystkich klipach, Shorts z rozmytym tłem – klatki PNG obejrzane. Czas klatki w podglądzie ½: zwykły klip z Kino
+  + shake ~8 ms, w przejściu (2 klipy + Kino) mediana ~15–20 ms (pojedyncze przebiegi do 30–40 ms przy obciążonym
+  komputerze), Shorts z rozmytym tłem ~32 ms. Pełna klatka 1080p z Kino 45–50 ms, w przejściu 90–115 ms → eksport
+  15 s z kolorem na każdym klipie trwa ~64 s (NVENC; bez koloru działa szybka ścieżka).
+- Poprawki przy okazji: skala dekodowania zaokrąglana do 1/16 (animowana skala – shake, zoom – nie przebudowuje
+  co klatkę skalera PyAV), szerokość dekodowania wielokrotnością 8 (swscale przy innych szerokościach nie był
+  powtarzalny – podgląd ≠ eksport na krawędzi); filtry z macierzą ustawiają kanał alfa (bez tego obraz znikał).
+- Na później: **warstwa korekcyjna** (efekt / kolor na całą ścieżkę nad klipami), szybszy kolor w eksporcie 1080p
+  (np. macierz na YUV albo w wątkach), szybsze rozmyte tło w podglądzie, podgląd przejścia po najechaniu kafelka.
+- Testy: `test_video_fx.py` (28); cały zestaw 212.
 
 ### Etap 8 – Highlighty i Shortsy seryjnie (≈1,5 tyg.)
 - Znaczniki z etapu 2 → **lista zakresów** (początek/koniec, nazwa, kolor, notatka).

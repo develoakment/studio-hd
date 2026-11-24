@@ -5,7 +5,9 @@ Zasady jak w Filmorze/Camtasii:
   (chyba że wywołanie poda ``linked=False`` – w UI: Alt);
 - klipy na jednej ścieżce nie nachodzą na siebie: przesunięcie/przycięcie, które by to spowodowało, jest
   ograniczane do najbliższej dozwolonej pozycji albo odrzucane;
-- czasy są wyrównywane do klatek sekwencji.
+- czasy są wyrównywane do klatek sekwencji;
+- przejście (``props["trans_in"]`` klipu prawego, etap 7) żyje tylko, dopóki lewy sąsiad jest ten sam i przylega –
+  każda operacja kończy się ``fix_transitions``.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from fractions import Fraction
 from studio_hd.video import keyframes as KF
 from studio_hd.video import presets as P
 from studio_hd.video import timemap as TM
+from studio_hd.video import transitions as TR
 from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track, frame_ticks, new_uid, s_to_ticks, snap_to_frame
 
 MARKER_COLORS = ["#ffd400", "#ff5c5c", "#4ad66d", "#4aa3ff", "#c77dff", "#ff9f43"]
@@ -76,6 +79,8 @@ def split(seq: Sequence, t: int, uids=None) -> list[str]:
     targets = with_linked(seq, uids) if uids else None
     new_links: dict[str, str] = {}
     created: list[str] = []
+    before = trans_pairs(seq)
+    renamed: dict[str, str] = {}
     for track in seq.tracks:
         if track.locked:
             continue
@@ -94,8 +99,11 @@ def split(seq: Sequence, t: int, uids=None) -> list[str]:
             P.split_anims(c, right, off)
             c.props.pop("fade_out", None)           # wejście zostaje na lewej części, wyjście na prawej
             right.props.pop("fade_in", None)
+            right.props.pop("trans_in", None)       # przejście zostaje na początku lewej części
+            renamed[c.uid] = right.uid              # klip za cięciem ma teraz z lewej prawą część
             track.clips.append(right)
             created.append(right.uid)
+    fix_transitions(seq, before, renamed)
     return created
 
 
@@ -105,6 +113,7 @@ def delete(seq: Sequence, uids, ripple: bool = False, linked: bool = True) -> in
     """Usuwa klipy. ``ripple`` – kolejne klipy na tych ścieżkach przesuwają się w lewo i zamykają lukę."""
     targets = with_linked(seq, uids, linked)
     removed = 0
+    before = trans_pairs(seq)
     for track in seq.tracks:
         if track.locked:
             continue
@@ -117,6 +126,7 @@ def delete(seq: Sequence, uids, ripple: bool = False, linked: bool = True) -> in
             for c in track.clips:
                 shift = sum(g.duration for g in gone if g.end <= c.start)
                 c.start -= shift
+    fix_transitions(seq, before)
     return removed
 
 
@@ -136,6 +146,7 @@ def close_gap(seq: Sequence, track_uid: str, t: int) -> int:
     for c in clips:
         if c.start >= nxt.start:
             c.start -= gap
+    fix_transitions(seq)
     return gap
 
 
@@ -193,12 +204,14 @@ def move(seq: Sequence, uids, dt: int, dtrack: int = 0, linked: bool = True, dtr
         placements[uid] = (dest, c.start + dt)
     if not can_place(seq, placements):
         return False
+    before = trans_pairs(seq)
     for uid, (dest, start) in placements.items():
         track, c = find_clip(seq, uid)
         c.start = start
         if dest is not track:
             track.clips.remove(c)
             dest.clips.append(c)
+    fix_transitions(seq, before)
     return True
 
 
@@ -245,6 +258,7 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
                 delta = max(delta, prev_end - k.start)
         if delta == 0:
             return False
+        before = trans_pairs(seq)
         for u in group:
             t2, k = find_clip(seq, u)
             old_end = k.end
@@ -255,6 +269,7 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
                 _shift_after(t2, k, old_end, -delta)
             else:
                 k.start += delta
+        fix_transitions(seq, before)
         return True
     if edge == "end":
         delta = new_time - c.end                # >0 wydłuża
@@ -270,6 +285,7 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
                     delta = min(delta, next_start - k.end)
         if delta == 0:
             return False
+        before = trans_pairs(seq)
         for u in group:
             t2, k = find_clip(seq, u)
             old_end = k.end
@@ -278,6 +294,7 @@ def trim(seq: Sequence, uid: str, edge: str, new_time: int, pool: MediaPool | No
                 for o in t2.clips:
                     if o.uid != k.uid and o.start >= old_end:
                         o.start += delta
+        fix_transitions(seq, before)
         return True
     raise ValueError(edge)
 
@@ -406,6 +423,7 @@ def set_speed(seq: Sequence, uids, sp: float, pool: MediaPool | None = None) -> 
         if track.overlaps(c.start, c.start + new_len, ignore=moving | {c.uid}):
             return False
         plan.append((c, new_len))
+    before = trans_pairs(seq)
     for c, new_len in plan:
         old_len = c.duration
         TM.apply_speed(c, sp, new_len)
@@ -413,6 +431,7 @@ def set_speed(seq: Sequence, uids, sp: float, pool: MediaPool | None = None) -> 
         if full is not None and c.src_out > full:       # zaokrąglenie nie może wyjść poza plik
             c.src_out = full
         KF.scale_kf(c, new_len / old_len if old_len else 1.0)
+    fix_transitions(seq, before)
     return True
 
 
@@ -464,7 +483,7 @@ def freeze_frame(seq: Sequence, t: int, uids=None, pool: MediaPool | None = None
     src0 = int(int(Fraction(src) / fr) * fr)
     src1 = src0 + max(1, int(round(fr)))
     props = {k: copy.deepcopy(v) for k, v in c.props.items()
-             if k not in TM.TIME_KEYS and k not in P.ANIM_KEYS and k != "kf"}
+             if k not in TM.TIME_KEYS and k not in P.ANIM_KEYS and k not in ("kf", "trans_in")}
     props.update(rect=clip_rect(seq, c, pool, t), rot=clip_rot(c, t), opacity=clip_opacity(c, t),
                  crop=crop_of(c, t), speed=0.0, hold=hold)
     linked_tracks = {track.uid}
@@ -479,6 +498,7 @@ def freeze_frame(seq: Sequence, t: int, uids=None, pool: MediaPool | None = None
                     o.start += hold
     f = Clip(new_uid(), c.media, t, src0, src1, "video", "", c.name, True, props)
     track.clips.append(f)
+    fix_transitions(seq)
     return f.uid
 
 
@@ -564,3 +584,210 @@ def set_fades(c: Clip, fade_in: int | None = None, fade_out: int | None = None) 
             c.props[key] = v
         else:
             c.props.pop(key, None)
+
+
+# ---------------------------------------------------------------- przejścia (etap 7)
+
+def trans_pairs(seq: Sequence) -> dict[str, str]:
+    """Ważne przejścia: uid klipu prawego → uid lewego sąsiada."""
+    return {r.uid: lft.uid for t in seq.tracks if t.kind != "audio" for lft, r, _tr in TR.pairs(t)}
+
+
+def fix_transitions(seq: Sequence, before: dict[str, str] | None = None,
+                    renamed: dict[str, str] | None = None) -> int:
+    """Usuwa przejścia bez sensu: brak przylegającego lewego klipu albo inny sąsiad niż przed operacją
+    (``before`` z ``trans_pairs``; ``renamed`` – lewy klip podzielony, sąsiadem jest jego prawa część).
+    Długość przycina do ``transitions.max_dur``. Zwraca liczbę usuniętych."""
+    renamed = renamed or {}
+    removed = 0
+    for track in seq.tracks:
+        ends: dict[int, Clip] = {}
+        for c in track.clips:
+            ends.setdefault(c.end, c)
+        for c in track.clips:
+            tr = c.props.get("trans_in")
+            if tr is None:
+                continue
+            lft = ends.get(c.start)
+            ok = track.kind != "audio" and TR.trans_of(c) is not None and lft is not None and lft is not c
+            if ok and before is not None and c.uid in before:
+                ok = renamed.get(before[c.uid], before[c.uid]) == lft.uid
+            if not ok:
+                c.props.pop("trans_in", None)
+                removed += 1
+                continue
+            mx = TR.max_dur(lft, c)
+            if int(tr["dur"]) > mx:
+                if mx < 2:
+                    c.props.pop("trans_in", None)
+                    removed += 1
+                else:
+                    c.props["trans_in"] = dict(tr, dur=int(mx))
+    return removed
+
+
+def cuts(track: Track) -> list[tuple[Clip, Clip]]:
+    """Cięcia ścieżki obrazu: pary (lewy, prawy) przylegających klipów."""
+    if track.kind == "audio":
+        return []
+    starts = {c.start: c for c in track.clips}
+    return sorted(((c, starts[c.end]) for c in track.clips if c.end in starts and starts[c.end] is not c),
+                  key=lambda lr: lr[1].start)
+
+
+def cut_near(seq: Sequence, t: int, tolerance: int, track_uid: str | None = None):
+    """Najbliższe cięcie (ścieżka, lewy, prawy) w zasięgu ``tolerance`` od ``t`` (odblokowane ścieżki obrazu)."""
+    best = None
+    for track in seq.tracks:
+        if track.kind == "audio" or track.locked or (track_uid and track.uid != track_uid):
+            continue
+        for lft, rgt in cuts(track):
+            d = abs(rgt.start - t)
+            if d <= tolerance and (best is None or d < best[0]):
+                best = (d, track, lft, rgt)
+    return best[1:] if best else None
+
+
+def add_transition(seq: Sequence, track_uid: str, cut: int, kind: str = TR.DEFAULT_KIND, dur: int | None = None,
+                   direction: str = "") -> str | None:
+    """Przejście na cięciu ``cut`` ścieżki (zastępuje istniejące). Zwraca uid klipu prawego albo None."""
+    track = next((t for t in seq.tracks if t.uid == track_uid), None)
+    if track is None or track.locked or kind not in TR.KINDS:
+        return None
+    pair = next(((lft, r) for lft, r in cuts(track) if r.start == cut), None)
+    if pair is None:
+        return None
+    lft, rgt = pair
+    d = s_to_ticks(TR.DEFAULT_DUR_S) if dur is None else int(dur)
+    d = min(snap_to_frame(d, seq.fps), TR.max_dur(lft, rgt))
+    if d < 2 * _min_len(seq):
+        return None
+    tr = {"kind": kind, "dur": int(d)}
+    if TR.KINDS[kind].dirs:
+        tr["dir"] = direction if direction in TR.DIRS else TR.DEFAULT_DIR
+    rgt.props["trans_in"] = tr
+    return rgt.uid
+
+
+def set_transition(seq: Sequence, right_uid: str, **fields) -> bool:
+    """Zmiana rodzaju / długości (ticki, przycięte do dozwolonej) / kierunku istniejącego przejścia."""
+    track, c = find_clip(seq, right_uid)
+    if c is None or TR.trans_of(c) is None or track.locked:
+        return False
+    tr = dict(c.props["trans_in"])
+    if fields.get("kind") in TR.KINDS:
+        tr["kind"] = fields["kind"]
+    if fields.get("dur") is not None:
+        lft = TR.left_of(track, c)
+        mx = TR.max_dur(lft, c) if lft is not None else int(tr["dur"])
+        tr["dur"] = int(max(2 * _min_len(seq), min(snap_to_frame(int(fields["dur"]), seq.fps), mx)))
+    if fields.get("dir") in TR.DIRS:
+        tr["dir"] = fields["dir"]
+    if TR.KINDS[tr["kind"]].dirs:
+        tr.setdefault("dir", TR.DEFAULT_DIR)
+    else:
+        tr.pop("dir", None)
+    c.props["trans_in"] = tr
+    return True
+
+
+def remove_transition(seq: Sequence, right_uid: str) -> bool:
+    track, c = find_clip(seq, right_uid)
+    if c is None or "trans_in" not in c.props or (track is not None and track.locked):
+        return False
+    c.props.pop("trans_in", None)
+    return True
+
+
+def default_transitions(seq: Sequence, uids, t: int, tolerance: int, kind: str = TR.DEFAULT_KIND,
+                        dur: int | None = None) -> list[str]:
+    """„Dodaj domyślne przejście”: na cięciach na początku i końcu zaznaczonych klipów obrazu, a bez zaznaczenia –
+    na cięciu najbliższym głowicy. Zwraca uid klipów prawych."""
+    done: list[str] = []
+    sel = set(uids or ())
+    targets: list[tuple[Track, int]] = []
+    if sel:
+        for track in seq.tracks:
+            if track.kind == "audio" or track.locked:
+                continue
+            for lft, rgt in cuts(track):
+                if lft.uid in sel or rgt.uid in sel:
+                    targets.append((track, rgt.start))
+    if not targets:
+        hit = cut_near(seq, t, tolerance)
+        if hit is not None:
+            targets.append((hit[0], hit[2].start))
+    for track, cut in targets:
+        r = add_transition(seq, track.uid, cut, kind, dur)
+        if r and r not in done:
+            done.append(r)
+    return done
+
+
+# ---------------------------------------------------------------- efekty, kolor, rozmyte tło (etap 7)
+
+def visual_clips(seq: Sequence, uids) -> list[Clip]:
+    """Zaznaczone klipy obrazu (bez połączonych dźwięków) na odblokowanych ścieżkach."""
+    sel = set(uids or ())
+    return [c for t, c in all_clips(seq) if c.uid in sel and t.kind != "audio" and not t.locked
+            and c.stream in ("video", "element")]
+
+
+def add_effect(seq: Sequence, uids, kind: str) -> int:
+    from studio_hd.video import vfx as VFX
+    if kind not in VFX.FX:
+        return 0
+    n = 0
+    for c in visual_clips(seq, uids):
+        VFX.add_fx(c, kind)
+        n += 1
+    return n
+
+
+def apply_color_preset(seq: Sequence, uids, name: str) -> int:
+    from studio_hd.video import vfilters as VF
+    n = 0
+    for c in visual_clips(seq, uids):
+        if c.stream == "video":
+            VF.apply_preset(c, name)
+            n += 1
+    return n
+
+
+BLUR_BG_AMOUNT = 40.0       # promień rozmycia tła (px sekwencji)
+BLUR_BG_DIM = 30.0          # przyciemnienie tła (%)
+
+
+def blur_background_props(seq: Sequence, c: Clip, pool: MediaPool | None) -> dict:
+    """Ustawienia kopii klipu jako rozmytego tła: wypełnia kadr (cover), rozmyte i przyciemnione."""
+    from studio_hd.video.transform import cover_crop, source_size
+    props = {k: copy.deepcopy(v) for k, v in c.props.items() if k in TM.TIME_KEYS or k == "trans_in"}
+    sw, sh = source_size(c, pool)
+    props["crop"] = cover_crop(sw, sh, [0, 0, 1, 1], seq.width, seq.height)
+    props["rect"] = [0.0, 0.0, float(seq.width), float(seq.height)]
+    props["fx"] = [{"kind": "blur", "on": True, "amount": BLUR_BG_AMOUNT}]
+    props["dim"] = BLUR_BG_DIM
+    return props
+
+
+def add_blur_background(seq: Sequence, uids, pool: MediaPool | None = None) -> list[str]:
+    """Pod zaznaczonymi klipami wideo – ich kopia jako rozmyte tło (zamiast czarnych pasów) na ścieżce wideo
+    poniżej (wolnej albo nowej „Tło”). Zwraca uid nowych klipów."""
+    out = []
+    for c in visual_clips(seq, uids):
+        if c.stream != "video":
+            continue
+        track, _c = find_clip(seq, c.uid)
+        vids = seq.tracks_of("video")
+        below = vids[:vids.index(track)] if track in vids else vids
+        dest = next((t for t in reversed(below) if not t.locked and not t.overlaps(c.start, c.end)), None)
+        if dest is None:
+            dest = Track(new_uid(), "video", "Tło")
+            first = track if track.kind == "video" else vids[0]
+            seq.tracks.insert(seq.tracks.index(first), dest)
+        bg = Clip(new_uid(), c.media, c.start, c.src_in, c.src_out, "video", "", (c.name or "") + " – tło", True,
+                  blur_background_props(seq, c, pool))
+        dest.clips.append(bg)
+        out.append(bg.uid)
+    fix_transitions(seq)
+    return out

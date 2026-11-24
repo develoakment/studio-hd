@@ -7,7 +7,10 @@ przeskakują do poprzedniej / następnej. Gdy właściwość ma klatki, każda z
 albo aktualizuje klatkę w głowicy (auto-klucz); bez klatek zmienia się wartość stała.
 
 Grupa „Dźwięk” (etap 6) – dla klipu audio i dla klipu wideo z połączonym dźwiękiem (zmiany dotyczą wszystkich
-jego klipów dźwięku): głośność w dB (z obwiednią ◆), panorama, wejście/wyjście, odszumianie, normalizacja."""
+jego klipów dźwięku): głośność w dB (z obwiednią ◆), panorama, wejście/wyjście, odszumianie, normalizacja.
+
+Etap 7: grupy „Przejście” (zaznaczone przejście na osi – wtedy tylko ona), „Efekty” i „Kolor”
+(``fx_inspector.py``), w „Wyglądzie” przyciemnienie i „Rozmyte tło pod klipem”."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -18,6 +21,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
+from studio_hd.ui.video.fx_inspector import ColorGroup, EffectsGroup, TransitionGroup
 from studio_hd.ui.widgets import ColorButton, SliderSpin
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
@@ -69,6 +73,8 @@ class ClipInspector(QWidget):
         self.empty.setWordWrap(True)
         self.empty.setStyleSheet("color:#9a9aab;")
         lay.addWidget(self.empty)
+        self.g_trans = TransitionGroup(ws)
+        lay.addWidget(self.g_trans)
 
         # ---- napis
         self.g_text = QGroupBox(tr("Napis"))
@@ -258,7 +264,22 @@ class ClipInspector(QWidget):
         srow.addWidget(self.shadow_blur)
         srow.addWidget(self.shadow_op)
         lf.addRow("", srow)
+        self.dim = SliderSpin(0, 100, 1, 0, " %")
+        set_tip(self.dim.spin, "Przyciemnienie klipu")
+        set_tip(self.dim.slider, "Przyciemnienie klipu")
+        self.dim.slider.setMinimumWidth(60)
+        self.dim.value_changed.connect(lambda v: self._edit("dim", lambda c: c.props.__setitem__("dim", round(v, 1))
+                                                            if v > 0 else c.props.pop("dim", None)))
+        lf.addRow(tr("Przyciemnienie"), self.dim)
+        self.b_blur_bg = QPushButton(icon("layers"), tr("Rozmyte tło pod klipem"))
+        set_tip(self.b_blur_bg, "Rozmyte tło pod klipem")
+        self.b_blur_bg.clicked.connect(lambda: self.ws.add_blur_background())
+        lf.addRow(self.b_blur_bg)
         lay.addWidget(self.g_look)
+        self.g_fx = EffectsGroup(ws)
+        lay.addWidget(self.g_fx)
+        self.g_color = ColorGroup(ws)
+        lay.addWidget(self.g_color)
 
         # ---- dźwięk
         self.audio_uids: list[str] = []
@@ -425,6 +446,8 @@ class ClipInspector(QWidget):
             finally:
                 self._loading = False
         c = self.clip()
+        if c is not None and self.g_fx.isVisible():
+            self.g_fx.refresh_time()
         if c is None or not KF.has_kf(c):
             return
         if any(w.hasFocus() for w in (self.x, self.y, self.scale.spin, self.rot.spin, self.opacity.spin, *self.crop)):
@@ -516,11 +539,23 @@ class ClipInspector(QWidget):
         return edit.find_clip(self.ws.seq, self.uid)[1]
 
     def refresh(self) -> None:
+        groups = (self.g_text, self.g_pos, self.g_crop, self.g_look, self.g_anim, self.g_speed, self.g_fx,
+                  self.g_color)
+        trans = self.ws.selected_transition() if self.ws.doc is not None else None
+        self.g_trans.setVisible(trans is not None)
+        if trans is not None:                        # zaznaczone przejście: tylko jego ustawienia
+            self.uid, self.audio_uids = None, []
+            self.title.setText(tr("Przejście"))
+            self.empty.setVisible(False)
+            self.g_audio.setVisible(False)
+            for g in groups:
+                g.setVisible(False)
+            self.g_trans.load(trans)
+            return
         c = self.ws.selected_visual_clip() if self.ws.doc is not None else None
         self.uid = c.uid if c is not None else None
         audio = self.ws.selected_audio_clips() if self.ws.doc is not None else []
         self.audio_uids = [a.uid for a in audio]
-        groups = (self.g_text, self.g_pos, self.g_crop, self.g_look, self.g_anim, self.g_speed)
         self.empty.setVisible(c is None and not audio)
         self.g_audio.setVisible(bool(audio))
         if audio:
@@ -542,6 +577,12 @@ class ClipInspector(QWidget):
             self.g_pos.setVisible(True)
             self.g_anim.setVisible(True)
             self.g_speed.setVisible(not el)
+            self.g_fx.setVisible(True)
+            self.g_fx.load(c)
+            self.g_color.setVisible(not el)
+            if not el:
+                self.g_color.load(c)
+            self.dim.set_value(float(c.props.get("dim", 0) or 0))
             if txt is not None:
                 if self.text.toPlainText() != txt["props"].get("text", "") and not self.text.hasFocus():
                     self.text.setPlainText(txt["props"].get("text", ""))

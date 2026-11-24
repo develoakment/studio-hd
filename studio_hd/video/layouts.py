@@ -3,6 +3,8 @@
 1. *Kamerka u góry / gra na dole* – ten sam plik użyty dwa razy: u góry kadr kamerki (prostokąt kamerki
    zapisany w medium – ustawiasz go raz), na dole gra przycięta do pozostałego miejsca.
 2. *Napis u góry / gra na środku / napis na dole* – gra na całą szerokość, dwa napisy przez cały film.
+   Opcja ``blur_bg`` (etap 7): zamiast czarnych pasów pod grą jej kopia na ścieżce „Tło” – wypełnia kadr,
+   rozmyta i przyciemniona (``edit.blur_background_props``).
 
 Dźwięk, znaczniki i zakres I/O są kopiowane; klipy dostają nowe uid (z zachowaniem połączeń obraz–dźwięk).
 """
@@ -39,7 +41,8 @@ def _game_clips(seq: Sequence) -> list[tuple[Track, Clip]]:
 
 def vertical_sequence(src: Sequence, pool: MediaPool, template: str, name: str = "",
                       size: tuple[int, int] = VERTICAL_SIZE, facecam_share: float = FACECAM_SHARE,
-                      top_text: str = "TYTUŁ", bottom_text: str = "", title_style: dict | None = None) -> Sequence:
+                      top_text: str = "TYTUŁ", bottom_text: str = "", title_style: dict | None = None,
+                      blur_bg: bool = False) -> Sequence:
     """Nowa sekwencja pionowa z klipów sekwencji ``src`` według szablonu (``TEMPLATES``)."""
     if template not in TEMPLATES:
         raise ValueError(template)
@@ -48,6 +51,7 @@ def vertical_sequence(src: Sequence, pool: MediaPool, template: str, name: str =
     out.markers = copy.deepcopy(src.markers)
     out.in_point, out.out_point = src.in_point, src.out_point
     links: dict[str, str] = {}
+    bg = out.add_track("video", "Tło") if blur_bg and template == "titles" else None
     game = out.add_track("video", "Gra")
     cam = out.add_track("overlay", "Kamerka") if template == "facecam" else None
     top_h = round(H * facecam_share) if template == "facecam" else 0
@@ -68,6 +72,13 @@ def vertical_sequence(src: Sequence, pool: MediaPool, template: str, name: str =
         for k in ("rect", "rot", "crop"):                    # układ pionowy ustawia geometrię od nowa
             KF.clear_kf(g, k)
         game.clips.append(g)
+        if bg is not None:
+            from studio_hd.video.edit import blur_background_props
+            b = _copy_clip(c, {})
+            b.link = ""                                      # tło to osobny klip (bez dźwięku)
+            b.name = (c.name or "") + " – tło"
+            b.props = blur_background_props(out, c, pool)
+            bg.clips.append(b)
         if cam is not None:
             ref = pool.get(c.media)
             fc = (ref.facecam if ref is not None and ref.facecam else None) or DEFAULT_FACECAM

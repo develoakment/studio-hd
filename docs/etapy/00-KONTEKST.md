@@ -4,7 +4,7 @@ Ten plik czyta **każdy nowy czat** przed rozpoczęciem etapu. Razem z plikiem e
 zastępuje historię poprzednich rozmów. Plan ogólny i decyzje: `docs/PLAN-montaz-wideo.md`
 (tabela „Ustalenia” w sekcji 1 jest wiążąca).
 
-Stan na 2026-11-23: etapy 0–6 zrobione (commit etapu 6: „Tryb Wideo, etap 6: audio…”), 184 testów przechodzi.
+Stan na 2026-11-24: etapy 0–7 zrobione (commit etapu 7: „Tryb Wideo, etap 7: przejścia, efekty i kolor”), 212 testów przechodzi.
 
 ---
 
@@ -34,7 +34,7 @@ Stan na 2026-11-23: etapy 0–6 zrobione (commit etapu 6: „Tryb Wideo, etap 6:
 - Każdy etap kończy się aktualizacją jego sekcji w `docs/PLAN-montaz-wideo.md` (✅ + co zrobiono +
   liczba testów), tak jak etapy 0–4.
 
-## 3. Architektura (stan po etapie 6)
+## 3. Architektura (stan po etapie 7)
 
 ```
 studio_hd/video/                    (logika, bez widżetów)
@@ -53,7 +53,12 @@ studio_hd/video/                    (logika, bez widżetów)
   presets.py    animacje wejścia/wyjścia/w trakcie (10 presetów tekstu), anim_at → dx/dy/scale/rot/opacity/
                 blur/glow/reveal
   elements.py   elementy Studio-HD jako klipy (napis/obraz/kształt), ElementRenderer (działa w wątkach)
-  layouts.py    szablony pionowe 9:16 (vertical_sequence)
+  layouts.py    szablony pionowe 9:16 (vertical_sequence; blur_bg=True – ścieżka „Tło” z rozmytą kopią)
+  transitions.py przejścia na cięciach: KINDS (8 rodzajów), okno, pary, sloty dekoderów, compose (Qt),
+                xfade_windows (przenikanie dźwięku), miniatury
+  vfx.py        efekty klipu props["fx"]: shake / flash / glitch / blur (deterministyczne, parametry z klatkami
+                kluczowymi fx.<i>.<param>), edycja listy z przemapowaniem klatek
+  vfilters.py   filtry koloru Grafiki na klatkach wideo (LUT Pillow + macierz 3×4 + winieta Multiply), 8 presetów
   sync.py       synchronizacja dwóch nagrań po dźwięku
   audiofx.py    dB, wejście/wyjście, panorama, obwiednia, ducking (VAD), LUFS (BS.1770), true-peak,
                 ogranicznik, NormalizedSource, odszumianie (Denoiser, build_denoised → FLAC w cache)
@@ -67,6 +72,8 @@ studio_hd/ui/video/
   preview_edit.py   PreviewEditor – przesuwanie/skala/kadr/obrót klipów na podglądzie
   inspector.py      ClipInspector – panel „Właściwości”
   titles_panel.py   zakładka „Tytuły” – napis z animacją jednym kliknięciem
+  fx_browser.py     zakładki „Przejścia” i „Efekty” – kafelki z miniaturą, przeciąganie (FX_MIME) i klik
+  fx_inspector.py   grupy Właściwości: Przejście, Efekty (lista + parametry), Kolor (preset + 12 suwaków)
   export_dialog.py, layout_dialog.py, markers_panel.py, keymap.py (skróty Filmora/Camtasia), visuals.py
 ```
 
@@ -103,6 +110,14 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   Kolejność `seq.tracks`: rysowanie od dołu do góry według `visible_at`.
 - `Sequence`: rozmiar, fps (`fps_num/fps_den`), `sample_rate`, ścieżki, `markers` (lista dictów
   `{"uid","time","name","color","note"}`), `in_point/out_point`.
+- Etap 7: `trans_in = {"kind", "dur", "dir"}` na **prawym** klipie cięcia (dwa przylegające klipy jednej
+  ścieżki); okno `[cut − dur/2, cut − dur/2 + dur)`, długość ≤ krótszy klip. Brak materiału za cięciem =
+  stopklatka (`timemap.src_time(c, t, extend=True)`), długość filmu się nie zmienia. Operacje w `edit.py`
+  (split / delete / move / trim / speed…) wołają `fix_transitions` – przejście znika, gdy klipy przestają
+  przylegać. `fx = [{"kind", "on", …parametry}]` (kolejność = kolejność działania), `color` = lista filtrów
+  w formacie Grafiki (`core/filters`), `dim` (0–100, przyciemnienie). Edycja: `edit.add_transition /
+  set_transition / remove_transition / default_transitions / add_effect / apply_color_preset /
+  add_blur_background`.
 - `MediaRef.facecam` – prostokąt kamerki w nagraniu (ułamki), zapisywany w projekcie.
 - Projekt `.shd` (zip) – `core/project.py`; sekwencje i pula mediów w JSON; obrazy elementów pakowane do
   `assets/`. Nagrania wideo są **linkowane**, nie kopiowane.
@@ -125,6 +140,13 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   `ElementRenderer.render_anim` (osobny bufor LRU 256: odsłonięte znaki/słowa, 5 poziomów rozmycia).
   `VideoReader.frame(..., backward=True)` – bufor „wstecz” dla klipów odwróconych. `AudioMixer` przepróbkowuje
   klipy ze zmienioną prędkością (`_retimed`), stopklatka = cisza, `volume` z klatek per próbka.
+- Etap 7: `transform.layers_at(seq, t)` → lista `Layer` (klip, slot dekodera, druga strona przejścia, postęp).
+  W oknie przejścia obie strony rysowane do osobnych buforów i składane `TR.compose`; dwa odczyty z jednego
+  pliku idą przez naprzemienne **sloty** czytników (klucz `(media, track.uid, slot)`). `direct_frame` jest
+  wyłączony w oknie przejścia. Kolor: `VF.apply` na tablicy klatki (LUT + macierz, ~2–4 ms przy 960×540),
+  winieta i błysk/`dim` jako nakładka Qt; glitch na tablicy, shake/blur w geometrii. Dźwięk: przenikanie
+  równej mocy (cos/sin) w oknie przejścia na bezwzględnej siatce próbek (`TR.xfade_windows`).
+  `is_identity` pomija `trans_in`, puste/wyłączone `fx`/`color` i `dim == 0`.
 - Podgląd: `Player` – RenderWorker w QThread, „wygrywa najnowsze żądanie”; zegarem jest dźwięk.
 - Eksport: `export_sequence(ExportJob)` w osobnym wątku; kolejność koderów NVENC → AMF → QSV → x264 →
   Media Foundation; konwersja do NV12 macierzą BT.709. Plik powstaje jako `.part.mp4`.
@@ -145,17 +167,20 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - Akcje trybu Wideo definiowane w `keymap.py` (`KEYS`: id → (etykieta, skrót Filmora, skrót Camtasia)) i
   tworzone w `VideoWorkspace` (`self.actions_by_id[id]`). Ikony: `studio_hd/ui/icons.py` (nazwy jak „shape”,
   „phone”, „waves” – sprawdź, czy ikona istnieje, zanim jej użyjesz).
-- Panele boczne trybu Wideo: zakładki `ws.side` (Właściwości, Znaczniki, Tytuły).
+- Panele boczne trybu Wideo: zakładki `ws.side` (Właściwości, Znaczniki, Tytuły, Przejścia, Efekty).
 - Etap 5: wszystko, co rysuje albo edytuje geometrię klipu w UI, liczy w czasie głowicy (`ws._t()`):
   `PreviewEditor._geom`, `ClipInspector._load_timed` (odświeżane przy ruchu głowicy przez `refresh_time`).
   Zaznaczony romb klatki na osi: `timeline.kf_sel` – akcja „Usuń klip” usuwa wtedy klatkę.
 - Etap 6: `timeline.anchor` – ostatnio kliknięty klip; gdy to klip dźwięku, Właściwości pokazują tylko
   grupę *Dźwięk* tego klipu (`ws.selected_audio_clips()`), choć zaznaczona jest cała połączona para.
+- Etap 7: zaznaczone przejście na osi – `timeline.trans_sel` (uid prawego klipu); Właściwości pokazują wtedy tylko
+  grupę *Przejście*, Delete usuwa przejście. Upuszczenie kafelka (`FX_MIME`) → `timeline.fx_dropped` →
+  `ws._on_fx_drop`. W testach nie zamykaj okna `w.close()` po zmianach – otwiera pytanie o zapis i test wisi.
 - Styl kodu: komentarze i docstringi po polsku, krótkie; `from __future__ import annotations`.
 
 ## 4. Testy i sprawdzanie
 
-- `python -m pytest -q` (ok. 5 min, 184 testy po etapie 6). Pełny zestaw uruchamiaj w tle i zapisuj log do
+- `python -m pytest -q` (ok. 5–13 min, 212 testów po etapie 7). Pełny zestaw uruchamiaj w tle i zapisuj log do
   pliku: `python -m pytest -q -p no:cacheprovider > log 2>&1`.
 - `tests/conftest.py` ustawia tymczasowe `STUDIOHD_DATA` i `STUDIOHD_NO_AUDIO=1`.
   **Nigdy nie dotykaj prawdziwej biblioteki użytkownika** – skrypty poza testami też ustawiają
@@ -178,6 +203,12 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   scratchpadu i uruchom `python plik.py`.
 - Konsola pokazuje polskie znaki jako krzaki – pliki są w UTF-8, to tylko wyświetlanie.
 - Git ostrzega o LF→CRLF – nieszkodliwe.
+
+- swscale (PyAV `reformat`) przy szerokości docelowej niebędącej wielokrotnością 8 daje **niepowtarzalne** piksele
+  na krawędzi (dwa dekodery tej samej klatki różnią się do ~60). Kompozytor dekoduje więc w szerokości
+  wielokrotności 8 i skali zaokrąglonej do 1/16 (etap 7) – nie zmieniaj tego bez testu determinizmu.
+- Pillow trzyma obraz RGB w 4 bajtach; `convert("RGB", macierz)` zostawia w czwartym 0 → `tobytes("raw", "RGBX")`
+  daje przezroczystą klatkę. `vfilters.apply` ustawia alfę 255 (test presetów to sprawdza).
 
 ## 6. Jak prowadzić etap (lista kontrolna)
 

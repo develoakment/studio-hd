@@ -262,6 +262,19 @@ class VideoWorkspace(QWidget):
         self.titles = TitlesPanel()
         self.titles.preset_chosen.connect(self.add_animated_text)
         self.side.addTab(self.titles, icon("text"), tr("Tytuły"))
+        from studio_hd.ui.video.fx_browser import EffectsPanel, TransitionsPanel
+        try:
+            self.trans_dur_s = float(self.settings.value("video/trans_dur", 0.5) or 0.5)
+        except (TypeError, ValueError):
+            self.trans_dur_s = 0.5
+        self.transitions = TransitionsPanel(self.trans_dur_s)
+        self.transitions.chosen.connect(lambda k, d: self.apply_transition(k, d))
+        self.transitions.duration_changed.connect(self._set_trans_dur)
+        self.side.addTab(self.transitions, icon("magic"), tr("Przejścia"))
+        self.effects = EffectsPanel()
+        self.effects.effect_chosen.connect(lambda k: self.apply_effect(k))
+        self.effects.color_chosen.connect(lambda n: self.apply_color(n))
+        self.side.addTab(self.effects, icon("sparkles"), tr("Efekty"))
         self.preview_editor = PreviewEditor(self.preview, self)
         self.preview_editor.text_edit_requested.connect(self._edit_text)
         top.addWidget(self.side)
@@ -291,6 +304,8 @@ class VideoWorkspace(QWidget):
         t.context_requested.connect(self._context_menu)
         t.media_dropped.connect(self._on_drop)
         t.marker_activated.connect(self.rename_marker)
+        t.fx_dropped.connect(self._on_fx_drop)
+        t.transition_activated.connect(lambda _u: self.side.setCurrentWidget(self.inspector))
         t.selection_changed.connect(self._update_actions)
         t.selection_changed.connect(self.inspector.refresh)
         t.selection_changed.connect(self.preview.update)
@@ -358,6 +373,8 @@ class VideoWorkspace(QWidget):
         V("freeze", self.freeze_frame, "freeze")
         V("reverse", self.toggle_reverse, "reverse")
         V("zoom_region", self.zoom_region, "zoom_region")
+        V("add_transition", self.add_default_transition, "magic")
+        V("blur_bg", self.add_blur_background, "layers")
         V("nudge_left", lambda: self.nudge(-1))
         V("nudge_right", lambda: self.nudge(1))
         V("nudge_left10", lambda: self.nudge(-10))
@@ -420,7 +437,8 @@ class VideoWorkspace(QWidget):
         for aid in ("export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addMenu(self._shape_menu())
-        for aid in ("vertical", "sync_audio", "freeze", "reverse", "zoom_region", "nudge_left", "nudge_right"):
+        for aid in ("vertical", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
+                    "nudge_left", "nudge_right"):
             m.addAction(A[aid])
         m.addSeparator()
         for aid in ("mute_clip", "normalize_clip", "unlink", "link"):
@@ -886,6 +904,9 @@ class VideoWorkspace(QWidget):
     def delete_clips(self, ripple: bool) -> None:
         if not self.doc:
             return
+        if self.timeline.trans_sel is not None:         # zaznaczone przejście (blok na cięciu)
+            self.remove_transition(self.timeline.trans_sel)
+            return
         if self.timeline.kf_sel is not None:            # zaznaczona klatka kluczowa (romb na klipie)
             self.timeline.delete_selected_kf()
             return
@@ -1127,7 +1148,20 @@ class VideoWorkspace(QWidget):
             return
         m = QMenu(self)
         A = self.actions_by_id
-        if isinstance(t, tuple) and t[0] == "marker":
+        if isinstance(t, tuple) and t[0] == "trans":
+            uid = t[1]
+            from studio_hd.video import transitions as TR
+            km = m.addMenu(icon("magic"), tr("Rodzaj przejścia"))
+            _tr, c = edit.find_clip(self.seq, uid)
+            cur = (TR.trans_of(c) or {}).get("kind") if c is not None else None
+            for k, d in TR.KINDS.items():
+                a = km.addAction(tr(d.label), lambda k=k: self.doc.edit(
+                    tr("Właściwości przejścia"), lambda: edit.set_transition(self.seq, uid, kind=k)))
+                a.setCheckable(True)
+                a.setChecked(k == cur)
+            m.addAction(icon("settings"), tr("Właściwości przejścia"), lambda: self.side.setCurrentWidget(self.inspector))
+            m.addAction(icon("trash"), tr("Usuń przejście"), lambda: self.remove_transition(uid))
+        elif isinstance(t, tuple) and t[0] == "marker":
             uid = t[1]
             m.addAction(tr("Zmień nazwę…"), lambda: self.rename_marker(uid))
             m.addAction(icon("trash"), tr("Usuń znacznik"),
@@ -1150,6 +1184,21 @@ class VideoWorkspace(QWidget):
                     m.addAction(A["freeze"])
                     m.addAction(A["zoom_region"])
                 m.addAction(A["reverse"])
+            if c is not None and _tr is not None and _tr.kind != "audio":
+                m.addSeparator()
+                m.addAction(A["add_transition"])
+                fm = m.addMenu(icon("sparkles"), tr("Dodaj efekt"))
+                from studio_hd.video import vfx as VFX
+                for k in VFX.FX_ORDER:
+                    fm.addAction(tr(VFX.FX[k].label), lambda k=k: self.apply_effect(k))
+                if c.stream == "video":
+                    from studio_hd.video import vfilters as VF
+                    cm = m.addMenu(icon("palette"), tr("Preset kolorystyczny"))
+                    for n in VF.PRESETS:
+                        cm.addAction(tr(n), lambda n=n: self.apply_color(n))
+                    cm.addSeparator()
+                    cm.addAction(tr("Resetuj kolor"), lambda: self.apply_color(""))
+                    m.addAction(A["blur_bg"])
             ref = self.doc.pool.get(c.media) if c else None
             if ref is not None and not ref.missing:
                 from studio_hd.ui.asset_browser import reveal_in_explorer
@@ -1239,7 +1288,8 @@ class VideoWorkspace(QWidget):
         seq = vertical_sequence(src, self.project.media, dlg.template.currentData(), dlg.name.text().strip(),
                                 facecam_share=dlg.share.value() / 100, top_text=dlg.top.text().strip(),
                                 bottom_text=dlg.bottom.text().strip(),
-                                title_style=BUILTIN_TEXT_STYLES.get(dlg.style.currentText()))
+                                title_style=BUILTIN_TEXT_STYLES.get(dlg.style.currentText()),
+                                blur_bg=dlg.blur_bg.isChecked())
         self.project.sequences.append(seq)
         self.project.mark_structure_dirty()
         self._add_doc(seq)
@@ -1560,3 +1610,93 @@ class VideoWorkspace(QWidget):
         self.doc.edit(tr("Animacja napisu"), fn)
         self.inspector.refresh()
         self._edit_text(uid)
+
+    # ================================================================ przejścia, efekty, kolor (etap 7)
+    def _set_trans_dur(self, v: float) -> None:
+        self.trans_dur_s = float(v)
+        self.settings.setValue("video/trans_dur", self.trans_dur_s)
+
+    def selected_transition(self) -> str | None:
+        """Uid klipu prawego zaznaczonego przejścia (blok na osi) albo None."""
+        uid = self.timeline.trans_sel
+        if self.doc is None or uid is None or uid not in edit.trans_pairs(self.seq):
+            return None
+        return uid
+
+    def apply_transition(self, kind: str, direction: str = "", track_uid: str | None = None,
+                         cut: int | None = None) -> list[str]:
+        """Przejście na wskazanym cięciu albo (bez cięcia) na cięciach zaznaczonych klipów / najbliższym głowicy."""
+        if not self.doc:
+            return []
+        dur = s_to_ticks(self.trans_dur_s)
+        seq = self.seq
+        if cut is not None and track_uid:
+            done = self.doc.edit(tr("Dodaj przejście"), lambda: [u for u in [
+                edit.add_transition(seq, track_uid, cut, kind, dur, direction)] if u])
+        else:
+            sel = [c.uid for c in edit.visual_clips(seq, self.timeline.selection)]
+
+            def fn():
+                out = edit.default_transitions(seq, sel, self._t(), s_to_ticks(3), kind, dur)
+                for u in out:
+                    if direction:
+                        edit.set_transition(seq, u, dir=direction)
+                return out
+            done = self.doc.edit(tr("Dodaj przejście"), fn)
+        if not done:
+            self.status.emit(tr("Brak cięcia między przylegającymi klipami w pobliżu (przejście kładzie się na "
+                                "cięciu dwóch klipów jednej ścieżki)."))
+            return []
+        self.timeline.select_transition(done[-1])
+        return done
+
+    def add_default_transition(self) -> None:
+        from studio_hd.video import transitions as TR
+        self.apply_transition(TR.DEFAULT_KIND)
+
+    def remove_transition(self, uid: str) -> None:
+        if self.doc and self.doc.edit(tr("Usuń przejście"), lambda: edit.remove_transition(self.seq, uid)):
+            self.timeline.select_transition(None)
+
+    def _fx_targets(self, uids=None) -> list[str]:
+        if self.doc is None:
+            return []
+        return [c.uid for c in edit.visual_clips(self.seq, uids if uids is not None else self.timeline.selection)]
+
+    def apply_effect(self, kind: str, uids=None) -> int:
+        targets = self._fx_targets(uids)
+        if not targets:
+            self.status.emit(tr("Zaznacz klip obrazu albo przeciągnij efekt na klip na osi czasu."))
+            return 0
+        n = self.doc.edit(tr("Dodaj efekt"), lambda: edit.add_effect(self.seq, targets, kind))
+        if n:
+            self.side.setCurrentWidget(self.inspector)
+            self.inspector.refresh()
+            self.inspector.g_fx.select_last()
+        return n
+
+    def apply_color(self, name: str, uids=None) -> int:
+        targets = self._fx_targets(uids)
+        if not targets:
+            self.status.emit(tr("Zaznacz klip wideo albo przeciągnij preset na klip na osi czasu."))
+            return 0
+        return self.doc.edit(tr("Preset kolorystyczny"), lambda: edit.apply_color_preset(self.seq, targets, name))
+
+    def add_blur_background(self) -> list[str]:
+        targets = [u for u in self._fx_targets() if edit.find_clip(self.seq, u)[1].stream == "video"]
+        if not targets:
+            self.status.emit(tr("Zaznacz klip wideo, pod którym ma się pojawić rozmyte tło."))
+            return []
+        return self.doc.edit(tr("Rozmyte tło pod klipem"),
+                             lambda: edit.add_blur_background(self.seq, targets, self.doc.pool))
+
+    def _on_fx_drop(self, fx, track_uid, cut, clip_uid) -> None:
+        kind = fx[0]
+        if kind == "trans" and cut is not None:
+            self.apply_transition(fx[1], fx[2] if len(fx) > 2 else "", track_uid, cut)
+        elif kind == "fx" and clip_uid:
+            self.timeline.select([clip_uid])
+            self.apply_effect(fx[1], [clip_uid])
+        elif kind == "color" and clip_uid:
+            self.timeline.select([clip_uid])
+            self.apply_color(fx[1], [clip_uid])
