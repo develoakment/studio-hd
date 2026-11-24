@@ -36,6 +36,8 @@ class RenderWorker(QThread):
         self._cond = threading.Condition()
         self._req: tuple | None = None
         self._quit = False
+        self._reset = False
+        self.reset_done = threading.Event()
         self.rendered = 0
 
     def request(self, seq: Sequence, t: int, scale: float, ahead: bool = False) -> None:
@@ -50,15 +52,32 @@ class RenderWorker(QThread):
             self._cond.notify()
         self.wait(3000)
 
+    def reset(self, wait: float = 2.0) -> bool:
+        """Zamyka wszystkie czytniki kompozytora (etap 10: czyszczenie cache proxy – Windows nie usunie otwartego
+        pliku). Czeka do ``wait`` s na wątek renderu."""
+        self.reset_done.clear()
+        with self._cond:
+            self._reset = True
+            self._cond.notify()
+        if not self.isRunning():
+            return True
+        return self.reset_done.wait(wait)
+
     def run(self) -> None:
         comp = Compositor(self.pool)
         try:
             while True:
                 with self._cond:
-                    while self._req is None and not self._quit:
+                    while self._req is None and not self._quit and not self._reset:
                         self._cond.wait()
                     if self._quit:
                         return
+                    if self._reset:
+                        self._reset = False
+                        comp.close()
+                        comp = Compositor(self.pool)
+                        self.reset_done.set()
+                        continue
                     seq, t, scale, ahead = self._req
                     self._req = None
                 comp.look_ahead = ahead
@@ -256,6 +275,13 @@ class Player(QObject):
             self._audio_seq.emit(self._snap)
         self._last_req = -1
         self._request(self.position)
+
+    def reset_readers(self) -> bool:
+        """Czytniki podglądu zamknięte (pliki proxy można usunąć); następna klatka otworzy je od nowa."""
+        ok = self.render.reset()
+        self._last_req = -1
+        self._request(self.position)
+        return ok
 
     def set_scale(self, scale: float) -> None:
         self.scale = scale

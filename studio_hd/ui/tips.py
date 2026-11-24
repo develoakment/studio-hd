@@ -268,7 +268,18 @@ TIPS: dict[str, str] = {
     "Rozdzielczość pliku": "Rozdzielczość filmu – jak sekwencja albo mniejsza (np. 720p na szybki podgląd).",
     "Jakość eksportu": "Wysoka – najlepszy obraz; Standardowa – mniejszy plik; Mała – do szybkiego wysłania.",
     "Koder wideo": "Automatycznie wybiera najszybszy działający koder: karta graficzna (NVENC, AMF, Quick Sync), "
-                   "potem procesor (x264) i Windows Media Foundation.",
+                   "potem procesor (x264) i Windows Media Foundation. Gdy koder zawiedzie, eksport sam zaczyna się "
+                   "od nowa na następnym z listy.",
+    # --- pliki podglądowe i ocena sprzętu (etap 10)
+    "Pliki podglądowe": "Lżejsze kopie nagrań (960×540) tylko do podglądu – płynniejsze przewijanie. Eksport zawsze "
+                        "używa oryginału. Automatycznie: dla nagrań 4K, HEVC/AV1 10-bit, z rzadkimi klatkami "
+                        "kluczowymi albo gdy komputer jest słaby.",
+    "Limit cache plików podglądowych": "Ile miejsca na dysku mogą zająć pliki podglądowe. Po przekroczeniu "
+                                       "usuwane są najdawniej używane.",
+    "Wyczyść cache plików podglądowych": "Usuwa wszystkie pliki podglądowe. Nagrania i projekty zostają – proxy "
+                                         "powstaną od nowa, gdy będą potrzebne.",
+    "Oceń sprzęt ponownie": "Krótki pomiar (kilka sekund): dekodowanie i składanie klatek 1080p60, kodery. Na jego "
+                            "podstawie program dobiera jakość podglądu i pliki podglądowe.",
     "Limit rozmiaru pliku wideo": "Film zmieści się w podanym rozmiarze (np. limit Discorda) – jakość "
                                   "dopasowuje się do długości filmu.",
     "Odtwórz film": "Otwiera gotowy film w domyślnym odtwarzaczu.",

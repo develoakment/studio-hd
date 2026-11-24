@@ -1967,6 +1967,8 @@ class MainWindow(QMainWindow):
             from studio_hd.ui.theme import apply_theme
             apply_theme(QApplication.instance(), self.settings.value("accent", "#7c5cff"))
             self._apply_settings()
+            if self.video is not None:                  # pliki podglądowe: tryb i limit cache (etap 10)
+                self.video.apply_video_settings()
             if self.settings.value("language", "pl") != old_lang:
                 QMessageBox.information(self, tr("Język"), tr("Zmiana języka zostanie zastosowana po ponownym uruchomieniu."))
 

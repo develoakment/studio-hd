@@ -56,7 +56,10 @@ obejmujące wideo, tłumaczenia PL/EN, podpowiedzi, pomoc F1, README; merge do `
   krótka pomoc „Pierwsze kroki w Trybie Wideo” (np. strona w oknie F1).
 - README: Tryb Wideo, wymagania sprzętowe, kodery, proxy, licencja, budowanie ze źródeł.
 - Raporty błędów (`crash_handler.py`, `diagnostics.py`) – dopisz informacje o Trybie Wideo (wersje PyAV/FFmpeg,
-  wybrany koder, ostatnia akcja).
+  wybrany koder, ostatnia akcja). Etap 10 dał gotowe źródła: `hwcheck.system_info()`, wynik oceny
+  (`ui/video/proxy_jobs.hw_result`) i stan koderów (`export.encoder_state()`).
+- Etap 10: AMF/QSV niesprawdzone na sprzęcie – jeśli przed wydaniem będzie raport `tools/encoder_check.py` z komputera
+  AMD/Intel, popraw README (sekcja „Karty graficzne i słabsze komputery”).
 
 ### D. Wydanie
 - Wersja 2.0.0 we wszystkich czterech plikach, `CHANGELOG` (jeśli jest – inaczej sekcja w README).

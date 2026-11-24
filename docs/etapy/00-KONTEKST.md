@@ -4,8 +4,8 @@ Ten plik czyta **każdy nowy czat** przed rozpoczęciem etapu. Razem z plikiem e
 zastępuje historię poprzednich rozmów. Plan ogólny i decyzje: `docs/PLAN-montaz-wideo.md`
 (tabela „Ustalenia” w sekcji 1 jest wiążąca).
 
-Stan na 2026-11-24: etapy 0–9 zrobione (commit etapu 9: „Tryb Wideo, etap 9: długie filmy, sekwencje zagnieżdżone
-i rozdziały YouTube”), 247 testów przechodzi (+1 wydajnościowy `slow`, pomijany domyślnie).
+Stan na 2026-11-24: etapy 0–10 zrobione (commit etapu 10: „Tryb Wideo, etap 10: kodery zapasowe, ocena sprzętu i
+pliki podglądowe”), 258 testów przechodzi (+1 wydajnościowy `slow`, pomijany domyślnie).
 
 ---
 
@@ -35,7 +35,7 @@ i rozdziały YouTube”), 247 testów przechodzi (+1 wydajnościowy `slow`, pomi
 - Każdy etap kończy się aktualizacją jego sekcji w `docs/PLAN-montaz-wideo.md` (✅ + co zrobiono +
   liczba testów), tak jak etapy 0–4.
 
-## 3. Architektura (stan po etapie 9)
+## 3. Architektura (stan po etapie 10)
 
 ```
 studio_hd/video/                    (logika, bez widżetów)
@@ -71,7 +71,10 @@ studio_hd/video/                    (logika, bez widżetów)
   sync.py       synchronizacja dwóch nagrań po dźwięku
   audiofx.py    dB, wejście/wyjście, panorama, obwiednia, ducking (VAD), LUFS (BS.1770), true-peak,
                 ogranicznik, NormalizedSource, odszumianie (Denoiser, build_denoised → FLAC w cache)
-  playback.py   Player: RenderWorker (QThread), AudioWorker (QAudioSink), zegar = dźwięk
+  playback.py   Player: RenderWorker (QThread), AudioWorker (QAudioSink), zegar = dźwięk; reset_readers (etap 10)
+  proxy.py      pliki podglądowe: proxy_size (≤ 960×540), build (H.264, GOP 1 s, bez dźwięku, czasy z oryginału),
+                find / attach / attach_existing, keyframe_interval, wanted (auto/always/never), cleanup (LRU), clear
+  hwcheck.py    ocena sprzętu: measure (próbka 1080p60 – dekodowanie, składanie), rate/assess, summary, system_info
   export.py     export_sequence (H.264+AAC, wątki, kodery z listy, normalizacja 2-przebiegowa),
                 export_many (kolejka – pomiń bieżący / anuluj wszystko, raport, unique_path „ (2)”),
                 export_audio (WAV / MP3 po rozszerzeniu), prepare_denoise, measure_mix
@@ -85,6 +88,9 @@ studio_hd/ui/video/
   fx_browser.py     zakładki „Przejścia” i „Efekty” – kafelki z miniaturą, przeciąganie (FX_MIME) i klik
   fx_inspector.py   grupy Właściwości: Przejście, Efekty (lista + parametry), Kolor (preset + 12 suwaków)
   export_dialog.py  VideoExportDialog + ExportSettings (wspólny widżet ustawień jakości), ExportRunner
+                    (sygnał notice – koder zapasowy), fallback_text
+  proxy_jobs.py     ProxyJobs (kolejka proxy w tle, status → znaczek na osi), HwCheckJob (ocena w wątku), odczyt
+                    ustawień: proxy_mode, proxy_limit_gb, hw_result / save_hw_result
   batch_export_dialog.py  „Eksportuj Shortsy…” – wiele sekwencji pionowych, wzorzec nazwy, postęp, raport
   markers_panel.py  Znaczniki i highlighty: kolumny, filtr zakresów, menu (Short, eksport zakresu, I/O, gotowe,
                     rozdział YouTube)
@@ -230,6 +236,15 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   `ws._trail`, przycisk „Wróć” `ws.parent_btn` / akcja `parent_seq`; wybór z listy sekwencji czyści stos). Akcje
   `nest`, `unnest`, `open_nested`, `chapter` (Ctrl+M), `chapters`; podmenu „Wstaw sekwencję” (`_fill_insert_menu`).
   Usunięcie sekwencji użytej jako zagnieżdżona jest blokowane. Eksport: pole „Zapisz rozdziały YouTube (.txt)”.
+- Etap 10: eksport z UI przez `export.export_with_fallback` (koder zapasowy, `notice(zawiódł, następny)`), błąd kodera
+  = `EncoderError` (podklasa `ExportError`; kodowanie przez `export._encode` – testy psują koder monkeypatchem). Stan
+  koderów `encoders.json` (`mark_encoder`, `failed_encoders`, `reset_encoder_state`). `MediaRef.proxy` / `proxy_info`
+  – tylko w pamięci (nie w `to_dict`). `Compositor.use_proxy` (domyślnie `not export`), `Compositor.source(ref)`;
+  klucz czytnika obrazu to `(ns, media, track.uid, slot, tag)` – `tag` = `"proxy"` albo `""`. Ustawienia:
+  `video/proxy_mode`, `video/proxy_cache_gb`, `video/hwcheck` (JSON), `video/hw_warned`. Okno Ustawień ma grupę
+  „Tryb Wideo – podgląd i sprzęt”; po OK główne okno woła `ws.apply_video_settings()`. Workspace: `ws.proxies`,
+  `ws.hwjob`, `ws.make_proxy(ref)`, `ws.clear_proxy_cache()`, `ws.maybe_hwcheck(force)`, `ws.hw_box` (komunikat).
+  W testach `conftest` ustawia `STUDIOHD_NO_HWCHECK=1` i `STUDIOHD_NO_PROXY=1` (testy etapu 10 je zdejmują).
 - Styl kodu: komentarze i docstringi po polsku, krótkie; `from __future__ import annotations`.
 
 ## 4. Testy i sprawdzanie
@@ -251,6 +266,7 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   1 ścieżka audio – brak osobnej kamerki/mikrofonu do testów).
 - Zrzuty bez okna: `QT_QPA_PLATFORM=offscreen` + `QT_QPA_FONTDIR=C:/Windows/Fonts`.
   Skrypt kończony `os._exit(0)` → uruchamiaj `python -u`, inaczej wydruki giną.
+- Test koderów na dowolnym komputerze: `python -u tools/encoder_check.py [--media plik] [--report raport.txt]`.
 - Na koniec etapu: skrypt „smoke” na prawdziwym nagraniu (render klatek do PNG w scratchpadzie, obejrzyj je),
   pomiar czasu renderu, eksport krótkiego fragmentu.
 
@@ -264,6 +280,10 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - swscale (PyAV `reformat`) przy szerokości docelowej niebędącej wielokrotnością 8 daje **niepowtarzalne** piksele
   na krawędzi (dwa dekodery tej samej klatki różnią się do ~60). Kompozytor dekoduje więc w szerokości
   wielokrotności 8 i skali zaokrąglonej do 1/16 (etap 7) – nie zmieniaj tego bez testu determinizmu.
+- `os._exit` w skrypcie z otwartym oknem Trybu Wideo może skończyć się „access violation”, gdy w tle liczą się
+  miniatury/fale (PyAV) – pliki zapisane wcześniej są w porządku; to nie błąd programu.
+- Konsola Windows (cp1250) wywraca `print` ze znakami spoza strony kodowej („✓”, „¼”) – `PYTHONIOENCODING=utf-8`
+  albo `sys.stdout.reconfigure(errors="replace")`.
 - Pillow trzyma obraz RGB w 4 bajtach; `convert("RGB", macierz)` zostawia w czwartym 0 → `tobytes("raw", "RGBX")`
   daje przezroczystą klatkę. `vfilters.apply` ustawia alfę 255 (test presetów to sprawdza).
 

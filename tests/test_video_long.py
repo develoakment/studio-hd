@@ -399,7 +399,7 @@ def test_prefetch_swaps_reader_at_cut_same_image(clip4, qapp):
                     time.sleep(0.01)
             assert _diff(a, ref_comp.render(fz, t, 0.5))[0] == 0, t / S
         assert comp.prefetch.hits >= 1
-        r = comp.readers.peek(("", ref.uid, seq.tracks_of("video")[0].uid, 0))
+        r = comp.readers.peek(("", ref.uid, seq.tracks_of("video")[0].uid, 0, ""))
         assert r is not None and r.seeks == 1        # podstawiony czytnik: jeden seek (w tle), nie przy cięciu
     finally:
         comp.close()

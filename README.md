@@ -47,6 +47,16 @@ Usuwanie tła AI (rembg) nie jest dołączone do instalatora – działa w wersj
   Przeniesiony plik oznaczony jest „Brak pliku” – *prawy przycisk → Odszukaj plik…*. W projektach `.shd` media też są
   linkowane: po przeniesieniu całego folderu (projekt + nagrania) odnajdują się same, a w innym przypadku program pokazuje
   okno *Odszukaj brakujące pliki* (szukanie w folderze po nazwie i zawartości).
+- **Karty graficzne i słabsze komputery** (tryb Wideo, etap 10): eksport koderem karty graficznej – **NVIDIA NVENC**
+  (sprawdzony), **AMD AMF** i **Intel Quick Sync** (*zaimplementowane, ale jeszcze niesprawdzone na prawdziwym
+  sprzęcie AMD/Intel*), potem x264 (procesor) i Windows Media Foundation (działa na każdym Windows). Gdy koder zawiedzie,
+  eksport sam zaczyna się od nowa na następnym. Test koderów do uruchomienia na dowolnym komputerze:
+  `python -u tools/encoder_check.py` (raport z kl/s i PSNR do odesłania). Przy pierwszym otwarciu trybu Wideo program
+  w kilka sekund ocenia sprzęt; na słabym komputerze włącza lżejszy podgląd (¼) i **pliki podglądowe (proxy)** –
+  lżejsze kopie 960×540 tylko do podglądu (eksport zawsze z oryginału). Ustawienia → *Tryb Wideo – podgląd i sprzęt*:
+  proxy *Automatycznie / Zawsze / Nigdy* (automatycznie: 4K, HEVC/AV1 10-bit, rzadkie klatki kluczowe, słaby komputer),
+  limit cache (20 GB, sprzątanie najdawniej używanych), *Wyczyść cache*, *Oceń ponownie*. Pojedynczy plik: prawy
+  przycisk na klipie → *Utwórz plik podglądowy*.
 - **Pakiet efektów dźwiękowych** (kolekcja *Studio-HD – efekty dźwiękowe*): whoosh, swish, pop, click, ding, bass drop,
   riser, impact, glitch, notification, shutter, error, coin, level up – syntezowane przez `tools/make_sfx.py`,
   licencja CC0 (możesz ich używać w dowolnych filmach). Usunięte z biblioteki nie wracają.

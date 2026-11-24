@@ -21,11 +21,14 @@ from studio_hd.ui.video.keymap import DEFAULT_SCHEME, KEYS, keys_for
 from studio_hd.ui.video.markers_panel import MarkersPanel
 from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, TransportBar
 from studio_hd.ui.video.preview_edit import PreviewEditor
+from studio_hd.ui.video.proxy_jobs import HwCheckJob, ProxyJobs, hw_result, proxy_limit_gb
 from studio_hd.ui.video.timeline_view import TimelinePanel
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import nesting
+from studio_hd.video import hwcheck as HW
+from studio_hd.video import proxy
 from studio_hd.video import export as vexport
 from studio_hd.video import elements as velements
 from studio_hd.video import timemap as TM
@@ -224,12 +227,22 @@ class VideoWorkspace(QWidget):
         self.actions_by_id: dict[str, QAction] = {}
         self.denoise = DenoiseJobs(self)
         self.denoise.finished.connect(self._denoise_done)
+        # etap 10: pliki podglądowe i ocena sprzętu w tle
+        self.proxies = ProxyJobs(self.settings, self)
+        self.proxies.changed.connect(self._proxies_changed)
+        self.proxies.progress.connect(lambda *_a: self.timeline.update())
+        self.proxies.finished.connect(self._proxy_done)
+        self.hwjob = HwCheckJob(self.settings, self)
+        self.hwjob.finished.connect(self._hw_done)
+        self.hw_box: QMessageBox | None = None
         self.meter_timer = QTimer(self)
         self.meter_timer.setInterval(33)
         self.meter_timer.timeout.connect(self._update_meters)
         self._build_ui()
         self._build_actions()
         self._build_toolbar()
+        self.timeline.proxy_jobs = self.proxies
+        self._apply_hw_defaults(hw_result(self.settings))
 
     # ================================================================ budowa
     def _build_ui(self) -> None:
@@ -510,6 +523,7 @@ class VideoWorkspace(QWidget):
         self._trail = []
         self.auto_match = set()
         if project is None:
+            self.proxies.set_pool(None)
             self.timeline.set_document(None)
             self.markers.set_document(None)
             return
@@ -533,6 +547,8 @@ class VideoWorkspace(QWidget):
             self.ensure_denoise(seq)
         # sprawdzenie koderów (ok. 1–2 s) w tle, żeby okno eksportu otwierało się od razu
         threading.Thread(target=vexport.available_encoders, name="studiohd-encoders", daemon=True).start()
+        self.proxies.set_pool(project.media)             # gotowe proxy z cache + sprawdzenie ciężkich nagrań
+        QTimer.singleShot(1500, self.maybe_hwcheck)      # ocena sprzętu przy pierwszym otwarciu Trybu Wideo
 
     def _add_doc(self, seq: Sequence) -> SequenceDocument:
         doc = SequenceDocument(seq, self.project.media, self)
@@ -640,6 +656,8 @@ class VideoWorkspace(QWidget):
 
     def close(self) -> bool:
         self.denoise.stop()
+        self.proxies.stop()
+        self.hwjob.stop()
         self.meter_timer.stop()
         if self._fullscreen is not None:
             self._fullscreen.close()
@@ -931,6 +949,8 @@ class VideoWorkspace(QWidget):
             return clips
         clips = self.doc.edit(tr("Dodaj klip"), fn) or []
         self.auto_match.discard(seq.uid)
+        if clips:
+            self.proxies.evaluate([ref])                 # ciężkie nagranie (4K, HEVC 10-bit…) – proxy w tle
         if clips:
             self.timeline.select([c.uid for c in clips])
             self.status.emit(tr("Dodano: {name} ({dur})").format(
@@ -1425,6 +1445,14 @@ class VideoWorkspace(QWidget):
                     cm.addAction(tr("Resetuj kolor"), lambda: self.apply_color(""))
                     m.addAction(A["blur_bg"])
             ref = self.doc.pool.get(c.media) if c else None
+            if ref is not None and not ref.missing and c.stream == "video" and ref.info.has_video:
+                m.addSeparator()
+                if ref.proxy:
+                    m.addAction(icon("film"), tr("Plik podglądowy: w użyciu")).setEnabled(False)
+                elif self.proxies.status(ref) is not None:
+                    m.addAction(icon("film"), tr("Plik podglądowy: tworzenie…")).setEnabled(False)
+                else:
+                    m.addAction(icon("film"), tr("Utwórz plik podglądowy"), lambda: self.make_proxy(ref))
             if ref is not None and not ref.missing:
                 from studio_hd.ui.asset_browser import reveal_in_explorer
                 m.addSeparator()
@@ -1448,6 +1476,79 @@ class VideoWorkspace(QWidget):
             self._fill_insert_menu(im, t)
         if not m.isEmpty():
             m.exec(gpos)
+
+    # ================================================================ proxy i ocena sprzętu (etap 10)
+    def make_proxy(self, ref: MediaRef) -> None:
+        """Plik podglądowy na żądanie (menu klipu) – niezależnie od trybu w Ustawieniach."""
+        self.proxies.request(ref, force=True)
+        self.status.emit(tr("Tworzenie pliku podglądowego: {name}…").format(name=ref.display_name))
+        self.timeline.update()
+
+    def _proxies_changed(self) -> None:
+        self.timeline.update()
+        if self.player is not None:
+            self.player.refresh()
+
+    def _proxy_done(self, sig: str, ok: bool, msg: str) -> None:
+        ref = next((r for r in self.project.media if r.signature == sig), None) if self.project else None
+        name = ref.display_name if ref is not None else ""
+        if ok:
+            self.status.emit(tr("Plik podglądowy gotowy: {name} – podgląd jest lżejszy, eksport użyje oryginału.")
+                             .format(name=name))
+        elif msg and msg != "cancelled":
+            self.status.emit(tr("Nie udało się utworzyć pliku podglądowego ({name}): {msg}").format(name=name, msg=msg))
+        self.timeline.update()
+
+    def apply_video_settings(self) -> None:
+        """Po zmianie Ustawień: tryb plików podglądowych (Nigdy odpina, Automatycznie/Zawsze – kolejka), limit cache."""
+        self.proxies.evaluate()
+        proxy.cleanup(proxy.limit_bytes(proxy_limit_gb(self.settings)), self.proxies.in_use())
+
+    def clear_proxy_cache(self) -> tuple[int, int]:
+        """„Wyczyść cache”: odpina proxy, zamyka czytniki podglądu (Windows blokuje otwarte pliki), usuwa pliki."""
+        self.proxies.stop()
+        self.proxies.cancel = threading.Event()
+        self.proxies.detach_all()
+        if self.player is not None:
+            self.player.reset_readers()
+        res = proxy.clear()
+        self.timeline.update()
+        return res
+
+    def maybe_hwcheck(self, force: bool = False) -> bool:
+        """Ocena sprzętu w tle – raz (wynik w ustawieniach) albo na żądanie („Oceń ponownie”)."""
+        if not force and (hw_result(self.settings) is not None or os.environ.get("STUDIOHD_NO_HWCHECK") == "1"):
+            return False
+        if force:
+            vexport.reset_encoder_state()                # np. nowe sterowniki: zawodne kodery próbujemy znowu
+        return self.hwjob.start()
+
+    def _apply_hw_defaults(self, res: dict | None) -> None:
+        """Domyślna jakość podglądu z oceny sprzętu (słaby komputer – ¼)."""
+        if not res:
+            return
+        i = self.transport.quality.findData(float(res.get("preview_scale", 0.5) or 0.5))
+        if i >= 0 and self.transport.quality.currentIndex() != i:
+            self.transport.quality.setCurrentIndex(i)
+
+    def _hw_done(self, res) -> None:
+        if not res:
+            return
+        self._apply_hw_defaults(res)
+        self.proxies.evaluate()                          # słaby komputer: proxy także dla zwykłych nagrań 1080p
+        warned = str(self.settings.value("video/hw_warned", "0")) in ("1", "true", "True")
+        if HW.is_slow(res) and not warned:
+            self.settings.setValue("video/hw_warned", "1")
+            box = QMessageBox(QMessageBox.Icon.Information, tr("Ocena sprzętu"),
+                              tr("Ten komputer może nie nadążać z podglądem nagrań 1080p60 – włączyłem lżejszy "
+                                 "podgląd (¼) i pliki podglądowe. Eksport będzie pełnej jakości.") + "\n\n" +
+                              tr("Wynik oceny i ustawienia plików podglądowych są w Ustawieniach."),
+                              QMessageBox.StandardButton.Ok, self)
+            box.setModal(False)
+            box.show()
+            self.hw_box = box
+        else:
+            self.status.emit(tr("Ocena sprzętu: {text}").format(text=HW.summary(res)))
 
     # ================================================================ szablony pionowe i kamerka
     def _media_frame(self, ref, t_s: float = 0.0, width: int = 960):

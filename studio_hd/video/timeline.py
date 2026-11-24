@@ -95,6 +95,9 @@ class MediaRef:
     name: str = ""
     rel_path: str = ""          # względem folderu pliku projektu (ustawiane przy zapisie)
     facecam: list | None = None  # [x, y, w, h] kamerki w kadrze (ułamki) – ustawiane raz dla szablonów pionowych
+    # etap 10: plik podglądowy (proxy) z cache – tylko w pamięci, nie trafia do projektu (``video/proxy.py``)
+    proxy: str = field(default="", repr=False, compare=False)
+    proxy_info: MediaInfo | None = field(default=None, repr=False, compare=False)
 
     @property
     def missing(self) -> bool:

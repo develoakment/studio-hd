@@ -413,9 +413,47 @@ nagrań (4 pliki, 144 min; do pomiaru skoku 3 pliki złączone w jeden 112,8 min
   klipie sekwencji na osi, równoległe składanie 2 klatek w eksporcie (dziś render 13 ms ogranicza do ~75 kl/s).
 - Testy: `test_video_long.py` (19 + 1 wydajnościowy `slow`); cały zestaw 247.
 
-### Etap 10 – Inne karty graficzne i słabsze PC (≈1 tydz.)
-- Kodery AMF (AMD) i QSV (Intel), test na Media Foundation, ostrzeżenie o słabym sprzęcie.
-- Proxy (opcjonalne, automatyczne) dla 4K/HEVC/AV1 i słabych PC.
+### Etap 10 – Inne karty graficzne i słabsze PC ✅ zrobiony 2026-11-24
+Ustalenia z początku etapu: **brak dostępu** do komputera z AMD/Intel – AMF i QSV są zaimplementowane, ale
+niesprawdzone na sprzęcie (napisane w README; do sprawdzenia `tools/encoder_check.py` u znajomego); proxy jak w
+planie (*Automatycznie / Zawsze / Nigdy*, cache 20 GB, sprzątanie najstarszych) w **960×540**; ostrzeżenie o słabym
+sprzęcie **jednorazowe** przy pierwszym otwarciu Trybu Wideo + wynik oceny w Ustawieniach.
+- ✅ **Kodery** (`video/export.py`): opcje AMF/QSV przejrzane z opcjami koderów FFmpeg w PyAV 19 (libavcodec 63):
+  AMF `usage=transcoding`, `profile=high`, `quality=quality`, `rc` cqp/vbr_peak (+`bufsize`); QSV `profile=high`,
+  `global_quality` (ICQ, `look_ahead=0`) albo VBR; wszystkie kodery – GOP 2 s (`g`). B-klatek AMF nie wymuszamy
+  (starsze Radeony nie mają ich w H.264). **Koder zapasowy**: `export_with_fallback` – gdy koder automatyczny albo
+  niesprawdzony zawiedzie (`EncoderError` z `add_stream`/kodowania), eksport zaczyna się od nowa na następnym z listy,
+  okno eksportu pokazuje komunikat („Koder AMD AMF nie zadziałał… – eksport zaczął się od nowa z koderem x264”).
+  Stan koderów w `encoders.json` (dane programu): udany = sprawdzony, zawodny – pomijany w wyborze automatycznym
+  (do „Oceń ponownie”). Eksport seryjny też korzysta z zapasowego.
+- ✅ **`tools/encoder_check.py`**: system (procesor, rdzenie, RAM, karty z `EnumDisplayDevices`), próba każdego
+  kodera, 5 s eksportu (próbka 1080p60 generowana albo `--media`), kl/s, MB/s i PSNR Y do źródła, raport .txt + .json.
+  Na tym komputerze: NVENC 264 kl/s / 34,5 dB, x264 175 kl/s / 38,0 dB, Media Foundation 188 kl/s / 39,8 dB (próbka z
+  szumem – celowo trudna), AMF/QSV „niedostępny”.
+- ✅ **Ocena sprzętu** (`video/hwcheck.py`, `HwCheckJob` w `ui/video/proxy_jobs.py`): w tle ok. 1,5 s po otwarciu
+  Trybu Wideo, raz (wynik `video/hwcheck` w ustawieniach): dekodowanie 2 s próbki 1080p60 H.264 z konwersją do
+  podglądu ½, złożenie 30 klatek w ½ (nagranie + kamerka z zaokrągleniem + napis), rdzenie, RAM, kodery. Ocena
+  Szybki / Wystarczający / Słaby (zapas ×1,4 / ×0,8 nad 60 kl/s; < 4 rdzenie lub < 8 GB RAM obniża „Szybki”). Słaby –
+  podgląd ¼, proxy dla zwykłych nagrań 1080p i **jeden** komunikat bez żargonu. Ustawienia: wynik i „Oceń ponownie”.
+  Ten komputer: 1022 kl/s dekodowania, 9,2 ms składania → Szybki; pomiar trwa ok. 4,4 s.
+- ✅ **Proxy** (`video/proxy.py`, `ProxyJobs` w `ui/video/proxy_jobs.py`): H.264 960×540 (NVENC/AMF/QSV, zapasowo x264
+  ultrafast), GOP 1 s, bez B-klatek i bez dźwięku, czasy klatek przepisane z oryginału (VFR też). Plik w
+  `cache/proxy/<sygnatura>_960x540_g1_v1.mp4` – **nie** w projekcie; `MediaRef.proxy/proxy_info` tylko w pamięci,
+  po otwarciu projektu `attach_existing`. Kompozytor: `use_proxy` (podgląd) – klucz czytnika z tagiem „proxy”,
+  dekodowanie najwyżej w rozmiarze proxy; eksport i zapis klatki zawsze oryginał. Automatycznie: 4K, HEVC/AV1
+  10-bit, klatki kluczowe rzadziej niż co 5 s (`keyframe_interval` – same pakiety, pierwsze 20 s, cache w
+  `gop.json`), słaby komputer. Znaczek na klipie „proxy 45%” / „proxy”, menu klipu „Utwórz plik podglądowy”,
+  komunikaty na pasku stanu, anulowanie przy zamknięciu. Ustawienia: tryb, limit (GB), zajęte miejsce, „Wyczyść cache”
+  (najpierw zamyka czytniki podglądu – `Player.reset_readers`, Windows nie usuwa otwartych plików). Sprzątanie LRU po
+  czasie ostatniego użycia (`touch` przy przypięciu) po każdym nowym proxy i zmianie ustawień.
+- Sprawdzone na prawdziwym nagraniu (1080p60, 24,6 min): proxy w **61 s** (24× szybciej niż film, NVENC), **126 MB**;
+  te same klatki w tych samych chwilach (średnia różnica 1,9–2,0 poziomu w 5 miejscach, obejrzane). Skok w pliku:
+  oryginał 62 ms (maks. 113), proxy 6,5 ms (maks. 9); render podglądu z przewijaniem po 4 ujęciach: ½ – 62 → 8 ms,
+  pełna – 59 → 11 ms; odtwarzanie przez cięcie: maks. klatka 12 → 4 ms. **Eksport Media Foundation 30 s**: 1800 klatek,
+  205 kl/s, 15 MB, klatki obejrzane. Zrzuty osi (znaczek „proxy”) i Ustawień obejrzane.
+- Niesprawdzone: AMF i QSV na prawdziwej karcie AMD/Intel; proxy dla prawdziwych plików 4K/HEVC 10-bit (brak takich
+  nagrań – logika decyzji ma testy na `MediaInfo`); ocena na naprawdę słabym komputerze.
+- Testy: `test_video_proxy.py` (11); cały zestaw 258.
 
 ### Etap 11 – Pakowanie i jakość (ciągle + ≈1 tydz.)
 - FFmpeg + licencje + pakiet dźwięków w instalatorze, `QtMultimedia` w buildzie.

@@ -45,6 +45,13 @@ def default_dir(settings: QSettings) -> str:
     return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation) or str(Path.home())
 
 
+def fallback_text(bad: str, nxt: str) -> str:
+    """Komunikat o zmianie kodera po błędzie."""
+    lab = lambda n: tr(E.ENCODER_BY_NAME[n].label) if n in E.ENCODER_BY_NAME else n  # noqa: E731
+    return tr("Koder {bad} nie zadziałał na tym komputerze – eksport zaczął się od nowa z koderem {next}.").format(
+        bad=lab(bad), next=lab(nxt))
+
+
 class ExportRunner(QObject):
     """Eksport w zwykłym wątku Pythona (Media Foundation wymaga COM w trybie MTA – inaczej niż wątek GUI Qt)."""
 
@@ -53,6 +60,7 @@ class ExportRunner(QObject):
     finished = Signal(object)                       # ExportResult
     failed = Signal(str)
     cancelled = Signal()
+    notice = Signal(str, str)                       # koder, który zawiódł → następny (etap 10)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -68,8 +76,11 @@ class ExportRunner(QObject):
 
         kw = {"progress": lambda *a: self.progress.emit(*a), "cancel": self.cancel_event}
         try:
-            if "stage" in inspect.signature(fn).parameters:
+            params = inspect.signature(fn).parameters
+            if "stage" in params:
                 kw["stage"] = lambda text, frac: self.stage.emit(text, float(frac))
+            if "notice" in params:
+                kw["notice"] = lambda bad, nxt: self.notice.emit(bad, nxt)
         except (TypeError, ValueError):
             pass
 
@@ -219,7 +230,9 @@ class VideoExportDialog(QDialog):
         self.runner.failed.connect(self._on_failed)
         self.runner.cancelled.connect(self._on_cancelled)
         self.runner.stage.connect(self._on_stage)
+        self.runner.notice.connect(self._on_notice)
         self._t0 = 0.0
+        self._notices: list[str] = []
 
         lay = QVBoxLayout(self)
         form = QFormLayout()
@@ -349,7 +362,15 @@ class VideoExportDialog(QDialog):
         self.bar.setValue(0)
         self.status.setText(tr("Przygotowanie…"))
         self._t0 = time.perf_counter()
-        self.runner.start(E.export_sequence, self.job())
+        self._notices = []
+        self.runner.start(E.export_with_fallback, self.job())
+
+    def _on_notice(self, bad: str, nxt: str) -> None:
+        """Koder zawiódł – eksport zaczyna się od nowa na następnym (komunikat zostaje też w podsumowaniu)."""
+        msg = fallback_text(bad, nxt)
+        self._notices.append(msg)
+        self.bar.setValue(0)
+        self.status.setText(msg)
 
     def _on_stage(self, text: str, frac: float) -> None:
         self.bar.setValue(int(1000 * frac))
@@ -383,6 +404,8 @@ class VideoExportDialog(QDialog):
         cp = self.write_chapters(res.path)
         if cp:
             txt += " " + tr("Rozdziały: {name}").format(name=Path(cp).name)
+        if self._notices:
+            txt = " ".join(self._notices) + "\n" + txt
         self.status.setText(txt)
         self.b_folder.setVisible(True)
         self.b_open.setVisible(True)
@@ -406,7 +429,10 @@ class VideoExportDialog(QDialog):
 
     def _on_failed(self, msg: str) -> None:
         self._finish_ui()
-        self.status.setText(tr("Eksport nie powiódł się: {msg}").format(msg=msg))
+        txt = tr("Eksport nie powiódł się: {msg}").format(msg=msg)
+        if self._notices:
+            txt = " ".join(self._notices) + "\n" + txt
+        self.status.setText(txt)
 
     def _on_cancelled(self) -> None:
         self._finish_ui()

@@ -95,26 +95,101 @@ class ExportCancelled(Exception):
     pass
 
 
-def encoder_options(name: str, quality: str, bitrate: int | None = None) -> dict[str, str]:
-    """Opcje kodera: jakość stała (domyślnie) albo przepływność (gdy ustawiono limit rozmiaru pliku)."""
+GOP_S = 2.0                 # klatka kluczowa co 2 s (zalecenie YouTube; szybsze przewijanie gotowego pliku)
+
+
+def encoder_options(name: str, quality: str, bitrate: int | None = None, fps: float | None = None) -> dict[str, str]:
+    """Opcje kodera: jakość stała (domyślnie) albo przepływność (gdy ustawiono limit rozmiaru pliku).
+
+    Sprawdzone z opcjami koderów FFmpeg w PyAV 19 (libavcodec 63): AMF – ``usage``, ``profile``, ``quality``,
+    ``rc`` cqp/vbr_peak, ``qp_i/p/b``; QSV – ``preset``, ``profile``, ``global_quality`` (ICQ, bez look-ahead),
+    ``b:v``/``maxrate`` (VBR). B-klatek AMF nie wymuszamy – starsze karty (Polaris/Vega) nie mają ich w H.264.
+    ``fps`` – długość GOP (``g``) = ``GOP_S`` sekund."""
     q = QUALITIES.index(quality) if quality in QUALITIES else 1
     if bitrate:
         b, mx, buf = str(bitrate), str(int(bitrate * 1.5)), str(int(bitrate * 2))
-        return {
+        opts = {
             "h264_nvenc": {"preset": "p5", "rc": "vbr", "b:v": b, "maxrate": mx, "bufsize": buf, "profile": "high"},
-            "h264_amf": {"rc": "vbr_peak", "b:v": b, "maxrate": mx, "quality": "quality"},
-            "h264_qsv": {"b:v": b, "maxrate": mx, "preset": "slow"},
+            "h264_amf": {"usage": "transcoding", "profile": "high", "quality": "quality", "rc": "vbr_peak",
+                         "b:v": b, "maxrate": mx, "bufsize": buf},
+            "h264_qsv": {"preset": "slow", "profile": "high", "b:v": b, "maxrate": mx, "bufsize": buf},
             "libx264": {"preset": "veryfast", "b:v": b, "maxrate": mx, "bufsize": buf},
             "h264_mf": {"rate_control": "cbr", "b:v": b, "hw_encoding": "1"},
         }[name]
-    return {
-        "h264_nvenc": {"preset": "p5", "rc": "vbr", "cq": ("19", "23", "27")[q], "b:v": "0", "profile": "high"},
-        "h264_amf": {"rc": "cqp", "qp_i": ("18", "22", "26")[q], "qp_p": ("20", "24", "28")[q],
-                     "qp_b": ("22", "26", "30")[q], "quality": "quality"},
-        "h264_qsv": {"global_quality": ("20", "24", "28")[q], "preset": "slow"},
-        "libx264": {"preset": "veryfast", "crf": ("18", "21", "25")[q]},
-        "h264_mf": {"rate_control": "quality", "quality": ("85", "72", "58")[q], "hw_encoding": "1"},
-    }[name]
+    else:
+        opts = {
+            "h264_nvenc": {"preset": "p5", "rc": "vbr", "cq": ("19", "23", "27")[q], "b:v": "0", "profile": "high"},
+            "h264_amf": {"usage": "transcoding", "profile": "high", "quality": "quality", "rc": "cqp",
+                         "qp_i": ("18", "22", "26")[q], "qp_p": ("20", "24", "28")[q], "qp_b": ("22", "26", "30")[q]},
+            "h264_qsv": {"preset": "slow", "profile": "high", "global_quality": ("20", "24", "28")[q],
+                         "look_ahead": "0"},
+            "libx264": {"preset": "veryfast", "crf": ("18", "21", "25")[q]},
+            "h264_mf": {"rate_control": "quality", "quality": ("85", "72", "58")[q], "hw_encoding": "1"},
+        }[name]
+    opts = dict(opts)
+    if fps:
+        opts["g"] = str(max(1, int(round(GOP_S * float(fps)))))
+    return opts
+
+
+class EncoderError(ExportError):
+    """Błąd samego kodera (sterownik, brak sprzętu, odrzucone ustawienia) – można spróbować następnego."""
+
+
+def _encode(vs, frame):
+    """Kodowanie jednej klatki (None = opróżnienie kodera). Osobna funkcja – testy psują przez nią koder."""
+    try:
+        return vs.encode(frame)
+    except Exception as e:  # noqa: BLE001 – każdy błąd kodera FFmpeg/PyAV
+        raise EncoderError(str(e)) from e
+
+
+# ---------------------------------------------------------------- stan koderów (etap 10)
+# Koder, który choć raz wyeksportował film, jest „sprawdzony”; ten, który zawiódł w prawdziwym eksporcie –
+# „zawodny” (automatyczny wybór go pomija). Zapis w danych programu, żeby nie próbować go przy każdym filmie.
+_state_lock = threading.Lock()
+
+
+def _state_path(create: bool = False) -> Path:
+    """Plik stanu koderów; odczyt nie tworzy katalogu danych (eksport nie zostawia śladów, gdy nic nie zapisuje)."""
+    from studio_hd.paths import data_dir, data_root
+    return (data_dir() if create else data_root()) / "encoders.json"
+
+
+def encoder_state() -> dict:
+    import json
+    try:
+        d = json.loads(_state_path().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def mark_encoder(name: str, ok: bool, error: str = "") -> None:
+    import json
+    with _state_lock:
+        d = encoder_state()
+        d[name] = {"ok": bool(ok), "error": str(error)[:300], "when": time.strftime("%Y-%m-%d %H:%M")}
+        try:
+            _state_path(create=True).write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def reset_encoder_state() -> None:
+    with _state_lock:
+        try:
+            _state_path().unlink()
+        except OSError:
+            pass
+
+
+def is_verified(name: str) -> bool:
+    return bool(encoder_state().get(name, {}).get("ok"))
+
+
+def failed_encoders() -> set[str]:
+    return {k for k, v in encoder_state().items() if isinstance(v, dict) and v.get("ok") is False}
 
 
 _available: list[str] | None = None
@@ -164,8 +239,21 @@ def available_encoders(refresh: bool = False) -> list[str]:
 
 
 def best_encoder() -> str | None:
+    """Pierwszy działający koder z listy, z pominięciem tych, które zawiodły w prawdziwym eksporcie."""
     av_ = available_encoders()
-    return av_[0] if av_ else None
+    bad = failed_encoders()
+    good = [n for n in av_ if n not in bad]
+    return (good or av_ or [None])[0]
+
+
+def fallback_order(first: str | None) -> list[str]:
+    """Kolejność prób eksportu: wybrany (albo najlepszy) koder, potem pozostałe działające (zawodne na końcu)."""
+    av_ = available_encoders()
+    bad = failed_encoders()
+    first = first or best_encoder()
+    rest = [n for n in av_ if n != first]
+    rest = [n for n in rest if n not in bad] + [n for n in rest if n in bad]
+    return ([first] if first else []) + rest
 
 
 def output_size(seq: Sequence, height: int | None) -> tuple[int, int]:
@@ -220,6 +308,7 @@ class ExportResult:
     stats: dict = field(default_factory=dict)
     lufs_in: float | None = None            # głośność przed normalizacją (gdy włączona)
     gain_db: float = 0.0
+    fallback: list = field(default_factory=list)   # [(koder, błąd)] – kodery, które zawiodły wcześniej (etap 10)
 
 
 def prepare_denoise(seq: Sequence, pool: MediaPool, stage=None, cancel: threading.Event | None = None) -> None:
@@ -301,13 +390,16 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
                 gain_db = AFX.norm_gain_db(lufs_in)
                 source = AFX.NormalizedSource(lambda s0, k: mixer.mix(seq, s0, k, clip=False), a_start, gain_db)
         with av.open(str(part), "w", format="mp4", options={"movflags": "+faststart"}) as out:
-            vs = out.add_stream(enc.name, rate=Fraction(seq.fps_num, seq.fps_den),
-                                options=encoder_options(enc.name, job.quality, bitrate))
-            vs.width, vs.height, vs.pix_fmt = w, h, enc.pix_fmt
-            cc = vs.codec_context
-            cc.color_primaries, cc.color_trc, cc.colorspace, cc.color_range = 1, 1, 1, 1   # BT.709, zakres TV
-            if bitrate:
-                cc.bit_rate = bitrate
+            try:
+                vs = out.add_stream(enc.name, rate=Fraction(seq.fps_num, seq.fps_den),
+                                    options=encoder_options(enc.name, job.quality, bitrate, float(seq.fps)))
+                vs.width, vs.height, vs.pix_fmt = w, h, enc.pix_fmt
+                cc = vs.codec_context
+                cc.color_primaries, cc.color_trc, cc.colorspace, cc.color_range = 1, 1, 1, 1   # BT.709, zakres TV
+                if bitrate:
+                    cc.bit_rate = bitrate
+            except Exception as e:  # noqa: BLE001 – koder nie istnieje / nie ruszył na tym sprzęcie
+                raise EncoderError(str(e)) from e
             as_ = None
             if mixer is not None:
                 as_ = out.add_stream("aac", rate=AUDIO_RATE)
@@ -377,7 +469,7 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
                 vf.time_base = tb                         # klatka z pliku ma podstawę czasu strumienia źródłowego
                 vf.pict_type = 0                          # typ klatki z pliku nie wymusza klatki kluczowej
                 t2 = time.perf_counter()
-                for pkt in vs.encode(vf):
+                for pkt in _encode(vs, vf):
                     out.mux(pkt)
                 t3 = time.perf_counter()
                 stats["encode"] += t3 - t2
@@ -405,7 +497,7 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
                     progress(i + 1, total, (total - i - 1) / fps if fps else 0.0, fps)
             if cancel is not None and cancel.is_set():   # anulowano przy ostatniej klatce
                 raise ExportCancelled()
-            for pkt in vs.encode(None):
+            for pkt in _encode(vs, None):
                 out.mux(pkt)
             if as_ is not None:
                 for pkt in as_.encode(None):
@@ -416,6 +508,9 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
     except ExportCancelled:
         part.unlink(missing_ok=True)
         raise
+    except EncoderError as e:
+        part.unlink(missing_ok=True)
+        raise EncoderError(f"Błąd kodowania ({enc.label}): {e}") from e
     except ExportError:
         part.unlink(missing_ok=True)
         raise
@@ -437,6 +532,38 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
     st = {k: round(1000 * v / total, 2) for k, v in stats.items()}
     st["direct"] = counts["direct"]
     return ExportResult(str(final), enc.name, total, secs, duration, final.stat().st_size, w, h, st, lufs_in, gain_db)
+
+
+def export_with_fallback(job: ExportJob, progress=None, cancel: threading.Event | None = None, stage=None,
+                         notice=None) -> ExportResult:
+    """Eksport z koderem zapasowym (etap 10): gdy koder automatyczny albo jeszcze niesprawdzony (np. AMF / Quick
+    Sync pierwszy raz) zawiedzie, eksport zaczyna się od nowa na następnym koderze z listy.
+
+    ``notice(zawiódł, następny)`` – nazwy koderów do komunikatu. Koder, który zawiódł, jest zapamiętywany jako
+    zawodny (automatyczny wybór go pomija), udany – jako sprawdzony. Koder wybrany ręcznie i już sprawdzony nie
+    jest zamieniany – błąd trafia do użytkownika."""
+    order = fallback_order(job.encoder)
+    if not order:
+        raise ExportError("Nie znaleziono działającego kodera H.264.")
+    tried: list[tuple[str, str]] = []
+    for i, name in enumerate(order):
+        job_i = job if name == job.encoder else ExportJob(**{**job.__dict__, "encoder": name})
+        verified = is_verified(name)
+        try:
+            res = export_sequence(job_i, progress, cancel, stage)
+        except EncoderError as e:
+            mark_encoder(name, False, str(e))
+            tried.append((name, str(e)))
+            may_retry = job.encoder is None or i > 0 or not verified
+            if not may_retry or i + 1 >= len(order):
+                raise
+            if notice is not None:
+                notice(name, order[i + 1])
+            continue
+        mark_encoder(name, True)
+        res.fallback = tried
+        return res
+    raise ExportError("Nie znaleziono działającego kodera H.264.")
 
 
 def export_audio(seq: Sequence, pool: MediaPool, path: str, tracks: set[str] | None = None,
@@ -598,7 +725,7 @@ def export_many(jobs: list[ExportJob], progress=None, cancel: threading.Event | 
         prog = (lambda *a, i=i: progress(i, n, *a)) if progress is not None else None
         stg = (lambda text, frac, i=i: stage(i, n, text, frac)) if stage is not None else None
         try:
-            it.result = export_sequence(it.job, prog, _AnyEvent(cancel, skip), stg)
+            it.result = export_with_fallback(it.job, prog, _AnyEvent(cancel, skip), stg)
             it.status = "ok"
         except ExportCancelled:
             it.status = "cancelled"

@@ -11,6 +11,7 @@ Etap 7: przejścia (dwie strony w osobnych buforach ARGB składane przez ``trans
 from __future__ import annotations
 
 import math
+import os
 import time
 
 import numpy as np
@@ -101,6 +102,8 @@ class Compositor:
         # czytniki przygotowane przed cięciem (odtwarzanie i eksport; przewijanie – bez, ``look_ahead`` = False)
         self.prefetch = Prefetcher(lambda path, info: VideoReader(path, info, interp, cache))
         self.look_ahead = export
+        # etap 10: podgląd czyta plik podglądowy (proxy), gdy medium go ma; eksport i zapis klatki – zawsze oryginał
+        self.use_proxy = not export
         self._la: tuple | None = None
         self.elements = ElementRenderer()
         self._shadows = LRU(SHADOW_CACHE, 96)
@@ -111,9 +114,16 @@ class Compositor:
         self.prefetch.close()
         self.readers.close()
 
+    def source(self, ref) -> tuple[str, object, str]:
+        """(ścieżka, MediaInfo, znacznik) pliku do czytania: proxy w podglądzie (gdy jest), inaczej oryginał."""
+        if self.use_proxy and ref.proxy and ref.proxy_info is not None and os.path.isfile(ref.proxy):
+            return ref.proxy, ref.proxy_info, "proxy"
+        return ref.path, ref.info, ""
+
     def _reader(self, c: Clip, track: Track, slot: int, ref, t_s: float, backward: bool = False):
         """Czytnik klipu; gdy bieżący musiałby skakać (cięcie), a w tle czeka przygotowany – podmiana."""
-        key = (self._ns, c.media, track.uid, slot)
+        path, info, tag = self.source(ref)
+        key = (self._ns, c.media, track.uid, slot, tag)
         if not backward:
             cur = self.readers.peek(key)
             if cur is None or cur.gap(t_s) > PREFETCH_GAP_S:
@@ -121,7 +131,7 @@ class Compositor:
                 if pr is not None:
                     self.readers.replace(key, pr)
                     return pr
-        return self.readers.get(key, ref.path, ref.info)
+        return self.readers.get(key, path, info)
 
     def _look_ahead(self, seq: Sequence, t: int) -> None:
         """Co kilka klatek: ujęcia, które pojawią się w ciągu ``LOOKAHEAD_S``, dostają czytnik przygotowany w tle
@@ -172,12 +182,13 @@ class Compositor:
                 ref = self.pool.get(c.media)
                 if ref is None or ref.missing or not ref.info.has_video:
                     continue
-                key = (ns, c.media, L.track.uid, slot)
+                path, info, tag = self.source(ref)
+                key = (ns, c.media, L.track.uid, slot, tag)
                 cur = self.readers.peek(key)
                 t_s = ticks_to_s(TM.src_time(c, tv, ext))
                 if cur is not None and cur.gap(t_s) <= PREFETCH_GAP_S + LOOKAHEAD_S:
                     continue                              # bieżący czytnik dojdzie tam sam (ciągłe ujęcie)
-                self.prefetch.request(key, ref.path, ref.info, t_s)
+                self.prefetch.request(key, path, info, t_s)
 
     def render(self, seq: Sequence, t: int, scale: float = 1.0, size: tuple[int, int] | None = None,
                transparent: bool = False) -> QImage:
@@ -380,6 +391,9 @@ class Compositor:
         s = min(1.0, math.ceil(need * 1.05 * 16) / 16)
         # szerokość po zmniejszeniu – wielokrotność 8: swscale przy innych szerokościach daje niepowtarzalne
         # piksele na krawędzi (różnice do ~60 między dwoma dekoderami), a podgląd musi = eksport
+        if reader is not None and reader.info is not ref.info:
+            # proxy: nie powiększamy go w swscale – dekodujemy najwyżej w jego rozmiarze, resztę skaluje malarz
+            s = min(s, reader.info.display_size[0] / max(1, dw))
         fw = int(dw) if s >= 1.0 else max(8, int(round(dw * s / 8)) * 8)
         fh = max(2, int(round(dh * s / 2)) * 2)
         if sub is not None:

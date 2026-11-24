@@ -15,6 +15,9 @@ if not os.environ.get("STUDIOHD_TEST_VISIBLE"):
 
 # odtwarzanie w testach bez urządzenia audio (zegar ścienny) – testy nie grają dźwięku
 os.environ.setdefault("STUDIOHD_NO_AUDIO", "1")
+# ocena sprzętu i automatyczne proxy nie startują same w testach (osobne testy je włączają)
+os.environ.setdefault("STUDIOHD_NO_HWCHECK", "1")
+os.environ.setdefault("STUDIOHD_NO_PROXY", "1")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

@@ -8,12 +8,16 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 RESOURCES_DIR = PACKAGE_DIR / "resources"
 
 
-def data_dir() -> Path:
+def data_root() -> Path:
+    """Katalog danych programu – bez tworzenia (odczyt, który nie powinien zostawiać śladów)."""
     override = os.environ.get("STUDIOHD_DATA")
     if override:
-        base = Path(override)
-    else:
-        base = Path(os.environ.get("APPDATA", Path.home() / ".config")) / "StudioHD"
+        return Path(override)
+    return Path(os.environ.get("APPDATA", Path.home() / ".config")) / "StudioHD"
+
+
+def data_dir() -> Path:
+    base = data_root()
     base.mkdir(parents=True, exist_ok=True)
     return base
 

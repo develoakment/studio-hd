@@ -149,6 +149,7 @@ class TimelineCanvas(QWidget):
         self.doc: SequenceDocument | None = None
         self.visuals = visuals or MediaVisuals(self)
         self.visuals.updated.connect(self.update)
+        self.proxy_jobs = None                     # etap 10: ProxyJobs – znaczek „proxy 45%” na klipach obrazu
         self.pps = 40.0                          # pikseli na sekundę
         self.scroll_x = 0.0
         self.scroll_y = 0
@@ -1282,12 +1283,22 @@ class TimelineCanvas(QWidget):
                        self._small_fm.elidedText(label, Qt.TextElideMode.ElideRight, int(max(0, r.right() - tx - 4))))
         if TM.is_retimed(c) and not element:            # inny wzór: zmieniona prędkość / stopklatka / odwrócenie
             p.fillRect(body, QBrush(QColor(255, 255, 255, 34), Qt.BrushStyle.BDiagPattern))
+        right = r.right()
         if r.width() > 46 and (VFX.has_fx(c) or VF.has_color(c) or c.props.get("dim")):   # znaczek „fx”
             fb = QRectF(r.right() - 22, r.y() + 2, 19, TITLE_H - 4)
             p.fillRect(fb, QColor(0, 0, 0, 150))
             p.setPen(QColor("#ffd43b"))
             p.setFont(self._small)
             p.drawText(fb, Qt.AlignmentFlag.AlignCenter, "fx")
+            right = fb.x() - 2
+        badge = self._proxy_badge(ref) if (ref is not None and c.stream == "video" and not missing) else ""
+        if badge and r.width() > 90:                     # plik podglądowy: gotowy („proxy”) / tworzony („proxy 45%”)
+            bw = self._small_fm.horizontalAdvance(badge) + 8
+            pb = QRectF(right - bw - 3, r.y() + 2, bw, TITLE_H - 4)
+            p.fillRect(pb, QColor(0, 0, 0, 150))
+            p.setPen(QColor("#69db7c") if ref.proxy else QColor("#a5d8ff"))
+            p.setFont(self._small)
+            p.drawText(pb, Qt.AlignmentFlag.AlignCenter, badge)
         self._paint_anims(p, c, r)
         if c.audio_track is not None and row.track.kind == "audio" and not missing:
             self._paint_audio(p, c, r, body)
@@ -1305,6 +1316,14 @@ class TimelineCanvas(QWidget):
             p.setPen(QPen(base.darker(110), 1))
             p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
         self._paint_kf(p, c, r)
+
+    def _proxy_badge(self, ref) -> str:
+        if ref.proxy:
+            return "proxy"
+        st = self.proxy_jobs.status(ref) if self.proxy_jobs is not None else None
+        if st is not None and st >= 0:
+            return f"proxy {int(st * 100)}%"
+        return ""
 
     def _paint_thumbs(self, p: QPainter, ref, c: Clip, area: QRectF) -> None:
         th = self.visuals.thumbs(ref)
