@@ -27,7 +27,7 @@ from pathlib import Path
 
 from studio_hd import APP_NAME, __version__
 from studio_hd.i18n import tr
-from studio_hd.paths import data_dir
+from studio_hd.paths import data_dir, data_root
 
 log = logging.getLogger("studio_hd")
 
@@ -245,6 +245,8 @@ class RunContext:
         self._state = {"pid": os.getpid(), "phase": "startup", "supervised": supervised,
                        "started": _dt.datetime.now().isoformat(timespec="seconds"), "argv": sys.argv[1:]}
         write_json(self.dir / "state.json", self._state)
+        global _current
+        _current = self
         try:
             self._fault_file = open(self.dir / "fault.txt", "w", encoding="utf-8")
             faulthandler.enable(file=self._fault_file, all_threads=True)
@@ -269,6 +271,11 @@ class RunContext:
     def phase(self) -> str:
         return self._state["phase"]
 
+    def note(self, section: str, values: dict) -> None:
+        """Dopisuje informacje do ``state.json`` (sekcja w raporcie błędu, np. ``video``)."""
+        self._state.setdefault(section, {}).update(values)
+        write_json(self.dir / "state.json", self._state)
+
     def write_crash(self, kind: str, code: str, message: str, details: str) -> dict:
         """``kind``: ``startup`` (nie udało się uruchomić) albo ``runtime`` (błąd w trakcie działania)."""
         data = {"kind": kind, "code": code, "message": message, "details": details,
@@ -277,8 +284,11 @@ class RunContext:
         return data
 
     def finish(self, exit_code: int = 0) -> None:
+        global _current
         log.info("=== Koniec (kod %s) ===", exit_code)
         self.set_phase("clean" if exit_code == 0 else "failed")
+        if _current is self:
+            _current = None
         try:
             faulthandler.disable()
             if self._fault_file:
@@ -288,6 +298,31 @@ class RunContext:
         except Exception:
             pass
         logging.shutdown()
+
+
+_current: RunContext | None = None
+
+
+def note(section: str, **values) -> None:
+    """Informacje do raportu błędu bieżącego uruchomienia (etap 11: Tryb Wideo – wersje PyAV/FFmpeg, koder
+    eksportu, ostatnia akcja). Bez ``RunContext`` (testy, skrypty) nic nie robi; nigdy nie rzuca wyjątku."""
+    ctx = _current
+    if ctx is None:
+        return
+    try:
+        ctx.note(section, {k: str(v)[:300] for k, v in values.items()})
+    except Exception:  # noqa: BLE001 - diagnostyka nie może psuć programu
+        pass
+
+
+def encoder_summary() -> str:
+    """Stan koderów H.264 z ``encoders.json`` (sprawdzony / zawodny) – bez importu modułów wideo."""
+    st = read_json(data_root() / "encoders.json")
+    parts = []
+    for name, v in st.items():
+        if isinstance(v, dict):
+            parts.append(f"{name}: " + ("OK" if v.get("ok") else f"{tr('błąd')} ({str(v.get('error', ''))[:160]})"))
+    return "; ".join(parts)
 
 
 # ---------------------------------------------------------------- crash analysis (nadzorca / kolejny start)
@@ -338,6 +373,12 @@ def build_report(crash: dict, log_lines: int = 150) -> str:
     if crash.get("returncode") is not None:
         parts.append(f"{tr('Kod wyjścia procesu')}: {crash['returncode']} (0x{crash['returncode'] & 0xFFFFFFFF:08X})")
     parts += ["", "--- System ---", format_info(system_info())]
+    video = dict(st.get("video") or {})
+    enc = encoder_summary()
+    if enc:
+        video["encoders"] = enc
+    if video:
+        parts += ["", f"--- {tr('Tryb Wideo')} ---", format_info(video)]
     if crash.get("details"):
         parts += ["", f"--- {tr('Szczegóły / stos wywołań')} ---", crash["details"].strip()]
     tail = read_text(d / "app.log").splitlines()[-log_lines:]

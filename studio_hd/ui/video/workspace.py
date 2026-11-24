@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
                                QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QProgressDialog, QSizePolicy,
                                QSpinBox, QSplitter, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
+from studio_hd import diagnostics as diag
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
@@ -235,6 +236,7 @@ class VideoWorkspace(QWidget):
         self.hwjob = HwCheckJob(self.settings, self)
         self.hwjob.finished.connect(self._hw_done)
         self.hw_box: QMessageBox | None = None
+        self._note_diagnostics()
         self.meter_timer = QTimer(self)
         self.meter_timer.setInterval(33)
         self.meter_timer.timeout.connect(self._update_meters)
@@ -1531,9 +1533,21 @@ class VideoWorkspace(QWidget):
         if i >= 0 and self.transport.quality.currentIndex() != i:
             self.transport.quality.setCurrentIndex(i)
 
+    def _note_diagnostics(self) -> None:
+        """Raport błędu (etap 11): wersje PyAV/FFmpeg, karty graficzne, wynik oceny sprzętu, tryb proxy."""
+        try:
+            import av
+            res = hw_result(self.settings) or {}
+            diag.note("video", pyav=av.__version__, ffmpeg=av.ffmpeg_version_info, gpus=", ".join(HW.gpu_names()),
+                      hwcheck=res.get("rating", "-"), proxy=str(self.settings.value("video/proxy_mode", "auto")),
+                      keymap=self.scheme)
+        except Exception:  # noqa: BLE001 - diagnostyka nie może psuć programu
+            pass
+
     def _hw_done(self, res) -> None:
         if not res:
             return
+        diag.note("video", hwcheck=res.get("rating", "-"))
         self._apply_hw_defaults(res)
         self.proxies.evaluate()                          # słaby komputer: proxy także dla zwykłych nagrań 1080p
         warned = str(self.settings.value("video/hw_warned", "0")) in ("1", "true", "True")

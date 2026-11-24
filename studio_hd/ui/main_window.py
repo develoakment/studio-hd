@@ -219,14 +219,15 @@ class MainWindow(QMainWindow):
         self.resizeDocks([self.dock_props, self.dock_layers], [620, 280], Qt.Orientation.Vertical)
 
     def _act(self, text: str, slot, shortcut=None, ic: str | None = None, checkable=False, tip: str | None = None) -> QAction:
-        a = QAction(tr(text), self)
+        # etykiety z końcową spacją to ukryte duplikaty skrótów („Powiększ ” = Ctrl++) – tłumaczenie bez spacji
+        a = QAction(tr(text.rstrip()) + text[len(text.rstrip()):], self)
         if ic:
             a.setIcon(icon(ic))
         if shortcut:
             a.setShortcut(QKeySequence(shortcut))
             a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         a.setCheckable(checkable)
-        tip_text = tr(tip or text)
+        tip_text = tr((tip or text).rstrip())
         if shortcut:
             tip_text += f"  ({QKeySequence(shortcut).toString()})"
         a.setToolTip(tip_text)
@@ -397,6 +398,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_settings)
         m = mb.addMenu(tr("Pomoc"))
         m.addAction(self.a_shortcuts)
+        m.addAction(icon("film"), tr("Pierwsze kroki w Trybie Wideo"), lambda: self.show_shortcuts("start"))
         m.addAction(icon("folder_plus"), tr("Otwórz folder z logami"), self.open_logs_folder)
         m.addAction(self.a_about)
 
@@ -1972,20 +1974,22 @@ class MainWindow(QMainWindow):
             if self.settings.value("language", "pl") != old_lang:
                 QMessageBox.information(self, tr("Język"), tr("Zmiana języka zostanie zastosowana po ponownym uruchomieniu."))
 
-    def show_shortcuts(self):
-        rows = "".join(f"<tr><td style='padding:3px 14px 3px 0'><b>{k}</b></td><td>{tr(v)}</td></tr>" for k, v in SHORTCUTS_HELP)
-        QMessageBox.information(self, tr("Skróty klawiszowe"), f"<table>{rows}</table>")
+    def show_shortcuts(self, page: str | None = None):
+        """F1: pomoc – skróty trybu Grafika i Trybu Wideo (Filmora / Camtasia), pierwsze kroki w Trybie Wideo."""
+        from studio_hd.ui.help_dialog import HelpDialog
+        from studio_hd.ui.video.keymap import DEFAULT_SCHEME
+        scheme = self.video.scheme if self.video is not None else str(
+            self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
+        page = page or ("video" if self.mode == "video" else "graphics")
+        HelpDialog(SHORTCUTS_HELP, scheme, page, self).exec()
 
     def open_logs_folder(self):
         from studio_hd.diagnostics import logs_dir, open_folder
         open_folder(logs_dir())
 
     def about(self):
-        QMessageBox.about(self, tr("O programie"),
-                          f"<h3>Studio-HD {__version__}</h3><p>{tr('Desktopowe studio miniatur i grafik social media.')}</p>"
-                          f"<p>{tr('Dane biblioteki')}: {self.lib.root}</p>"
-                          f"<p>{tr('Logi')}: {_logs_path()}</p>"
-                          f"<p>{tr('Licencja: GNU GPL v3 lub nowsza. Program jest dostarczany bez żadnej gwarancji.')}</p>")
+        from studio_hd.ui.help_dialog import AboutDialog
+        AboutDialog(str(self.lib.root), _logs_path(), self).exec()
 
 
 def _logs_path() -> str:

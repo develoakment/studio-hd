@@ -58,6 +58,25 @@ def test_run_context_clean_and_crashed():
     assert diag.unhandled_previous_crash("other") is None
 
 
+def test_report_has_video_section(tmp_path):
+    """Etap 11: Tryb Wideo dopisuje do stanu uruchomienia wersje PyAV/FFmpeg, koder i ostatnią akcję; raport
+    nadzorcy pokazuje je razem ze stanem koderów z ``encoders.json``."""
+    import json
+    diag.note("video", last_action="poza uruchomieniem")       # bez RunContext – nic się nie dzieje
+    ctx = diag.RunContext("video_run")
+    diag.note("video", pyav="19.0.2", ffmpeg="9.0.2", last_action="Podziel klip")
+    diag.note("video", export_result="OK h264_nvenc")
+    (diag.data_root() / "encoders.json").write_text(json.dumps(
+        {"h264_nvenc": {"ok": True}, "h264_amf": {"ok": False, "error": "brak karty"}}), encoding="utf-8")
+    ctx.write_crash("runtime", "SHD-E-123456", "ValueError: x", "Traceback…")
+    ctx.finish(diag.EXIT_FATAL_ERROR)
+    assert diag._current is None
+    report = diag.build_report(diag.analyze_run("video_run", diag.EXIT_FATAL_ERROR))
+    section = report.split("--- Tryb Wideo ---")[1]
+    assert "Podziel klip" in section and "19.0.2" in section and "OK h264_nvenc" in section
+    assert "h264_nvenc: OK" in section and "h264_amf: błąd (brak karty)" in section
+
+
 def _supervise(monkeypatch, crash_test: str) -> tuple[int, list]:
     from studio_hd import supervisor
     shown = []

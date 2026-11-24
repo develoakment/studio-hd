@@ -2,7 +2,7 @@
 ; Budowanie: packaging\build.ps1  (albo: ISCC.exe packaging\installer.iss)
 
 #define AppName "Studio-HD"
-#define AppVersion "2.0.0-dev"
+#define AppVersion "2.0.0"
 #define AppExe "Studio-HD.exe"
 
 [Setup]
@@ -11,6 +11,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Studio-HD
+AppPublisherURL=https://github.com/develoakment/studio-hd
+AppSupportURL=https://github.com/develoakment/studio-hd/issues
+AppUpdatesURL=https://github.com/develoakment/studio-hd/releases
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -47,6 +50,7 @@ Name: "assoc"; Description: "{cm:AssocShd}"; GroupDescription: "{cm:AdditionalIc
 Source: "..\build\dist\Studio-HD\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"

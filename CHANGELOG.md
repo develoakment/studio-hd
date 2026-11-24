@@ -1,0 +1,43 @@
+# Zmiany
+
+Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
+
+## 2.0.0 – 2026-11-24
+
+**Tryb Wideo** – montaż nagrań z gier (OBS, 1080p60, do 2 h) w tym samym programie i projekcie co miniatury.
+Obsługa wzorowana na Camtasii i Filmorze (schemat skrótów do wyboru).
+
+- Media: import nagrań wideo i audio do biblioteki (linkowane, nie kopiowane), podgląd po najechaniu, każda ścieżka
+  dźwięku OBS osobno, nagrania VFR, odszukiwanie przeniesionych plików.
+- Oś czasu i odtwarzacz: kilka sekwencji w projekcie, cięcie / ripple delete / przycinanie / przyciąganie, znaczniki
+  w trakcie odtwarzania, J/K/L, pełny ekran, podgląd w jakości pełnej / ½ / ¼ zsynchronizowany z dźwiękiem.
+- Eksport MP4 (H.264 + AAC): NVIDIA NVENC, AMD AMF, Intel Quick Sync, x264, Windows Media Foundation; koder zapasowy,
+  gdy wybrany zawiedzie; limit rozmiaru pliku; zakres I/O; klatka do PNG i do miniatury.
+- Nakładki: napisy, kształty, obrazy i zapisane elementy z trybu Grafika jako klipy, edycja na podglądzie,
+  szablony pionowe 9:16 (kamerka + gra, rozmyte tło).
+- Animacje: klatki kluczowe z krzywymi, 10 animacji napisów, zoom na fragment, prędkość, stopklatka, odwracanie.
+- Audio: miks, obwiednia, panorama, ściszanie muzyki pod głosem, normalizacja −14 LUFS, odszumianie, synchronizacja
+  nagrań po dźwięku, eksport głosu do WAV / MP3, pakiet 14 efektów dźwiękowych CC0.
+- Przejścia (8), efekty (wstrząs, błysk, glitch, rozmycie), filtry koloru i presety.
+- Highlighty (H) i Shortsy 9:16 z highlightów, eksport seryjny Shortsów.
+- Długie filmy: sekwencje zagnieżdżone, rozdziały YouTube ze znaczników, eksport potokowy, mniejsze zużycie pamięci.
+- Słabsze komputery: ocena sprzętu przy pierwszym uruchomieniu, pliki podglądowe (proxy) z limitem cache.
+- Pomoc (F1): skróty Grafiki i Trybu Wideo (Filmora / Camtasia), „Pierwsze kroki w Trybie Wideo”.
+- „O programie”: licencja GPL, link do kodu źródłowego, wersje bibliotek, pełne teksty licencji.
+- Raport błędu z sekcją Trybu Wideo (wersje PyAV/FFmpeg, koder, ostatnia akcja, stan koderów).
+- `--selftest` sprawdza też Tryb Wideo (eksport próbki, przejście, napis, wyjście dźwięku); `build.ps1` uruchamia go
+  na zbudowanej aplikacji i zapisuje sumy SHA-256 instalatora.
+
+Licencja programu: **GPL-3.0-or-later** (wcześniej bez wskazanej licencji) – wymagana przez dołączone FFmpeg z x264/x265.
+Kod źródłowy: https://github.com/develoakment/studio-hd.
+
+Poprawki względem 1.0: kilka tekstów menu bez tłumaczenia angielskiego (import czcionek, schemat skrótów); instalator
+nie zawiera już nieużywanych modułów Qt (m.in. QtDataVisualization, programowy OpenGL).
+
+Na później (poza 2.0): automatyczne napisy (Whisper), eksport / import napisów SRT, 1440p/4K, GIF/WebM.
+
+## 1.0.0 – 2026-11-20
+
+Pierwsze wydanie: studio miniatur YouTube i grafik social media – projekty `.shd`, biblioteka assetów, tekst,
+kształty, obrazy, gradienty, filtry, sekcje i automatyczne warianty formatów, layouty, eksport PNG/JPG/WebP,
+nadzorca z raportami awarii, instalator Windows.

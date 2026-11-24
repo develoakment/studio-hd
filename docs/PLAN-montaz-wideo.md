@@ -455,10 +455,50 @@ sprzęcie **jednorazowe** przy pierwszym otwarciu Trybu Wideo + wynik oceny w Us
   nagrań – logika decyzji ma testy na `MediaInfo`); ocena na naprawdę słabym komputerze.
 - Testy: `test_video_proxy.py` (11); cały zestaw 258.
 
-### Etap 11 – Pakowanie i jakość (ciągle + ≈1 tydz.)
-- FFmpeg + licencje + pakiet dźwięków w instalatorze, `QtMultimedia` w buildzie.
-- Testy (model osi, keyframes, filter_complex, eksport próbki w `--selftest`), PL/EN, podpowiedzi, F1, README.
-- Wydanie **2.0.0**.
+### Etap 11 – Pakowanie, jakość i wydanie 2.0.0 ✅ zrobiony na `dev` 2026-11-24 (merge do `main`, tag i publikacja – czekają na zgodę)
+Ustalenia z początku etapu: repo **publiczne przy wydaniu** (link do źródeł w „O programie” i README), instalator w
+**GitHub Releases bez podpisu** (z `SHA256SUMS.txt`), LICENSE na `main` przez merge (tag `v1.0.0` bez zmian), sekcja 5
+(napisy, SRT, 4K, GIF) poza 2.0.0, import SRT zostaje w planie „na później”.
+- ✅ Build (`packaging/studio_hd.spec`): poprawiony błąd w `EXCLUDES` (komentarz połykał `QtDataVisualization`), PyAV
+  (`collect_submodules("av")` + hook z `av.libs`, 65 MB), `QtMultimedia` z wtyczką `windowsmediaplugin`, licencje w paczce.
+  Wycięte nieużywane: `opengl32sw.dll` (20 MB), backend FFmpeg Qt Multimedia z własnymi bibliotekami FFmpeg Qt (20 MB),
+  tłumaczenia Qt poza PL/EN. Katalog programu 208 MB (1.0: 162 MB, przed odchudzeniem 254 MB), **instalator 60,9 MB**
+  (1.0: 47,6 MB).
+- ✅ Dwa błędy wersji spakowanej znalezione selftestem: (1) w procesie z `QApplication` sprzętowy MFT NVIDII przez Media
+  Foundation odrzuca tryb jakości (EINVAL) – eksport `h264_mf` ponawia się wtedy programowym koderem Microsoftu
+  (`ExportJob.hw`, `encoder_options(..., hw)`, `_try_encoder` też próbuje obu); (2) po użyciu Media Foundation
+  zamykanie interpretera przez PyInstaller kończyło się 0xC0000005 (nadzorca pokazałby okno awarii przy zwykłym
+  zamknięciu) – `launch._exit` w wersji spakowanej kończy proces `os._exit` po zamknięciu logów. Oba odtworzone
+  minimalnym exe (bez Qt – OK, z Qt – błąd) i sprawdzone na buildzie.
+- ✅ `--selftest DIR [koder,…]` (`video/selftest.py`): grafika jak w 1.0 + próbka MP4 z PyAV → sekwencja 640×360 z dwoma
+  ujęciami, przenikaniem i napisem → klatka w połowie przejścia (sprawdzenie koloru) → eksport 2 s każdym wskazanym
+  koderem (60 klatek, dźwięk, wybrany koder ≠ zapasowy) → zapis/odczyt `.shd` → wyjście dźwięku `QAudioSink`. Wynik
+  `selftest.txt`, kod 0/1, dane programu w `DIR/data`. `build.ps1` uruchamia go na zbudowanym exe, czyści stare
+  instalatory i zapisuje `SHA256SUMS.txt`. Na buildzie: NVENC, Media Foundation, x264 – po 60 klatek, dźwięk OK.
+- ✅ Tłumaczenia jako test (`tests/test_i18n.py`): AST wszystkich `tr("…")`, tabele tłumaczone w locie (TIPS, KEYS,
+  efekty, przejścia, presety, formaty, filtry, role, krzywe…), `{…}` zgodne w PL i EN, format `en.json`, oraz
+  przechwytywanie `tr` w działającym oknie (Grafika, Tryb Wideo z klipem, okna eksportu, rozdziałów, ustawień, pomocy) –
+  znalazł 8 starych braków (np. „Importuj czcionki…”, „Jak w Filmorze”, ukryte akcje z końcową spacją).
+- ✅ Pomoc F1 (`ui/help_dialog.py`): zakładki *Skróty – Grafika*, *Skróty – Tryb Wideo* (Filmora i Camtasia obok siebie,
+  bieżący wyróżniony), *Pierwsze kroki w Trybie Wideo* (10 kroków ze skrótami bieżącego schematu); w Trybie Wideo F1
+  otwiera zakładkę wideo; *Pomoc → Pierwsze kroki w Trybie Wideo*. „O programie”: wersja, GPL, link do źródeł
+  (`studio_hd.SOURCE_URL`), wersje Pythona/Qt/PyAV/FFmpeg/NumPy/Pillow, przyciski z pełnym tekstem `LICENSE` i
+  `THIRD-PARTY-LICENSES.md` (szukane w folderze instalacji, paczce i źródłach).
+- ✅ Raport błędu: `diag.note("video", …)` dopisuje do `state.json` wersje PyAV/FFmpeg, karty, wynik oceny sprzętu, tryb
+  proxy, schemat skrótów, ostatni eksport (koder, wynik) i ostatnią zmianę na osi (historia cofania); `build_report` ma
+  sekcję *Tryb Wideo* ze stanem koderów z `encoders.json` (bez importu modułów wideo – działa w nadzorcy).
+- ✅ `THIRD-PARTY-LICENSES.md` (konfiguracja FFmpeg z wheela, GPL przez x264/x265, Qt Multimedia, OpenSSL, SQLite,
+  libffi, runtime MSVC, czcionki, link do źródeł), README (Tryb Wideo, wymagania sprzętowe, selftest, build, licencja),
+  `CHANGELOG.md`, wersja **2.0.0** w czterech plikach, adresy repo w `pyproject.toml` i instalatorze.
+- ✅ Smoke na prawdziwym nagraniu (1080p60): render ½ 111 ms, eksport 5 s NVENC i Media Foundation – po 300 klatek
+  z dźwiękiem, klatka obejrzana.
+- Niesprawdzone: instalacja na **czystym Windows** (Windows Sandbox nie jest włączony na tym komputerze – gotowy skrypt
+  `packaging/sandbox_test.ps1`: instalacja bez pytań + selftest w Sandboksie; dalej ręcznie: Tryb Wideo, import MP4,
+  odtwarzanie z dźwiękiem, eksport, zapis/odczyt projektu), instalacja instalatora na tym komputerze (sprawdzony
+  katalog `build/dist`, który instalator kopiuje), AMF/QSV (bez raportu `encoder_check.py` z karty AMD/Intel).
+- Testy: `test_i18n.py` (6), `test_selftest.py` (4), `test_diagnostics.py` (+1); cały zestaw 269.
+- Do wydania (za zgodą): merge `main` → `dev` (na `main` nic nowego od `v1.0.0`), merge `dev` → `main`, tag `v2.0.0`,
+  upublicznienie repo, GitHub Release z `Studio-HD-Setup-2.0.0.exe` i `SHA256SUMS.txt`.
 
 **Szacunek łączny (etapy 0–11): ok. 22–24 tygodnie pracy** jednej osoby – przybliżenie.
 
@@ -467,7 +507,7 @@ sprzęcie **jednorazowe** przy pierwszym otwarciu Trybu Wideo + wynik oceny w Us
 - **Automatyczne napisy** (Whisper offline na GPU) – rozpoznawane **tylko z ścieżki oznaczonej jako „głos”**
   (np. dwa nagrania: gra + sam głos). Edycja napisów, style karaoke.
 - **Eksport napisów/tekstu do pliku** (SRT / VTT / TXT) do przetłumaczenia poza programem – bez wbudowanego tłumacza.
-- Import przetłumaczonego SRT z powrotem jako napisy (do potwierdzenia).
+- Import przetłumaczonego SRT z powrotem jako napisy (potwierdzone 2026-11-24 – po 2.0).
 - 1440p/4K, GIF/WebM, nagrywanie ekranu w programie – tylko jeśli zechcesz.
 
 ## 6. Ryzyka
@@ -480,12 +520,12 @@ sprzęcie **jednorazowe** przy pierwszym otwarciu Trybu Wideo + wynik oceny w Us
 | Synchronizacja osobnego facecamu/mikrofonu | Dopasowanie po dźwięku + ręczna korekta |
 | Filtry numpy wolne w eksporcie | Odpowiedniki FFmpeg (`eq`, `colorbalance`, `curves`, `vignette`) |
 | Licencje (program publiczny) | GPL-3.0-or-later, `THIRD-PARTY-LICENSES.md`, dźwięki tylko CC0, publiczne repozytorium ze źródłami |
-| Rozmiar instalatora | +ok. 70–90 MB przed kompresją (PyAV z FFmpeg + QtMultimedia) + kilka MB dźwięków |
+| Rozmiar instalatora | Wynik etapu 11: katalog +46 MB (208 vs 162 MB), instalator 60,9 MB (1.0: 47,6 MB) |
 
 ## 7. Otwarte pytania
 
-1. ~~Nazwa gałęzi~~ – rozstrzygnięte 2026-11-23: „develoakment” to organizacja na GitHubie; repo `develoakment/studio-hd` (prywatne), gałąź rozwojowa `dev`.
-2. Import przetłumaczonego SRT z powrotem jako napisy – chcesz to w planie „na później”?
+1. ~~Nazwa gałęzi~~ – rozstrzygnięte 2026-11-23: „develoakment” to organizacja na GitHubie; repo `develoakment/studio-hd` (prywatne do wydania 2.0.0, potem publiczne – decyzja 2026-11-24), gałąź rozwojowa `dev`.
+2. ~~Import przetłumaczonego SRT~~ – rozstrzygnięte 2026-11-24: zostaje w planie „na później” (poza 2.0.0).
 3. Lista 10 presetów tekstu z etapu 5 – coś zmienić?
 4. Skróty: domyślnie jak w Filmorze, z przełącznikiem na Camtasię – OK?
 5. ~~Licencja~~ – rozstrzygnięte: GPL-3.0-or-later.

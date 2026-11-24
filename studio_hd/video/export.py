@@ -98,13 +98,15 @@ class ExportCancelled(Exception):
 GOP_S = 2.0                 # klatka kluczowa co 2 s (zalecenie YouTube; szybsze przewijanie gotowego pliku)
 
 
-def encoder_options(name: str, quality: str, bitrate: int | None = None, fps: float | None = None) -> dict[str, str]:
+def encoder_options(name: str, quality: str, bitrate: int | None = None, fps: float | None = None,
+                    hw: bool = True) -> dict[str, str]:
     """Opcje kodera: jakość stała (domyślnie) albo przepływność (gdy ustawiono limit rozmiaru pliku).
 
     Sprawdzone z opcjami koderów FFmpeg w PyAV 19 (libavcodec 63): AMF – ``usage``, ``profile``, ``quality``,
     ``rc`` cqp/vbr_peak, ``qp_i/p/b``; QSV – ``preset``, ``profile``, ``global_quality`` (ICQ, bez look-ahead),
     ``b:v``/``maxrate`` (VBR). B-klatek AMF nie wymuszamy – starsze karty (Polaris/Vega) nie mają ich w H.264.
-    ``fps`` – długość GOP (``g``) = ``GOP_S`` sekund."""
+    ``fps`` – długość GOP (``g``) = ``GOP_S`` sekund. ``hw`` – Media Foundation: sprzętowy MFT (``hw_encoding``)
+    albo programowy koder Microsoftu (etap 11: MFT NVIDII w procesie z Qt odrzuca tryb jakości – EINVAL)."""
     q = QUALITIES.index(quality) if quality in QUALITIES else 1
     if bitrate:
         b, mx, buf = str(bitrate), str(int(bitrate * 1.5)), str(int(bitrate * 2))
@@ -127,6 +129,8 @@ def encoder_options(name: str, quality: str, bitrate: int | None = None, fps: fl
             "h264_mf": {"rate_control": "quality", "quality": ("85", "72", "58")[q], "hw_encoding": "1"},
         }[name]
     opts = dict(opts)
+    if name == "h264_mf" and not hw:
+        opts["hw_encoding"] = "0"
     if fps:
         opts["g"] = str(max(1, int(round(GOP_S * float(fps)))))
     return opts
@@ -197,6 +201,12 @@ _probe_lock = threading.Lock()
 
 
 def _try_encoder(name: str) -> bool:
+    if name == "h264_mf":                        # MFT sprzętowy albo programowy koder Microsoftu
+        return _try_encoder_opts(name, True) or _try_encoder_opts(name, False)
+    return _try_encoder_opts(name, True)
+
+
+def _try_encoder_opts(name: str, hw: bool) -> bool:
     import av
     enc = ENCODER_BY_NAME[name]
     import tempfile
@@ -204,7 +214,7 @@ def _try_encoder(name: str) -> bool:
     os.close(fd)
     try:
         with av.open(tmp, "w", format="mp4") as out:
-            s = out.add_stream(name, rate=30, options=encoder_options(name, "standard"))
+            s = out.add_stream(name, rate=30, options=encoder_options(name, "standard", hw=hw))
             s.width, s.height, s.pix_fmt = 640, 360, enc.pix_fmt
             f = av.VideoFrame(640, 360, enc.pix_fmt)
             f.pts = 0
@@ -293,6 +303,7 @@ class ExportJob:
     audio: bool = True
     direct: bool = True                     # szybka ścieżka bez składania, gdy to możliwe
     normalize: bool = False                 # głośność −14 LUFS (YouTube) + ogranicznik −1 dBTP
+    hw: bool = True                         # h264_mf: sprzętowy MFT karty; False = programowy koder Microsoftu
 
 
 @dataclass
@@ -392,7 +403,7 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
         with av.open(str(part), "w", format="mp4", options={"movflags": "+faststart"}) as out:
             try:
                 vs = out.add_stream(enc.name, rate=Fraction(seq.fps_num, seq.fps_den),
-                                    options=encoder_options(enc.name, job.quality, bitrate, float(seq.fps)))
+                                    options=encoder_options(enc.name, job.quality, bitrate, float(seq.fps), job.hw))
                 vs.width, vs.height, vs.pix_fmt = w, h, enc.pix_fmt
                 cc = vs.codec_context
                 cc.color_primaries, cc.color_trc, cc.colorspace, cc.color_range = 1, 1, 1, 1   # BT.709, zakres TV
@@ -550,7 +561,14 @@ def export_with_fallback(job: ExportJob, progress=None, cancel: threading.Event 
         job_i = job if name == job.encoder else ExportJob(**{**job.__dict__, "encoder": name})
         verified = is_verified(name)
         try:
-            res = export_sequence(job_i, progress, cancel, stage)
+            try:
+                res = export_sequence(job_i, progress, cancel, stage)
+            except EncoderError:
+                if name != "h264_mf" or not job_i.hw:
+                    raise
+                # sprzętowy MFT bywa odrzucany (sterownik, ustawienia) – programowy koder Microsoftu, ta sama nazwa
+                job_i = ExportJob(**{**job_i.__dict__, "hw": False})
+                res = export_sequence(job_i, progress, cancel, stage)
         except EncoderError as e:
             mark_encoder(name, False, str(e))
             tried.append((name, str(e)))

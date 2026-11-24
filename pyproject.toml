@@ -1,11 +1,15 @@
 [project]
 name = "studio-hd"
-version = "2.0.0.dev0"
-description = "Studio-HD - desktopowe studio miniatur i grafik social media"
+version = "2.0.0"
+description = "Studio-HD - desktopowe studio miniatur, grafik social media i montażu nagrań z gier"
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "THIRD-PARTY-LICENSES.md"]
 dependencies = ["PySide6>=6.8", "Pillow>=10.4", "numpy>=2.0", "av>=14.0"]
+
+[project.urls]
+Source = "https://github.com/develoakment/studio-hd"
+Changelog = "https://github.com/develoakment/studio-hd/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 ai = ["rembg[cpu]>=2.0"]

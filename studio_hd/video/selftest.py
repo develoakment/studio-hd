@@ -1,0 +1,183 @@
+"""Test Trybu Wideo dla ``--selftest`` (wersja spakowana): próbka → sekwencja z napisem i przejściem → eksport 2 s.
+
+Nie zależy od ``tests/`` – próbkę generuje PyAV z buildu (sprawdza przy okazji biblioteki FFmpeg z instalatora).
+Wymaga działającej ``QApplication`` (napis rysuje Qt).
+"""
+from __future__ import annotations
+
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+
+FPS = 30
+SAMPLE_S = 3.0
+EXPORT_S = 2.0
+SAMPLE_SIZE = (320, 180)
+COLORS = [(220, 30, 30), (30, 60, 220), (30, 200, 60)]   # kolejne sekundy próbki
+
+
+class SelftestError(RuntimeError):
+    pass
+
+
+def make_sample(path: str | Path, seconds: float = SAMPLE_S, fps: int = FPS,
+                size: tuple[int, int] = SAMPLE_SIZE) -> Path:
+    """MP4 (MPEG-4 Part 2 + AAC) z kolorowymi sekundami i tonem 440 Hz."""
+    import av
+    w, h = size
+    path = Path(path)
+    with av.open(str(path), "w", format="mp4") as out:
+        vs = out.add_stream("mpeg4", rate=fps)
+        vs.width, vs.height, vs.pix_fmt = w, h, "yuv420p"
+        vs.codec_context.colorspace = 1           # BT.709
+        vs.options = {"qscale": "3", "g": str(fps)}
+        a = out.add_stream("aac", rate=48000)
+        a.layout = "stereo"
+        a.metadata["title"] = "Gra"
+        for i in range(int(seconds * fps)):
+            arr = np.zeros((h, w, 3), np.uint8)
+            arr[:] = COLORS[int(i / fps) % len(COLORS)]
+            x = (i * 4) % (w - 20)
+            arr[h // 2 - 10:h // 2 + 10, x:x + 20] = 255     # ruch – kolejne klatki się różnią
+            fr = av.VideoFrame.from_ndarray(arr, format="rgb24").reformat(format="yuv420p", dst_colorspace="ITU709")
+            fr.pts = i
+            for pkt in vs.encode(fr):
+                out.mux(pkt)
+        for pkt in vs.encode(None):
+            out.mux(pkt)
+        total, pos = int(seconds * 48000), 0
+        while pos < total:
+            k = min(1024, total - pos)
+            s = (0.3 * np.sin(2 * np.pi * 440.0 * (np.arange(k) + pos) / 48000)).astype(np.float32)
+            af = av.AudioFrame.from_ndarray(np.stack([s, s]), format="fltp", layout="stereo")
+            af.sample_rate, af.pts, af.time_base = 48000, pos, Fraction(1, 48000)
+            pos += k
+            for pkt in a.encode(af):
+                out.mux(pkt)
+        for pkt in a.encode(None):
+            out.mux(pkt)
+    return path
+
+
+def count_frames(path: str | Path) -> tuple[int, bool]:
+    """(liczba zdekodowanych klatek obrazu, czy plik ma dźwięk)."""
+    import av
+    with av.open(str(path)) as c:
+        has_audio = bool(c.streams.audio)
+        n = sum(1 for _ in c.decode(video=0))
+    return n, has_audio
+
+
+def build_project(sample: str | Path):
+    """Projekt z sekwencją 640×360 @30 (2 s): sekunda 1 i 3 próbki z przenikaniem na cięciu, napis na górze."""
+    from studio_hd.core.project import Project
+    from studio_hd.video import edit
+    from studio_hd.video.elements import text_element
+    from studio_hd.video.timeline import Sequence, s_to_ticks
+    project = Project("selftest")
+    ref = project.media.add(sample)
+    seq = Sequence.create("Selftest", 640, 360, fps=FPS)
+    project.sequences.append(seq)
+    cut = s_to_ticks(1.0)
+    seq.insert_media(ref, at=0, src_in=0, src_out=cut)                    # czerwona (za cięciem: niebieska)
+    seq.insert_media(ref, at=cut, src_in=s_to_ticks(2.0))                 # zielona sekunda
+    video = seq.tracks_of("video")[0]
+    if len(video.clips) != 2:
+        raise SelftestError(f"Oczekiwano 2 klipów na ścieżce wideo, jest {len(video.clips)}")
+    if edit.add_transition(seq, video.uid, cut) is None:
+        raise SelftestError("Nie udało się dodać przejścia na cięciu")
+    seq.insert_element(text_element("Studio-HD", font_size=48), at=0, duration=s_to_ticks(EXPORT_S), name="Napis")
+    return project, seq
+
+
+def run(out_dir: str | Path, encoders: list[str] | None = None) -> dict:
+    """Pełny test. ``encoders`` – lista koderów do sprawdzenia (``None`` = automatyczny wybór z zapasowymi).
+    Zwraca raport; błąd = wyjątek ``SelftestError``."""
+    from studio_hd.core.project import Project
+    from studio_hd.video import export as E
+    from studio_hd.video.compositor import Compositor
+    from studio_hd.video.timeline import s_to_ticks
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    sample = make_sample(out / "selftest_sample.mp4")
+    project, seq = build_project(sample)
+    # podgląd: klatka w połowie przenikania – mieszanka niebieskiej (lewy klip) i zielonej (prawy) sekundy
+    comp = Compositor(project.media)
+    try:
+        img = comp.render(seq, s_to_ticks(1.0), size=(320, 180))
+    finally:
+        comp.close()
+    if img.isNull():
+        raise SelftestError("Kompozytor zwrócił pustą klatkę")
+    img.save(str(out / "selftest_frame.png"))
+    px = img.pixelColor(16, 16)
+    if not (px.green() > 80 and px.blue() > 80 and px.red() < 80):
+        raise SelftestError(f"Przejście nie miesza obrazu: piksel {px.name()}")
+    report = {"ffmpeg": _ffmpeg_version(), "available": E.available_encoders(), "exports": []}
+    want = int(round(EXPORT_S * FPS))
+    for name in (encoders or [None]):
+        if name is not None and name not in E.ENCODER_BY_NAME:
+            raise SelftestError(f"Nieznany koder: {name}")
+        tag = name or "auto"
+        job = E.ExportJob(seq, project.media, str(out / f"selftest_{tag}.mp4"), start=0, end=s_to_ticks(EXPORT_S),
+                          encoder=name)
+        res = E.export_with_fallback(job)
+        frames, has_audio = count_frames(res.path)
+        if res.frames != want or frames != want:
+            raise SelftestError(f"{tag}: oczekiwano {want} klatek, eksport {res.frames}, w pliku {frames}")
+        if not has_audio:
+            raise SelftestError(f"{tag}: plik bez dźwięku")
+        if name is not None and res.encoder != name:          # wybrany koder zawiódł, zadziałał zapasowy
+            raise SelftestError(f"{tag}: koder nie działa ({res.fallback}), eksport przez {res.encoder}")
+        report["exports"].append({"encoder": res.encoder, "frames": frames, "size": res.size})
+    report["audio_out"] = check_audio_output()
+    # zapis i odczyt projektu z sekwencją
+    path = project.save(str(out / "selftest_video.shd"))
+    back = Project.load(path)
+    seq2 = back.sequences[0] if back.sequences else None
+    if seq2 is None or not any(c.props.get("trans_in") for t in seq2.tracks for c in t.clips):
+        raise SelftestError("Projekt po odczycie nie ma sekwencji z przejściem")
+    if seq2.duration != seq.duration:
+        raise SelftestError("Projekt po odczycie ma inną długość sekwencji")
+    return report
+
+
+def check_audio_output(seconds: float = 0.3) -> str:
+    """Wyjście dźwięku Qt (QAudioSink – odtwarzanie w Trybie Wideo): 0,3 s ciszy na domyślne urządzenie.
+    Sprawdza wtyczkę ``multimedia/`` w buildzie. Brak urządzenia (np. Windows Sandbox) to nie błąd."""
+    import os
+    import time
+    if os.environ.get("STUDIOHD_NO_AUDIO"):                  # testy nie grają dźwięku
+        return "pominięte (STUDIOHD_NO_AUDIO)"
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
+    dev = QMediaDevices.defaultAudioOutput()
+    if dev.isNull():
+        return "brak urządzenia"
+    fmt = QAudioFormat()
+    fmt.setSampleRate(48000)
+    fmt.setChannelCount(2)
+    fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+    sink = QAudioSink(dev, fmt)
+    io = sink.start()
+    if io is None or sink.error().name != "NoError":       # QtAudio.Error (Qt ≥ 6.7) / QAudio.Error
+        raise SelftestError(f"Wyjście dźwięku nie działa: {sink.error()}")
+    io.write(bytes(int(48000 * seconds) * 4))
+    end = time.perf_counter() + 3.0
+    while sink.processedUSecs() <= 0 and time.perf_counter() < end:
+        QCoreApplication.processEvents()
+        time.sleep(0.01)
+    played, err = sink.processedUSecs(), sink.error()
+    sink.stop()
+    if played <= 0 or err.name not in ("NoError", "UnderrunError"):
+        raise SelftestError(f"Wyjście dźwięku nie odtwarza: {err}, {played} µs")
+    return f"OK {dev.description()}"
+
+
+def _ffmpeg_version() -> str:
+    try:
+        import av
+        return f"PyAV {av.__version__}, FFmpeg {av.ffmpeg_version_info}"
+    except Exception:  # noqa: BLE001
+        return "?"

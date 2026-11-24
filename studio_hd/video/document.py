@@ -8,6 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoCommand, QUndoStack
 
+from studio_hd import diagnostics as diag
 from studio_hd.video.snapshot import StateCache
 from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track
 
@@ -93,6 +94,7 @@ class SequenceDocument(QObject):
         after = self.state()
         if after != before:
             self.undo_stack.push(_Snapshot(self, before, after, text, key))
+            diag.note("video", last_action=text)         # raport błędu: ostatnia zmiana na osi (etap 11)
             self._edits += 1
             if self._edits % 200 == 0:               # usunięte klipy nie muszą wisieć w pamięci podręcznej
                 self._cache.prune(self.seq)
@@ -122,6 +124,7 @@ class SequenceDocument(QObject):
         if after == before:
             return False
         self.undo_stack.push(_Snapshot(self, before, after, text))
+        diag.note("video", last_action=text)
         self.changed.emit()
         return True
 

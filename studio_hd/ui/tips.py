@@ -119,8 +119,12 @@ TIPS: dict[str, str] = {
     "Wyciągnij paletę z obrazu": "Dodaje najważniejsze kolory zaznaczonego obrazu do palety projektu.",
     "Ustawienia": "Język, kolor akcentu, autozapis i inne ustawienia programu.",
     "Konwerter / kompresja obrazów": "Zmienia rozmiar i format oraz kompresuje wiele obrazów naraz.",
-    "Skróty klawiszowe": "Pokazuje listę skrótów klawiszowych.",
-    "O programie": "Informacje o wersji Studio-HD.",
+    "Skróty klawiszowe": "Pomoc: skróty trybu Grafika i Trybu Wideo (schemat Filmora i Camtasia) oraz pierwsze kroki "
+                         "w Trybie Wideo.",
+    "O programie": "Wersja Studio-HD, licencja GPL, link do kodu źródłowego i wersje użytych bibliotek.",
+    "Pierwsze kroki w Trybie Wideo": "Krótki przewodnik: od nagrania z OBS na osi czasu do eksportu filmu i Shortsów.",
+    "Licencja GPL…": "Pokazuje pełny tekst licencji GNU GPL v3, na której jest udostępniany Studio-HD.",
+    "Licencje bibliotek…": "Pokazuje licencje bibliotek dołączonych do programu (Qt, PyAV, FFmpeg, kodeki, NumPy, Pillow).",
     # --- biblioteka
     "Importuj pliki do biblioteki": "Dodaje do biblioteki obrazy, czcionki, wideo, audio, cały folder albo nową paletę kolorów.",
     "Importuj pliki": "Wybierz obrazy, czcionki, wideo lub audio z dysku i dodaj je do biblioteki. Wideo jest tylko połączone (nie kopiowane).",

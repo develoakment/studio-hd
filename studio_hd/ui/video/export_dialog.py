@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QF
                                QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QToolButton, QVBoxLayout,
                                QWidget)
 
+from studio_hd import diagnostics as diag
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
@@ -84,16 +85,25 @@ class ExportRunner(QObject):
         except (TypeError, ValueError):
             pass
 
+        job = next((a for a in args if isinstance(a, E.ExportJob)), None)
+        if job is not None:                       # raport błędu: co eksportowano i którym koderem (etap 11)
+            diag.note("video", export=f"{job.encoder or 'auto'} {job.quality} {job.height or 'seq'}p → {job.path}")
+
         def run():
             try:
                 res = fn(*args, **kw)
             except E.ExportCancelled:
                 self.cancelled.emit()
             except E.ExportError as e:
+                diag.note("video", export_result=f"{tr('błąd')}: {e}")
                 self.failed.emit(tr(str(e)))
             except Exception as e:  # noqa: BLE001
+                diag.note("video", export_result=f"{type(e).__name__}: {e}")
                 self.failed.emit(f"{type(e).__name__}: {e}")
             else:
+                enc = getattr(res, "encoder", "")
+                if enc:
+                    diag.note("video", export_result=f"OK {enc}", encoder=enc)
                 self.finished.emit(res)
         self.thread = threading.Thread(target=run, name="studiohd-export", daemon=True)
         self.thread.start()

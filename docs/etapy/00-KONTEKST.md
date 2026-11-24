@@ -4,8 +4,9 @@ Ten plik czyta **każdy nowy czat** przed rozpoczęciem etapu. Razem z plikiem e
 zastępuje historię poprzednich rozmów. Plan ogólny i decyzje: `docs/PLAN-montaz-wideo.md`
 (tabela „Ustalenia” w sekcji 1 jest wiążąca).
 
-Stan na 2026-11-24: etapy 0–10 zrobione (commit etapu 10: „Tryb Wideo, etap 10: kodery zapasowe, ocena sprzętu i
-pliki podglądowe”), 258 testów przechodzi (+1 wydajnościowy `slow`, pomijany domyślnie).
+Stan na 2026-11-24: etapy 0–11 zrobione na `dev` (commit etapu 11: „Tryb Wideo, etap 11: pakowanie, jakość i wydanie
+2.0.0”), wersja **2.0.0**, 269 testów przechodzi (+1 wydajnościowy `slow`, pomijany domyślnie). Merge do `main`, tag
+`v2.0.0`, upublicznienie repo i GitHub Release – tylko na wyraźne polecenie użytkownika.
 
 ---
 
@@ -23,15 +24,16 @@ pliki podglądowe”), 258 testów przechodzi (+1 wydajnościowy `slow`, pomijan
 | Gałąź | Wersja | Zasady |
 |---|---|---|
 | `main` (tag `v1.0.0`) | 1.0.x | tylko poprawki błędów |
-| `dev` | 2.0.0.dev0 | **cała praca nad Trybem Wideo** |
+| `dev` | 2.0.0 (do wydania) | **cała praca nad Trybem Wideo** |
 
-- Repozytorium: **`github.com/develoakment/studio-hd`** (prywatne, organizacja użytkownika), zdalne `origin`.
+- Repozytorium: **`github.com/develoakment/studio-hd`** (prywatne do wydania 2.0.0, potem publiczne – decyzja
+  2026-11-24), zdalne `origin`. Instalator: GitHub Releases, bez podpisu, z `SHA256SUMS.txt`.
 - Pracuj na `dev`. Commit po zakończeniu etapu (albo gdy użytkownik poprosi), **potem `git push` na
   `origin dev`** (zgoda użytkownika z 2026-11-23). Na `main`, tagi i `--force` – tylko na wyraźne polecenie.
   Tytuł commita: `Tryb Wideo, etap N: <temat>`, w treści lista zmian, na końcu:
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Wersje są w `studio_hd/__init__.py`, `pyproject.toml`, `packaging/installer.iss`,
-  `packaging/version_info.txt` (zmieniamy dopiero w etapie 11).
+  `packaging/version_info.txt` (wszystkie cztery naraz) + wpis w `CHANGELOG.md`. Adres źródeł: `studio_hd.SOURCE_URL`.
 - Każdy etap kończy się aktualizacją jego sekcji w `docs/PLAN-montaz-wideo.md` (✅ + co zrobiono +
   liczba testów), tak jak etapy 0–4.
 
@@ -96,6 +98,12 @@ studio_hd/ui/video/
                     rozdział YouTube)
   chapters_dialog.py  „Rozdziały YouTube…” – tekst do opisu filmu, ostrzeżenia, Kopiuj / Zapisz .txt
   layout_dialog.py, keymap.py (skróty Filmora/Camtasia), visuals.py
+studio_hd/video/selftest.py  (etap 11) test Trybu Wideo dla --selftest: próbka, sekwencja z przejściem i napisem,
+                    eksport 2 s, liczba klatek, zapis/odczyt, wyjście dźwięku (check_audio_output)
+studio_hd/ui/help_dialog.py  (etap 11) HelpDialog (F1: skróty Grafika / Wideo, Pierwsze kroki – FIRST_STEPS),
+                    AboutDialog (GPL, SOURCE_URL, wersje bibliotek, license_path), TextFileDialog
+packaging/          studio_hd.spec (wykluczenia i _DROP – co wycinamy z PySide6), build.ps1 (PyInstaller → selftest →
+                    Inno Setup → SHA256SUMS), installer.iss, sandbox_test.ps1 (test w Windows Sandbox)
 ```
 
 Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd/ui/*.py`.
@@ -245,6 +253,15 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   „Tryb Wideo – podgląd i sprzęt”; po OK główne okno woła `ws.apply_video_settings()`. Workspace: `ws.proxies`,
   `ws.hwjob`, `ws.make_proxy(ref)`, `ws.clear_proxy_cache()`, `ws.maybe_hwcheck(force)`, `ws.hw_box` (komunikat).
   W testach `conftest` ustawia `STUDIOHD_NO_HWCHECK=1` i `STUDIOHD_NO_PROXY=1` (testy etapu 10 je zdejmują).
+- Etap 11: F1 = `HelpDialog` (`main_window.show_shortcuts(page)`: graphics / video / start), „O programie” = `AboutDialog`.
+  Raport błędu: `diagnostics.note("video", klucz=wartość)` dopisuje do `state.json` bieżącego `RunContext` (bez niego
+  nic nie robi); `build_report` drukuje sekcję *Tryb Wideo* + `encoder_summary()` z `encoders.json`. Nowe dane do
+  raportu dopisuj przez `diag.note`. `ExportJob.hw` (Media Foundation: sprzętowy MFT / programowy – ponowienie w
+  `export_with_fallback`). Wersja spakowana kończy się przez `launch._exit` (`os._exit` – po Media Foundation sprzątanie
+  interpretera dawało 0xC0000005).
+- **Tłumaczenia pilnuje test** `tests/test_i18n.py`: każdy `tr("…")`, tabele tłumaczone w locie (dopisz nową tabelę do
+  `ui_tables()`), zgodność `{…}` PL/EN i przechwytywanie `tr` w działającym oknie. Nowe okno – dopisz je do
+  `test_runtime_texts_have_english`. Uwaga: modalne okna (`QMessageBox`, `batch_export()` bez Shortsów) w testach wiszą.
 - Styl kodu: komentarze i docstringi po polsku, krótkie; `from __future__ import annotations`.
 
 ## 4. Testy i sprawdzanie
@@ -269,6 +286,10 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - Test koderów na dowolnym komputerze: `python -u tools/encoder_check.py [--media plik] [--report raport.txt]`.
 - Na koniec etapu: skrypt „smoke” na prawdziwym nagraniu (render klatek do PNG w scratchpadzie, obejrzyj je),
   pomiar czasu renderu, eksport krótkiego fragmentu.
+- Build: `powershell -ExecutionPolicy Bypass -File packaging\build.ps1` (ok. 2 min; wymaga Inno Setup 6). Selftest
+  ręcznie: `python -m studio_hd --selftest DIR [auto,h264_mf,libx264]` albo na exe przez `Start-Process -Wait -PassThru`
+  (exe okienkowy – zwykłe wywołanie nie czeka). Zmiany w paczce sprawdzaj selftestem na **zbudowanym exe** – część
+  błędów (Media Foundation + Qt) występuje tylko tam.
 
 ## 5. Pułapki środowiska (Windows, Git Bash)
 
@@ -298,8 +319,9 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 
 ## 7. Otwarte pytania do użytkownika (z wcześniejszych etapów)
 
-2. Import przetłumaczonego SRT jako napisy – w planie „na później”?
+2. ~~Import przetłumaczonego SRT~~ – „na później” (po 2.0), potwierdzone 2026-11-24.
 3. ~~Lista 10 presetów animowanego tekstu (etap 5)~~ – zaakceptowana na początku etapu 5.
-4. LICENSE także na `main`?
-5. Repo `develoakment/studio-hd` jest **prywatne** (decyzja 2026-11-23) – czy upublicznić je przy wydaniu 2.0.0
-   (wymóg GPL: źródła dla odbiorców instalatora – etap 11)?
+4. ~~LICENSE na `main`~~ – trafia tam przez merge 2.0.0 (tag `v1.0.0` bez zmian), 2026-11-24.
+5. ~~Repo prywatne~~ – upublicznienie przy wydaniu 2.0.0 (2026-11-24), wydanie w GitHub Releases bez podpisu.
+6. Test instalatora na czystym Windows (`packaging/sandbox_test.ps1` – wymaga włączenia Windows Sandbox) i raport
+   `tools/encoder_check.py` z karty AMD/Intel – przed albo po wydaniu.
