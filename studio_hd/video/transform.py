@@ -19,7 +19,7 @@ import math
 from dataclasses import dataclass
 
 from studio_hd.video import keyframes as KF
-from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track
+from studio_hd.video.timeline import SEQ_VIDEO, Clip, MediaPool, Sequence, Track
 from studio_hd.video.timemap import is_retimed
 
 VISUAL_DEFAULTS = {
@@ -52,10 +52,15 @@ def is_element(c: Clip) -> bool:
     return c.stream == "element"
 
 
+def is_nested(c: Clip) -> bool:
+    """Klip obrazu sekwencji zagnieżdżonej (etap 9)."""
+    return c.stream == SEQ_VIDEO
+
+
 def is_visual(c: Clip, track: Track | None = None) -> bool:
     if track is not None and track.kind == "audio":
         return False
-    return c.stream in ("video", "element")
+    return c.stream in ("video", "element", SEQ_VIDEO)
 
 
 # ---------------------------------------------------------------- rozmiary
@@ -65,6 +70,9 @@ def source_size(c: Clip, pool: MediaPool | None) -> tuple[float, float]:
     if is_element(c):
         el = c.props.get("element") or {}
         return float(el.get("w") or 100), float(el.get("h") or 100)
+    if is_nested(c):
+        sub = pool.find_sequence(c.media) if pool is not None else None
+        return (float(sub.width), float(sub.height)) if sub is not None else (1920.0, 1080.0)
     ref = pool.get(c.media) if pool is not None else None
     if ref is None or not ref.info.has_video:
         return 1920.0, 1080.0
@@ -132,7 +140,7 @@ def clip_rect(seq: Sequence, c: Clip, pool: MediaPool | None, t: int | None = No
 
 def is_identity(seq: Sequence, c: Clip, pool: MediaPool | None) -> bool:
     """Klip wypełnia kadr 1:1 bez żadnych zmian (warunek szybkiego eksportu bez składania)."""
-    if is_element(c) or is_retimed(c) or KF.has_kf(c):
+    if is_element(c) or is_nested(c) or is_retimed(c) or KF.has_kf(c):
         return False
     for k, v in c.props.items():
         # przejście (trans_in) zmienia obraz tylko w swoim oknie – to sprawdza kompozytor (layers_at)
@@ -323,6 +331,25 @@ class Layer:
     trans: dict | None = None
 
 
+def _candidates(track: Track, t: int) -> list[Clip]:
+    """Klipy ścieżki, które mogą obejmować ``t``: z indeksu czasu (kopia zamrożona) albo wszystkie."""
+    ix = track.index()
+    return track.clips if ix is None else ix.at(t)
+
+
+def _track_trans(track: Track):
+    """(czy ścieżka ma przejścia, pary przejść, sloty czytników) – w kopii zamrożonej liczone raz."""
+    from studio_hd.video import transitions as TR
+    ix = track.index()
+    if ix is not None and "tr" in ix.cache:
+        return ix.cache["tr"]
+    has_tr = any("trans_in" in c.props for c in track.clips)
+    res = (has_tr, TR.pairs(track) if has_tr else [], TR.slots(track) if has_tr else {})
+    if ix is not None:
+        ix.cache["tr"] = res
+    return res
+
+
 def layers_at(seq: Sequence, t: int) -> list[Layer]:
     """Jak ``visible_at``, ale z aktywnymi przejściami (dwa klipy jednej ścieżki) i numerami czytników."""
     from studio_hd.video import transitions as TR
@@ -330,17 +357,16 @@ def layers_at(seq: Sequence, t: int) -> list[Layer]:
     for track in seq.tracks_of("video") + seq.tracks_of("overlay"):
         if track.hidden:
             continue
-        has_tr = any("trans_in" in c.props for c in track.clips)
-        act = TR.active_at(track, t) if has_tr else None
+        has_tr, prs, sl = _track_trans(track)
+        act = TR.active_at(track, t, prs) if has_tr else None
         if act is not None:
             lft, rgt, tr, prog = act
             if is_visual(lft, track) and is_visual(rgt, track):
-                sl = TR.slots(track)
                 out.append(Layer(track, lft, sl.get(lft.uid, 0), rgt, sl.get(rgt.uid, 0), prog, tr))
                 continue
-        for c in track.clips:
+        for c in _candidates(track, t):
             if c.enabled and c.start <= t < c.end and is_visual(c, track):
-                out.append(Layer(track, c, TR.slots(track).get(c.uid, 0) if has_tr else 0))
+                out.append(Layer(track, c, sl.get(c.uid, 0) if has_tr else 0))
                 break
     return out
 
@@ -351,7 +377,7 @@ def visible_at(seq: Sequence, t: int) -> list[tuple[Track, Clip]]:
     for track in seq.tracks_of("video") + seq.tracks_of("overlay"):
         if track.hidden:
             continue
-        for c in track.clips:
+        for c in _candidates(track, t):
             if c.enabled and c.start <= t < c.end and is_visual(c, track):
                 out.append((track, c))
                 break

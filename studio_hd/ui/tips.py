@@ -411,6 +411,27 @@ TIPS.update({
     "Rozmyte tło zamiast czarnych pasów": "Wolne miejsce w kadrze pionowym wypełnia rozmyta, przyciemniona kopia gry.",
 })
 
+# Tryb Wideo, etap 9: długie filmy – sekwencje zagnieżdżone i rozdziały YouTube
+TIPS.update({
+    "Dodaj rozdział": "Dodaje w miejscu głowicy znacznik-rozdział YouTube (niebieska chorągiewka). Nazwę zmienisz "
+                      "dwuklikiem. Na istniejącym znaczniku – oznacza go jako rozdział.",
+    "Rozdziały YouTube…": "Lista rozdziałów do opisu filmu na YouTube (0:00 Intro, …) z oznaczonych rozdziałów – "
+                          "a gdy ich brak, ze wszystkich znaczników. Sprawdza zasady YouTube; kopiuj albo zapisz .txt.",
+    "Zagnieźdź zaznaczone": "Przenosi zaznaczone klipy (z połączonym dźwiękiem) do nowej sekwencji i wstawia ją w ich "
+                            "miejsce jako jeden klip – np. intro albo powtarzalny segment. Dwuklik otwiera ją do edycji.",
+    "Rozbij sekwencję zagnieżdżoną": "Zastępuje klip sekwencji kopiami jej klipów z użytego fragmentu. Sekwencja "
+                                     "zostaje w projekcie.",
+    "Otwórz sekwencję zagnieżdżoną": "Otwiera sekwencję z zaznaczonego klipu do edycji (jak dwuklik). Zmiany widać "
+                                     "wszędzie, gdzie jest użyta.",
+    "Wróć do sekwencji nadrzędnej": "Wraca do sekwencji, z której otwarto zagnieżdżoną.",
+    "Rozdziały z zakresu I/O": "Tylko znaczniki z zakresu I/O, czasy liczone od jego początku – jak w eksporcie "
+                               "zakresu.",
+    "Kopiuj rozdziały": "Kopiuje listę rozdziałów do schowka – wklej ją w opis filmu na YouTube.",
+    "Zapisz rozdziały do pliku": "Zapisuje listę rozdziałów do pliku tekstowego (UTF-8).",
+    "Zapisz rozdziały obok filmu": "Po eksporcie zapisuje obok pliku MP4 tekst z rozdziałami YouTube (czasy względem "
+                                   "początku eksportowanego zakresu).",
+})
+
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości
 GENERIC = {
     "color": "Kliknij, aby wybrać kolor – zmiana widoczna od razu. Ostatnio używane kolory są w próbniku.",

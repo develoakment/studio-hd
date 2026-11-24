@@ -59,6 +59,12 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "nudge_right": ("Przesuń klip o klatkę w prawo", "Alt+Right", "Alt+Right"),
     "nudge_left10": ("Przesuń klip o 10 klatek w lewo", "Alt+Shift+Left", "Alt+Shift+Left"),
     "nudge_right10": ("Przesuń klip o 10 klatek w prawo", "Alt+Shift+Right", "Alt+Shift+Right"),
+    "chapter": ("Dodaj rozdział", "Ctrl+M", "Ctrl+M"),
+    "chapters": ("Rozdziały YouTube…", "", ""),
+    "nest": ("Zagnieźdź zaznaczone", "", ""),
+    "unnest": ("Rozbij sekwencję zagnieżdżoną", "", ""),
+    "open_nested": ("Otwórz sekwencję zagnieżdżoną", "", ""),
+    "parent_seq": ("Wróć do sekwencji nadrzędnej", "Ctrl+Backspace", "Ctrl+Backspace"),
 }
 
 

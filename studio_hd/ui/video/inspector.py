@@ -820,5 +820,5 @@ class ClipInspector(QWidget):
 
     def _facecam(self) -> None:
         c = self.clip()
-        if c is not None and not is_element(c):
+        if c is not None and not is_element(c) and not c.nested:
             self.facecam_requested.emit(c.media)

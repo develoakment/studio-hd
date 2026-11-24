@@ -30,6 +30,7 @@ class MarkersPanel(QWidget):
     short_requested = Signal(list)           # uid znaczników → „Utwórz Shorta”
     export_requested = Signal(str)           # eksport zakresu
     io_requested = Signal(str)               # „Ustaw I/O z zakresu”
+    chapters_requested = Signal()            # okno „Rozdziały YouTube”
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -52,6 +53,12 @@ class MarkersPanel(QWidget):
         set_tip(self.b_short, "Utwórz Shorta z highlightu…")
         self.b_short.clicked.connect(lambda: self.short_requested.emit(self.selected_uids()))
         top.addWidget(self.b_short)
+        self.b_chapters = QToolButton()
+        self.b_chapters.setIcon(icon("flag"))
+        self.b_chapters.setAutoRaise(True)
+        set_tip(self.b_chapters, "Rozdziały YouTube…")
+        self.b_chapters.clicked.connect(self.chapters_requested.emit)
+        top.addWidget(self.b_chapters)
         self.b_del = QToolButton()
         self.b_del.setIcon(icon("trash"))
         self.b_del.setAutoRaise(True)
@@ -106,6 +113,9 @@ class MarkersPanel(QWidget):
                                   format_duration(ticks_to_s(b - a)) if rng else "–", m.get("note", ""),
                                   ("✓ " if m.get("done") else "") + (short or "")])
             it.setIcon(C_COLOR, _dot(m.get("color") or edit.MARKER_COLORS[0]))
+            if m.get("chapter"):                        # rozdział YouTube – znaczek chorągiewki przy nazwie
+                it.setIcon(C_NAME, icon("flag"))
+                it.setToolTip(C_NAME, tr("Rozdział YouTube"))
             if short:
                 it.setIcon(C_SHORT, icon("phone"))
                 it.setToolTip(C_SHORT, tr("Short: {name}").format(name=short))
@@ -118,8 +128,12 @@ class MarkersPanel(QWidget):
             if m["uid"] in keep:
                 it.setSelected(True)
         n_r = sum(1 for m in markers if edit.is_range(m))
+        n_c = sum(1 for m in markers if m.get("chapter"))
         if markers:
-            self.count.setText(tr("Znaczniki: {n}, highlighty: {r}").format(n=len(markers) - n_r, r=n_r))
+            txt = tr("Znaczniki: {n}, highlighty: {r}").format(n=len(markers) - n_r, r=n_r)
+            if n_c:
+                txt += ", " + tr("rozdziały: {c}").format(c=n_c)
+            self.count.setText(txt)
         else:
             self.count.setText(tr("M – zaznacz moment, H … H – zaznacz highlight (początek i koniec) "
                                   "w trakcie oglądania."))
@@ -217,6 +231,12 @@ class MarkersPanel(QWidget):
             tr("Gotowe (opublikowane)"), lambda: [edit.update_marker(self.doc.seq, u, done=not done) for u in uids]))
         a.setCheckable(True)
         a.setChecked(done)
+        chap = all(self._marker(u) and self._marker(u).get("chapter") for u in uids)
+        a = m.addAction(icon("flag"), tr("Rozdział YouTube"), lambda: self.doc.edit(
+            tr("Rozdział YouTube"), lambda: [edit.update_marker(self.doc.seq, u, chapter=not chap) for u in uids]))
+        a.setCheckable(True)
+        a.setChecked(chap)
+        m.addAction(tr("Rozdziały YouTube…"), self.chapters_requested.emit)
         m.addSeparator()
         m.addAction(icon("trash"), tr("Usuń znacznik"), self.delete_selected)
         m.exec(self.tree.viewport().mapToGlobal(pos))

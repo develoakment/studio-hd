@@ -93,12 +93,17 @@ def with_text(data: dict, text: str | None = None, style: dict | None = None, pr
     return element_from_items([TextItem(p)])
 
 
+CACHE_MB = 192                   # obrazy elementów (pełnoekranowe plansze ≈ 8 MB każda)
+ANIM_CACHE_MB = 160
+
+
 class ElementRenderer:
     """Rysuje elementy do obrazów ARGB w zadanym rozmiarze (z marginesem na cień/poświatę). Jeden na wątek."""
 
     def __init__(self):
-        self._cache: OrderedDict = OrderedDict()
-        self._anim: OrderedDict = OrderedDict()
+        from studio_hd.video.lru import LRU
+        self._cache = LRU(CACHE_LIMIT, CACHE_MB)
+        self._anim = LRU(ANIM_CACHE_LIMIT, ANIM_CACHE_MB)
         self._units: OrderedDict = OrderedDict()
         self.renders = 0
 
@@ -108,13 +113,10 @@ class ElementRenderer:
         key = (json.dumps(data, sort_keys=True, default=str), w, h)
         hit = self._cache.get(key)
         if hit is not None:
-            self._cache.move_to_end(key)
             return hit
         out = self._render(data, w, h)
         self.renders += 1
-        self._cache[key] = out
-        while len(self._cache) > CACHE_LIMIT:
-            self._cache.popitem(last=False)
+        self._cache.put(key, out)
         return out
 
     def render_anim(self, data: dict, w: float, h: float, reveal: float | None = None, mode: str = "chars",
@@ -138,7 +140,6 @@ class ElementRenderer:
         key = (jkey, w, h, mode if n is not None else "", n, level)
         hit = self._anim.get(key)
         if hit is not None:
-            self._anim.move_to_end(key)
             return hit
         img, mx, my = self.render(data, w, h)
         if n is not None:
@@ -148,9 +149,7 @@ class ElementRenderer:
             img = _blurred(img, level, pad)
             mx, my = mx + pad, my + pad
         out = (img, mx, my)
-        self._anim[key] = out
-        while len(self._anim) > ANIM_CACHE_LIMIT:
-            self._anim.popitem(last=False)
+        self._anim.put(key, out)
         return out
 
     def _text_units(self, jkey: str, data: dict) -> dict | None:

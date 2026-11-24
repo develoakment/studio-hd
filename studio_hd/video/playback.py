@@ -14,6 +14,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal, Slot
 
 from studio_hd.video.compositor import AudioMixer, Compositor
+from studio_hd.video.snapshot import Freezer, freeze
 from studio_hd.video.timeline import TICKS_PER_SECOND, MediaPool, Sequence, frame_ticks, snap_to_frame
 
 AUDIO_BUFFER_S = 0.12        # bufor urządzenia (opóźnienie startu/zatrzymania)
@@ -21,9 +22,9 @@ AUDIO_CHUNK = 960            # próbek na porcję miksu (20 ms)
 SHUTTLE_SPEEDS = (1, 2, 4, 8)
 
 
-def snapshot(seq: Sequence) -> Sequence:
+def snapshot(seq: Sequence, pool: MediaPool | None = None) -> Sequence:
     """Niezależna kopia sekwencji dla wątków (GUI może w tym czasie edytować oryginał)."""
-    return Sequence.from_dict(seq.to_dict())
+    return freeze(seq, pool)
 
 
 class RenderWorker(QThread):
@@ -37,9 +38,10 @@ class RenderWorker(QThread):
         self._quit = False
         self.rendered = 0
 
-    def request(self, seq: Sequence, t: int, scale: float) -> None:
+    def request(self, seq: Sequence, t: int, scale: float, ahead: bool = False) -> None:
+        """``ahead`` – odtwarzanie: czytniki następnych ujęć przygotowywane w tle (przy przewijaniu nie)."""
         with self._cond:
-            self._req = (seq, t, scale)
+            self._req = (seq, t, scale, ahead)
             self._cond.notify()
 
     def stop(self) -> None:
@@ -57,8 +59,9 @@ class RenderWorker(QThread):
                         self._cond.wait()
                     if self._quit:
                         return
-                    seq, t, scale = self._req
+                    seq, t, scale, ahead = self._req
                     self._req = None
+                comp.look_ahead = ahead
                 try:
                     img = comp.render(seq, t, scale)
                 except Exception:  # noqa: BLE001 – uszkodzony plik nie może zatrzymać podglądu
@@ -199,6 +202,7 @@ class Player(QObject):
         self.pool = pool
         self.seq: Sequence | None = None
         self._snap: Sequence | None = None
+        self._freezer = Freezer()                # kopie dla wątków: niezmienione klipy współdzielone (etap 9)
         self.scale = 0.5
         self.position = 0
         self.speed = 0                           # 0 = pauza, ujemne = do tyłu
@@ -247,7 +251,7 @@ class Player(QObject):
         if self.seq is None:
             self._snap = None
             return
-        self._snap = snapshot(self.seq)
+        self._snap = self._freezer.freeze(self.seq, self.pool)
         if self._aworker is not None:
             self._audio_seq.emit(self._snap)
         self._last_req = -1
@@ -433,7 +437,7 @@ class Player(QObject):
         if self._snap is None or t == self._last_req:
             return
         self._last_req = t
-        self.render.request(self._snap, t, self.scale)
+        self.render.request(self._snap, t, self.scale, self.speed > 0)
 
     @Slot(object, object)
     def _on_frame(self, img, t: int) -> None:

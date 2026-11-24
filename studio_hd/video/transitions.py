@@ -107,13 +107,13 @@ def pairs(track) -> list[tuple[object, object, dict]]:
     return out
 
 
-def active_at(track, t: int):
+def active_at(track, t: int, prs: list | None = None):
     """Aktywne przejście ścieżki w chwili ``t``: (lewy, prawy, opis, postęp 0–1) albo None.
 
     Tylko klipy włączone; gdy okna dwóch przejść nachodzą (bardzo krótki klip), wygrywa przejście, którego
-    cięcie już minęło."""
+    cięcie już minęło. ``prs`` – gotowe ``pairs(track)`` (kopia zamrożona liczy je raz)."""
     best = None
-    for lft, rgt, tr in pairs(track):
+    for lft, rgt, tr in (pairs(track) if prs is None else prs):
         if not (lft.enabled and rgt.enabled):
             continue
         a, b = window(lft, rgt, tr)

@@ -17,3 +17,4 @@ studio-hd = "studio_hd.launch:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 qt_api = "pyside6"
+markers = ["slow: pomiary wydajności – pomijane domyślnie (uruchom: STUDIOHD_SLOW=1 python -m pytest -m slow)"]

@@ -6,16 +6,23 @@ przeskoku dalej niż ``FORWARD_DECODE_S``.
 """
 from __future__ import annotations
 
+import queue
 import threading
 from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
 
+from studio_hd.video.lru import LRU
 from studio_hd.video.media import MediaError, MediaInfo, _colorspace_enum, _open
 
 FORWARD_DECODE_S = 2.5      # do przodu do tylu sekund dekodujemy zamiast seek (klatki kluczowe OBS co ~4 s)
 FRAME_CACHE = 12            # przekonwertowane klatki na czytnik (przewijanie tam i z powrotem)
+FRAME_CACHE_MB = 48         # … ale najwyżej tyle pamięci (≈ 6 klatek 1080p; podgląd w ½ mieści wszystkie 12)
+EXPORT_CACHE = 2            # eksport czyta po kolei – bufor prawie niepotrzebny
+IDLE_RENDERS = 300          # czytnik nieużywany przez tyle klatek jest zamykany (≈ 10 s filmu)
+PREFETCH_READY = 3          # czytników przygotowanych w tle (każdy to otwarty dekoder)
+PREFETCH_GAP_S = 0.3        # dalszy skok do przodu niż tyle – lepiej przygotowany czytnik niż dekodowanie na cięciu
 MAX_READERS = 16            # otwartych plików na pulę
 BACK_BUFFER_MB = 320        # bufor klatek przy odtwarzaniu wstecz (klip odwrócony)
 BACK_MAX_FRAMES = 120
@@ -24,7 +31,8 @@ BACK_MAX_FRAMES = 120
 class VideoReader:
     """Klatki jednego pliku jako tablice BGRA (H×W×4, uint8), przeskalowane w swscale."""
 
-    def __init__(self, path: str | Path, info: MediaInfo, interpolation: str = "BILINEAR"):
+    def __init__(self, path: str | Path, info: MediaInfo, interpolation: str = "BILINEAR",
+                 cache: int = FRAME_CACHE):
         if not info.has_video:
             raise MediaError("Plik nie zawiera obrazu")
         self.path, self.info = str(path), info
@@ -40,7 +48,7 @@ class VideoReader:
         self._last = None            # ostatnia zdekodowana klatka av.VideoFrame
         self._last_t = -1.0          # jej czas od początku pliku (s)
         self._next_t = -1.0          # czas klatki, która zostanie zdekodowana jako następna (≈)
-        self._cache: OrderedDict = OrderedDict()
+        self._cache = LRU(cache, FRAME_CACHE_MB)
         self._back: dict = {}        # klatki zdekodowane „wstecz” (klip odwrócony)
         self.seeks = 0               # do testów/statystyk
         self.decoded = 0
@@ -75,6 +83,19 @@ class VideoReader:
         self._last = fr
         self._last_t = (fr.time - self.offset) if fr.time is not None else self._last_t + 1 / self.fps
         return fr
+
+    def gap(self, t: float) -> float:
+        """Ile sekund materiału trzeba zdekodować, żeby dojść do ``t`` (s); ``inf`` – potrzebny seek."""
+        half = 0.5 / self.fps
+        t = min(max(0.0, t), max(0.0, self.info.duration - 1 / self.fps))
+        if self._last is not None and self._last_t - half <= t < self._last_t + half:
+            return 0.0
+        if self._it is None or self._last is None or t < self._last_t - half or t > self._last_t + FORWARD_DECODE_S:
+            return float("inf")
+        return t - self._last_t
+
+    def needs_seek(self, t: float) -> bool:
+        return self.gap(t) == float("inf")
 
     def _decode_to(self, t: float):
         """Zdekodowana klatka, która jest widoczna w chwili ``t`` (ostatnia o czasie <= t)."""
@@ -112,7 +133,6 @@ class VideoReader:
         key = (idx, width, height)
         hit = self._cache.get(key)
         if hit is not None:
-            self._cache.move_to_end(key)
             return hit
         if backward:
             hit = self._back.get(key)
@@ -121,6 +141,8 @@ class VideoReader:
                 hit = self._back.get(key)
             if hit is not None:
                 return hit
+        elif self._back:                           # koniec odtwarzania wstecz – bufor (do 320 MB) zwalniamy
+            self._back.clear()
         fr = self._decode_to(t)
         if fr is None:
             raise MediaError("Nie udało się zdekodować klatki")
@@ -159,10 +181,87 @@ class VideoReader:
         arr = np.ascontiguousarray(arr)          # wiersze z wyrównaniem → ciągła pamięć dla QImage i cache
         if key is None:
             return arr
-        self._cache[key] = arr
-        while len(self._cache) > FRAME_CACHE:
-            self._cache.popitem(last=False)
+        self._cache.put(key, arr)
         return arr
+
+
+class Prefetcher:
+    """Czytniki przygotowane w tle przed cięciem: plik otwarty i zdekodowany do pierwszej klatki następnego ujęcia.
+
+    Przy odtwarzaniu długiego filmu każde cięcie w tym samym nagraniu to skok czytnika: seek do klatki kluczowej
+    i dekodowanie do celu (OBS: klatki kluczowe co ~4 s, do ~300 ms). Wątek tła robi to wcześniej na drugim
+    czytniku, a kompozytor podmienia go w chwili cięcia."""
+
+    def __init__(self, factory, ready: int = PREFETCH_READY):
+        self._factory = factory
+        self._limit = ready
+        self._jobs: queue.Queue = queue.Queue()
+        self._ready: list = []             # (klucz, czas s, czytnik) – najstarsze pierwsze
+        self._pending: set = set()
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._closed = False
+        self.hits = 0
+        self.made = 0
+
+    def request(self, key, path: str, info, t: float) -> None:
+        tag = (key, round(t, 2))
+        with self._lock:
+            if self._closed or tag in self._pending:
+                return
+            if any(k == key and abs(tt - t) < 0.02 for k, tt, _r in self._ready):
+                return
+            self._pending.add(tag)
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="studiohd-prefetch", daemon=True)
+                self._thread.start()
+        self._jobs.put((key, path, info, t, tag))
+
+    def _run(self) -> None:
+        while True:
+            job = self._jobs.get()
+            if job is None:
+                return
+            key, path, info, t, tag = job
+            r = None
+            try:
+                r = self._factory(path, info)
+                r._decode_to(t)
+            except Exception:  # noqa: BLE001 – nieudane przygotowanie: zwykły seek przy cięciu
+                if r is not None:
+                    r.close()
+                r = None
+            drop = []
+            with self._lock:
+                self._pending.discard(tag)
+                if self._closed:
+                    drop.append(r)
+                elif r is not None:
+                    self.made += 1
+                    self._ready.append((key, t, r))
+                    while len(self._ready) > self._limit:
+                        drop.append(self._ready.pop(0)[2])
+            for d in drop:
+                if d is not None:
+                    d.close()
+
+    def take(self, key, t: float):
+        """Przygotowany czytnik, który dojdzie do ``t`` bez seek – albo None."""
+        with self._lock:
+            for i, (k, _tt, r) in enumerate(self._ready):
+                if k == key and r.gap(t) <= PREFETCH_GAP_S:
+                    self._ready.pop(i)
+                    self.hits += 1
+                    return r
+        return None
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            ready, self._ready = self._ready, []
+        self._jobs.put(None)
+        for _k, _t, r in ready:
+            r.close()
 
 
 class AudioReader:
@@ -260,11 +359,14 @@ class ReaderPool:
         self._factory = factory
         self._limit = limit
         self._items: OrderedDict = OrderedDict()
+        self._used: dict = {}              # klucz → numer klatki (``tick``) ostatniego użycia
         self._failed: set = set()
         self.lock = threading.Lock()
+        self.ticks = 0
 
     def get(self, key, *args):
         r = self._items.get(key)
+        self._used[key] = self.ticks
         if r is not None:
             self._items.move_to_end(key)
             return r
@@ -277,9 +379,39 @@ class ReaderPool:
             return None
         self._items[key] = r
         while len(self._items) > self._limit:
-            _k, old = self._items.popitem(last=False)
+            k, old = self._items.popitem(last=False)
+            self._used.pop(k, None)
             old.close()
         return r
+
+    def peek(self, key):
+        return self._items.get(key)
+
+    def replace(self, key, reader) -> None:
+        """Czytnik przygotowany w tle zastępuje bieżący (np. ustawiony już na pierwszej klatce następnego ujęcia)."""
+        old = self._items.pop(key, None)
+        if old is not None and old is not reader:
+            old.close()
+        self._items[key] = reader
+        self._used[key] = self.ticks
+        self._failed.discard(key)
+        while len(self._items) > self._limit:
+            k, o = self._items.popitem(last=False)
+            self._used.pop(k, None)
+            o.close()
+
+    def tick(self, idle: int = IDLE_RENDERS) -> None:
+        """Kolejna klatka; co 30 klatek zamyka czytniki nieużywane od ``idle`` klatek (długie filmy: dziesiątki
+        nagrań i ujęć – każdy otwarty dekoder to bufory rzędu 100 MB)."""
+        self.ticks += 1
+        if self.ticks % 30:
+            return
+        for k in [k for k in self._items if self.ticks - self._used.get(k, 0) > idle]:
+            self._items.pop(k).close()
+            self._used.pop(k, None)
+
+    def __len__(self) -> int:
+        return len(self._items)
 
     def forget_failures(self) -> None:
         self._failed.clear()
@@ -288,3 +420,4 @@ class ReaderPool:
         for r in self._items.values():
             r.close()
         self._items.clear()
+        self._used.clear()

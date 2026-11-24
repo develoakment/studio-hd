@@ -1,10 +1,15 @@
-"""Edytowana sekwencja z historią cofania (QUndoStack, migawki jak w ArtboardScene)."""
+"""Edytowana sekwencja z historią cofania (QUndoStack, migawki jak w ArtboardScene).
+
+Etap 9 – cofanie różnicowe: migawki z ``video/snapshot.StateCache`` współdzielą słowniki niezmienionych klipów
+(kolejne wpisy historii nie kopiują całego filmu), a przywracanie odbudowuje tylko klipy, które się różnią.
+"""
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoCommand, QUndoStack
 
-from studio_hd.video.timeline import MediaPool, Sequence, Track
+from studio_hd.video.snapshot import StateCache
+from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track
 
 
 MERGE_ID = 0x5344          # wspólny id poleceń, które mogą się łączyć (ten sam ``merge_key``)
@@ -45,38 +50,58 @@ class SequenceDocument(QObject):
         self.pool = pool
         self.undo_stack = QUndoStack(self)
         self._pending: dict | None = None
+        self._cache = StateCache()
+        self._edits = 0
+
+    def state(self) -> dict:
+        """Migawka bieżącego stanu (format ``Sequence.to_dict``; niezmienione klipy współdzielone)."""
+        return self._cache.state(self.seq)
+
+    def _apply(self, state: dict, header: bool = True) -> None:
+        """Ustawia stan w tym samym obiekcie Sequence; klipy równe docelowym zostają tymi samymi obiektami."""
+        seq = self.seq
+        current = {c.uid: c for t in seq.tracks for c in t.clips}
+        tracks = []
+        for td in state.get("tracks", []):
+            t = Track.from_dict(dict(td, clips=[]))
+            for cd in td.get("clips", []):
+                c = current.get(cd["uid"])
+                if c is None or self._cache.clip_dict(seq.uid, c) is not cd:
+                    c = Clip.from_dict(cd)
+                t.clips.append(c)
+            tracks.append(t)
+        fresh = Sequence.from_dict(dict(state, tracks=[]))
+        keys = ("name", "width", "height", "fps_num", "fps_den", "sample_rate", "markers", "origin") if header \
+            else ("markers",)
+        for k in keys:
+            setattr(seq, k, getattr(fresh, k))
+        seq.tracks[:] = tracks
 
     def restore(self, state: dict) -> None:
         """Przywraca stan w tym samym obiekcie Sequence (widoki trzymają do niego referencję)."""
-        fresh = Sequence.from_dict(state)
-        for k in ("name", "width", "height", "fps_num", "fps_den", "sample_rate", "markers", "origin"):
-            setattr(self.seq, k, getattr(fresh, k))
-        self.seq.tracks[:] = fresh.tracks
+        self._apply(state)
         self.changed.emit()
 
     def edit(self, text: str, fn) -> object:
         """Wykonuje zmianę ``fn()`` i zapisuje ją w historii (gdy coś się zmieniło). Zwraca wynik ``fn``."""
-        before = self.seq.to_dict()
-        result = fn()
-        after = self.seq.to_dict()
-        if after != before:
-            self.undo_stack.push(_Snapshot(self, before, after, text))
-            self.changed.emit()
-        return result
+        return self.edit_merge(text, "", fn)
 
     def edit_merge(self, text: str, key: str, fn) -> object:
         """Jak ``edit``, ale kolejne zmiany z tym samym ``key`` (np. strzałki w polu liczby) łączą się w jeden wpis."""
-        before = self.seq.to_dict()
+        before = self.state()
         result = fn()
-        after = self.seq.to_dict()
+        after = self.state()
         if after != before:
             self.undo_stack.push(_Snapshot(self, before, after, text, key))
+            self._edits += 1
+            if self._edits % 200 == 0:               # usunięte klipy nie muszą wisieć w pamięci podręcznej
+                self._cache.prune(self.seq)
             self.changed.emit()
         return result
 
     # ---- przeciąganie: każdy ruch myszy liczy operację od stanu sprzed chwytu, całość = jeden wpis cofania
     def begin(self) -> None:
-        self._pending = self.seq.to_dict()
+        self._pending = self.state()
 
     @property
     def dragging(self) -> bool:
@@ -84,10 +109,7 @@ class SequenceDocument(QObject):
 
     def preview(self, fn) -> object:
         """Cofa do stanu z ``begin()`` i wykonuje ``fn()`` (bez wpisu w historii)."""
-        state = self._pending
-        fresh = Sequence.from_dict(state)
-        self.seq.tracks[:] = fresh.tracks
-        self.seq.markers[:] = fresh.markers
+        self._apply(self._pending, header=False)
         result = fn()
         self.changed.emit()
         return result
@@ -96,7 +118,7 @@ class SequenceDocument(QObject):
         before, self._pending = self._pending, None
         if before is None:
             return False
-        after = self.seq.to_dict()
+        after = self.state()
         if after == before:
             return False
         self.undo_stack.push(_Snapshot(self, before, after, text))

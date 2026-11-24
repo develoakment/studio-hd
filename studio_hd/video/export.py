@@ -6,11 +6,15 @@ Dostępność sprawdzamy krótkim zapisem próbnego MP4 w osobnym wątku (Media 
 Kolory: każdemu koderowi podajemy YUV (NV12/YUV420) przeliczone przez swscale macierzą BT.709 – NVENC
 przy wejściu BGRA liczy BT.601 i przesuwa kolory (sprawdzone: błąd do 22 poziomów, po naszej konwersji 2).
 Dźwięk jest kodowany na bieżąco razem z obrazem (przeplot), więc 20-minutowy film nie zbiera się w pamięci.
+
+Potok (etap 9): składanie klatek, konwersja do YUV i kodowanie działają w trzech wątkach naraz (Qt, swscale
+i koder zwalniają GIL) – czas klatki to najwolniejszy etap zamiast sumy.
 """
 from __future__ import annotations
 
 import math
 import os
+import queue
 import threading
 import time
 from dataclasses import dataclass, field
@@ -21,6 +25,7 @@ import numpy as np
 
 from studio_hd.video import audiofx as AFX
 from studio_hd.video.compositor import AudioMixer, Compositor
+from studio_hd.video.snapshot import freeze
 from studio_hd.video.timeline import (TICKS_PER_SECOND, MediaPool, Sequence, frame_ticks, snap_to_frame,
                                       ticks_to_s)
 
@@ -33,6 +38,35 @@ QUALITIES = ("high", "standard", "small")
 QUALITY_LABELS = {"high": "Wysoka", "standard": "Standardowa", "small": "Mała"}
 # orientacyjna przepływność dla 1080p60 (Mb/s) – do szacowania rozmiaru pliku; skalowana pikselami i klatkami
 EST_MBPS_1080P60 = {"high": 16.0, "standard": 10.0, "small": 6.0}
+PIPE_DEPTH = 4              # klatek w kolejce między etapami potoku eksportu
+
+
+class _Pipe:
+    """Kolejki potoku eksportu z zatrzymaniem: ``put``/``get`` nie wiszą, gdy inny etap padł albo anulowano."""
+
+    def __init__(self, cancel: threading.Event | None):
+        self.stop = threading.Event()
+        self.cancel = cancel
+
+    def _stopped(self) -> bool:
+        return self.stop.is_set() or (self.cancel is not None and self.cancel.is_set())
+
+    def put(self, q: queue.Queue, item) -> bool:
+        while not self._stopped():
+            try:
+                q.put(item, timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def get(self, q: queue.Queue):
+        while not self._stopped():
+            try:
+                return q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+        raise ExportCancelled()
 
 
 @dataclass(frozen=True)
@@ -227,7 +261,7 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
     import av
     from av.video.reformatter import Colorspace
 
-    seq = job.seq
+    seq = freeze(job.seq, job.pool)          # kopia dla wątku eksportu (indeks czasu, sekwencje zagnieżdżone)
     ft = frame_ticks(seq.fps)
     start = max(0, snap_to_frame(job.start, seq.fps))
     end = seq.duration if job.end is None else min(job.end, seq.duration)
@@ -252,7 +286,9 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
         mixer.meter = False
     t_begin = time.perf_counter()
     stats = {"render": 0.0, "convert": 0.0, "encode": 0.0, "audio": 0.0}
-    direct = 0
+    pipe: _Pipe | None = None
+    workers: list[threading.Thread] = []
+    counts = {"direct": 0}
     lufs_in, gain_db = None, 0.0
     try:
         a_start = int(round(start * AUDIO_RATE / TICKS_PER_SECOND))
@@ -280,32 +316,70 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
             tb = Fraction(seq.fps_den, seq.fps_num)
             a_done = 0
             last_report = 0.0
+            pipe = _Pipe(cancel)
+            q_img: queue.Queue = queue.Queue(PIPE_DEPTH)
+            q_vf: queue.Queue = queue.Queue(PIPE_DEPTH)
+
+            def render_stage():
+                """Wątek 1: klatki z kompozytora (albo prosto z pliku – szybka ścieżka)."""
+                try:
+                    for k in range(total):
+                        t = start + int(round(k * ft))
+                        t0 = time.perf_counter()
+                        src = comp.direct_frame(seq, t, (w, h)) if job.direct else None
+                        item = ("direct", src) if src is not None else ("img", comp.render(seq, t, size=(w, h)))
+                        counts["direct"] += src is not None
+                        stats["render"] += time.perf_counter() - t0
+                        if not pipe.put(q_img, item):
+                            return
+                    pipe.put(q_img, None)
+                except BaseException as e:  # noqa: BLE001 – błąd przekazujemy do wątku głównego
+                    pipe.put(q_img, e)
+
+            def convert_stage():
+                """Wątek 2: BGRA → YUV (BT.709) dla kodera."""
+                try:
+                    while True:
+                        item = pipe.get(q_img)
+                        if item is None or isinstance(item, BaseException):
+                            pipe.put(q_vf, item)
+                            return
+                        kind, obj = item
+                        t0 = time.perf_counter()
+                        if kind == "direct":
+                            vf = obj.reformat(format=enc.pix_fmt)
+                        else:
+                            bpl = obj.bytesPerLine()
+                            view = np.frombuffer(obj.constBits(), np.uint8, count=bpl * h).reshape(h, bpl // 4, 4)
+                            vf = av.VideoFrame.from_ndarray(np.ascontiguousarray(view[:, :w]), format="bgra")
+                            vf = vf.reformat(format=enc.pix_fmt, dst_colorspace=Colorspace.ITU709)
+                        stats["convert"] += time.perf_counter() - t0
+                        if not pipe.put(q_vf, vf):
+                            return
+                except ExportCancelled:
+                    return
+                except BaseException as e:  # noqa: BLE001
+                    pipe.put(q_vf, e)
+
+            workers = [threading.Thread(target=render_stage, name="studiohd-export-render", daemon=True),
+                       threading.Thread(target=convert_stage, name="studiohd-export-convert", daemon=True)]
+            for th in workers:
+                th.start()
             for i in range(total):
                 if cancel is not None and cancel.is_set():
                     raise ExportCancelled()
-                t = start + int(round(i * ft))
-                t0 = time.perf_counter()
-                src = comp.direct_frame(seq, t, (w, h)) if job.direct else None
-                if src is not None:                       # szybka ścieżka: klatka z pliku prosto do kodera
-                    t1 = time.perf_counter()
-                    vf = src.reformat(format=enc.pix_fmt)
-                    direct += 1
-                else:
-                    img = comp.render(seq, t, size=(w, h))
-                    t1 = time.perf_counter()
-                    bpl = img.bytesPerLine()
-                    view = np.frombuffer(img.constBits(), np.uint8, count=bpl * h).reshape(h, bpl // 4, 4)
-                    vf = av.VideoFrame.from_ndarray(np.ascontiguousarray(view[:, :w]), format="bgra")
-                    vf = vf.reformat(format=enc.pix_fmt, dst_colorspace=Colorspace.ITU709)
-                vf.pts = i
+                vf = pipe.get(q_vf)
+                if isinstance(vf, BaseException):
+                    raise vf
+                if vf is None:
+                    raise ExportError("Potok eksportu skończył się przed czasem.")
+                vf.pts = i                                # tu, nie w wątku – ta sama klatka z pliku może wrócić 2×
                 vf.time_base = tb                         # klatka z pliku ma podstawę czasu strumienia źródłowego
                 vf.pict_type = 0                          # typ klatki z pliku nie wymusza klatki kluczowej
                 t2 = time.perf_counter()
                 for pkt in vs.encode(vf):
                     out.mux(pkt)
                 t3 = time.perf_counter()
-                stats["render"] += t1 - t0
-                stats["convert"] += t2 - t1
                 stats["encode"] += t3 - t2
                 # dźwięk do tej samej chwili co obraz (przeplot w pliku)
                 if as_ is not None:
@@ -329,6 +403,8 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
                     el = now - t_begin
                     fps = (i + 1) / el if el > 0 else 0.0
                     progress(i + 1, total, (total - i - 1) / fps if fps else 0.0, fps)
+            if cancel is not None and cancel.is_set():   # anulowano przy ostatniej klatce
+                raise ExportCancelled()
             for pkt in vs.encode(None):
                 out.mux(pkt)
             if as_ is not None:
@@ -350,12 +426,16 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
         part.unlink(missing_ok=True)
         raise ExportError(f"Błąd kodowania ({enc.label}): {e}") from e
     finally:
+        if pipe is not None:
+            pipe.stop.set()
+            for th in workers:
+                th.join(timeout=10)                       # kompozytor zamykamy dopiero po wątku składania
         comp.close()
         if mixer is not None:
             mixer.close()
     secs = time.perf_counter() - t_begin
     st = {k: round(1000 * v / total, 2) for k, v in stats.items()}
-    st["direct"] = direct
+    st["direct"] = counts["direct"]
     return ExportResult(str(final), enc.name, total, secs, duration, final.stat().st_size, w, h, st, lufs_in, gain_db)
 
 
@@ -375,6 +455,7 @@ def export_audio(seq: Sequence, pool: MediaPool, path: str, tracks: set[str] | N
             if t.uid in tracks:
                 t.muted = False
                 t.solo = False
+    seq = freeze(seq, pool)
     mp3 = str(path).lower().endswith(".mp3")
     prepare_denoise(seq, pool, stage, cancel)
     mixer = AudioMixer(pool, AUDIO_RATE)

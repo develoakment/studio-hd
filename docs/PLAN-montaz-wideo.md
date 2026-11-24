@@ -365,9 +365,53 @@ bez nadpisywania; Short to **kopia** klipów w chwili utworzenia (bez odświeża
   źródła (sekwencje zagnieżdżone – etap 9), podgląd miniatur highlightów na liście.
 - Testy: `test_video_highlights.py` (17); cały zestaw 229.
 
-### Etap 9 – Długie filmy YouTube (≈2 tyg.)
-- Wydajność przy 2-godzinnym materiale i ~20-minutowym filmie z setkami cięć, zagnieżdżone sekwencje,
-  rozdziały YouTube (znaczniki → lista do opisu filmu).
+### Etap 9 – Długie filmy YouTube ✅ zrobiony 2026-11-24
+Ustalenia z początku etapu: sekwencje zagnieżdżone **tak**, dwuklik otwiera je do edycji (sekwencje wybiera się
+listą na pasku, więc zamiast zakładki jest przycisk „Wróć”); rozdziały ze znaczników z flagą **„rozdział”**, a gdy
+żadnego nie ma – ze wszystkich znaczników, wynik w oknie z „Kopiuj” i „Zapisz .txt”; materiał 2 h złożony z Twoich
+nagrań (4 pliki, 144 min; do pomiaru skoku 3 pliki złączone w jeden 112,8 min).
+- ✅ **Pomiary** (`tools/bench_video.py`, wyniki przed/po w `docs/ETAP9-pomiary.md`): projekt 20 min, 400 cięć,
+  10 ścieżek, 100 przejść, nakładki z animacją, 3 ścieżki audio. Wnioski: koszt edycji to pełne migawki, przycięcia
+  podglądu to skoki czytnika na cięciach, eksport wolniejszy niż film i rosnąca pamięć; oś czasu i seek w 2-godzinnym
+  pliku (72 ms jak w 24-minutowym) – bez zmian.
+- ✅ **Cofanie różnicowe** (`video/snapshot.py` `StateCache`): migawki współdzielą słowniki niezmienionych klipów,
+  `restore` zostawia niezmienione obiekty, `jcopy` zamiast `deepcopy`. `doc.edit` w modelu 16,9 → 1,1 ms, edycja z
+  odświeżeniem 47–53 → 21–30 ms.
+- ✅ **Indeks czasu i kopie dla wątków**: `snapshot.Freezer/freeze` – kopia zamrożona (ścieżki `frozen`,
+  `TrackIndex`: bisect + maks. końców) dla podglądu, eksportu i miksu; kolejne kopie biorą gotowe obiekty klipów.
+- ✅ **Podgląd bez przycięć na cięciach**: `decoder.Prefetcher` – 0,8 s przed cięciem drugi czytnik ustawia się w
+  tle na pierwszej klatce nowego ujęcia, kompozytor podmienia go w chwili cięcia (gdy bieżący musiałby skakać albo
+  dekodować > 0,3 s). Najdłuższa przerwa przy odtwarzaniu 351 → 46 ms.
+- ✅ **Eksport**: potok 3 wątków (składanie → YUV → koder + dźwięk) i te same czytniki z wyprzedzeniem. Eksport 20-minutowego
+  projektu 44,8 → 65,3 kl/s (0,75× → 1,09× czasu filmu, 26,8 → 18,4 min).
+- ✅ **Pamięć**: `video/lru.py` – limit bajtów buforów (klatki 48 MB na czytnik, eksport 2 klatki, obrazy elementów,
+  cienie), zamykanie czytników nieużywanych od 300 klatek, zwalnianie bufora „wstecz”. Pamięć przy eksporcie
+  20 min: rosła do 3,6 GB → stała 1,3–1,8 GB (maks. 2,2 GB).
+- ✅ **Sekwencje zagnieżdżone** (`video/nesting.py`): klip `stream="sequence"` (obraz) + połączony `"seqaudio"`
+  (miks), `media` = uid sekwencji. Kompozytor renderuje ją do przezroczystego bufora (rekurencja, ochrona przed
+  cyklem, głębokość ≤ 8), mikser – miksery potomne. „Zagnieźdź zaznaczone” (z połączonymi; obraz i dźwięk bez zmian –
+  test), „Rozbij sekwencję” (kopie klipów z użytego fragmentu; ostrzeżenie, gdy klip sekwencji miał własne
+  ustawienia), „Wstaw sekwencję” (podmenu, bez cykli), dwuklik / „Otwórz” i „Wróć”. Usunięcie sekwencji użytej
+  jako zagnieżdżona – blokada z komunikatem. Na osi: turkusowy klip z nazwą sekwencji.
+- ✅ **Rozdziały YouTube** (`video/chapters.py`, okno `ui/video/chapters_dialog.py`): **Ctrl+M** „Dodaj rozdział”
+  (niebieska chorągiewka na linijce; na istniejącym znaczniku – oznacza go), przełącznik w menu panelu Znaczniki.
+  Lista `M:SS` / `H:MM:SS`, „0:00 Intro” dopisywane, gdy pierwszy rozdział jest później niż w 1. sekundzie;
+  ostrzeżenia: pierwszy od 0:00, co najmniej 3, każdy ≥ 10 s. Opcja „Tylko zakres I/O” i pole w oknie eksportu
+  „Zapisz rozdziały YouTube (.txt) obok filmu” (czasy względem początku eksportowanego zakresu).
+- Poprawka przy okazji: `_qimage_array` zwracał widok bufora QImage, gdy wiersze nie miały wyrównania – po
+  zwolnieniu obrazu tablica wskazywała zwolnioną pamięć (błąd widoczny dopiero przy zagnieżdżaniu). Teraz kopia.
+- Sprawdzone na prawdziwym nagraniu: nagranie 1080p60 (24,6 min) pocięte na 6 ujęć z przeskokami (do 280 s), napis,
+  przejście, 5 rozdziałów. Zagnieżdżenie 3 ujęć z napisem i rozbicie z powrotem – obraz w 7 chwilach (½ i pełna
+  rozdzielczość) i dźwięk identyczne co do próbki; rozdziały „0:00 Start … 1:30 Ucieczka” bez ostrzeżeń.
+  Odtwarzanie przez cięcie: najdłuższa klatka 52 → 9 ms (cięcie wewnątrz sekwencji zagnieżdżonej) i 79 → 7 ms
+  (zwykłe cięcie). Eksport 50 s z sekwencją zagnieżdżoną i przejściem: 3000 klatek, 194 kl/s, klatki obejrzane.
+  Zrzuty osi (klip sekwencji, chorągiewki rozdziałów) i okna rozdziałów obejrzane. Pomiary 20-minutowego projektu
+  na 4 nagraniach (144 min) – `docs/ETAP9-pomiary.md`. Smoke wykrył dwa błędy, poprawione: sekwencja zagnieżdżona
+  w podglądzie ½ była skalowana dwa razy (lekko rozmyta) i czytniki nie były przygotowywane dla cięć wewnątrz
+  sekwencji zagnieżdżonej.
+- Na później: rozdziały dopisywane do opisu przy publikacji (etap API YouTube – poza planem), miniatury klatek w
+  klipie sekwencji na osi, równoległe składanie 2 klatek w eksporcie (dziś render 13 ms ogranicza do ~75 kl/s).
+- Testy: `test_video_long.py` (19 + 1 wydajnościowy `slow`); cały zestaw 247.
 
 ### Etap 10 – Inne karty graficzne i słabsze PC (≈1 tydz.)
 - Kodery AMF (AMD) i QSV (Intel), test na Media Foundation, ostrzeżenie o słabym sprzęcie.

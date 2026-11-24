@@ -245,6 +245,11 @@ class VideoExportDialog(QDialog):
             self.range.setCurrentIndex(1)
         set_tip(self.range, "Zakres eksportu")
         form.addRow(tr("Zakres"), self.range)
+        self.chapters = QCheckBox(tr("Zapisz rozdziały YouTube (.txt) obok filmu"))
+        set_tip(self.chapters, "Zapisz rozdziały obok filmu")
+        self.chapters.setChecked(str(settings.value("video/chapters_txt", "0")) in ("1", "true", "True"))
+        self.chapters.setVisible(bool(seq.markers))
+        form.addRow("", self.chapters)
         lay.addLayout(form)
         self.opts = ExportSettings((seq.width, seq.height), seq.fps, settings)
         self.res, self.quality, self.encoder = self.opts.res, self.opts.quality, self.opts.encoder
@@ -288,7 +293,7 @@ class VideoExportDialog(QDialog):
         btns.addWidget(self.b_export)
         btns.addWidget(self.b_close)
         lay.addLayout(btns)
-        self._form_widgets = [self.path, self.range, self.b_browse]
+        self._form_widgets = [self.path, self.range, self.b_browse, self.chapters]
         self._update_estimate()
         if not names:
             self.b_export.setEnabled(False)
@@ -331,6 +336,8 @@ class VideoExportDialog(QDialog):
             return
         self.settings.setValue("video/export_dir", str(Path(path).parent))
         self.opts.remember(self.settings)
+        if self.seq.markers:
+            self.settings.setValue("video/chapters_txt", "1" if self.chapters.isChecked() else "0")
         for w in self._form_widgets:
             w.setEnabled(False)
         self.opts.set_enabled(False)
@@ -373,9 +380,29 @@ class VideoExportDialog(QDialog):
             txt += " " + tr("Głośność: {a} → −14 LUFS (korekta {g}).").format(
                 a=f"{res.lufs_in:.1f}".replace(".", ",").replace("-", "−"),
                 g=f"{res.gain_db:+.1f} dB".replace(".", ",").replace("-", "−"))
+        cp = self.write_chapters(res.path)
+        if cp:
+            txt += " " + tr("Rozdziały: {name}").format(name=Path(cp).name)
         self.status.setText(txt)
         self.b_folder.setVisible(True)
         self.b_open.setVisible(True)
+
+    def write_chapters(self, video_path: str) -> str | None:
+        """Rozdziały YouTube obok filmu (czasy względem początku eksportowanego zakresu)."""
+        if not self.seq.markers or not self.chapters.isChecked():
+            return None
+        from studio_hd.ui.video.chapters_dialog import chapters_for
+        from studio_hd.video import chapters as CH
+        a, b = self.span()
+        chs = chapters_for(self.seq, a, b)
+        if not chs:
+            return None
+        out = Path(video_path).with_name(Path(video_path).stem + " – " + tr("rozdziały") + ".txt")
+        try:
+            out.write_text(CH.text(chs), encoding="utf-8")
+        except OSError:
+            return None
+        return str(out)
 
     def _on_failed(self, msg: str) -> None:
         self._finish_ui()

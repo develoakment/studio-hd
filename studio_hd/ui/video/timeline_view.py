@@ -53,7 +53,7 @@ EDGE_PX = 7
 SNAP_PX = 9
 MIN_PPS = 0.01
 CLIP_COLORS = {"video": "#4c6ef5", "overlay": "#e8590c", "audio": "#2f9e44", "text": "#ae3ec9",
-               "element": "#c2255c"}
+               "element": "#c2255c", "nested": "#0c8599"}
 PLAYHEAD = "#ff4d5e"
 KF_COLOR = QColor("#ffd43b")
 KF_PX = 5                   # pół przekątnej rombu klatki kluczowej
@@ -138,6 +138,7 @@ class TimelineCanvas(QWidget):
     view_changed = Signal()                      # przewinięcie / zbliżenie / rozmiar treści
     fx_dropped = Signal(object, object, object, object)   # (rodzaj, …), uid ścieżki, ticki cięcia, uid klipu
     transition_activated = Signal(str)           # dwuklik na przejściu (uid klipu prawego)
+    nested_activated = Signal(str)               # dwuklik na klipie sekwencji zagnieżdżonej (uid sekwencji)
 
     def __init__(self, visuals: MediaVisuals | None = None, parent=None):
         super().__init__(parent)
@@ -902,6 +903,11 @@ class TimelineCanvas(QWidget):
             mk = self._marker_at(pos)
             if mk:
                 self.marker_activated.emit(mk)
+            return
+        if self.doc is not None and pos.x() > HEADER_W:
+            _t, c, _z = self.clip_at(pos)
+            if c is not None and c.nested and self.doc.pool.find_sequence(c.media) is not None:
+                self.nested_activated.emit(c.media)
 
     def _rubber_select(self) -> None:
         d = self._drag
@@ -1011,9 +1017,13 @@ class TimelineCanvas(QWidget):
             if pos.y() > RULER_H and pos.x() > HEADER_W and self.doc is not None:
                 _t, c, _z = self.clip_at(pos)
                 if c is not None:
-                    ref = self.doc.pool.get(c.media)
+                    ref = None if c.nested else self.doc.pool.get(c.media)
                     from studio_hd.video.media import format_duration
                     txt = f"{c.name}\n{format_duration(ticks_to_s(c.duration))}"
+                    if c.nested:
+                        sub = self.doc.pool.find_sequence(c.media)
+                        txt = (f"{sub.name}\n{format_duration(ticks_to_s(c.duration))}\n"
+                               + tr("Sekwencja zagnieżdżona – dwuklik otwiera do edycji")) if sub else tr("Brak sekwencji")
                     if ref is not None and ref.missing:
                         txt += "\n" + tr("Brak pliku")
                     QToolTip.showText(e.globalPos(), txt, self)
@@ -1225,7 +1235,9 @@ class TimelineCanvas(QWidget):
         r = QRectF(x0, y + 2, max(2.0, x1 - x0), row.h - 5)
         sel = c.uid in self.selection
         element = c.stream == "element"
+        nested = c.nested
         kind = ("text" if _element_kind(c) == "text" else "element") if element else row.track.kind
+        kind = "nested" if nested else kind
         kind = kind if c.enabled else "off"
         base, dark, title = _clip_colors(kind)
         if r.width() < 40:                       # oddalona oś: same prostokąty (setki klipów bez spadku płynności)
@@ -1235,16 +1247,17 @@ class TimelineCanvas(QWidget):
             if sel:
                 p.fillRect(QRectF(r.right() - 1, r.y(), 1, r.height()), _WHITE)
             return
-        ref = self.doc.pool.get(c.media)
-        missing = not element and self._is_missing(ref)
+        sub = self.doc.pool.find_sequence(c.media) if nested else None
+        ref = None if nested else self.doc.pool.get(c.media)
+        missing = (sub is None) if nested else (not element and self._is_missing(ref))
         p.save()
         p.setClipRect(r, Qt.ClipOperation.IntersectClip)        # prostokąt – dużo tańszy niż ścieżka z zaokrągleniem
         p.fillRect(r, dark)
         body = QRectF(r.x(), r.y() + TITLE_H, r.width(), r.height() - TITLE_H)
-        if element:
+        if element or nested:
             p.setPen(QColor(255, 255, 255, 150))
             p.setFont(self._small)
-            icon_text = "T" if kind == "text" else "◆"
+            icon_text = "▣" if nested else ("T" if kind == "text" else "◆")
             p.drawText(body.adjusted(max(0.0, HEADER_W - body.x()) + 6, 0, 0, 0),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, icon_text)
         elif not missing and r.width() >= 40:
@@ -1259,12 +1272,12 @@ class TimelineCanvas(QWidget):
             p.setFont(self._small)
             p.setPen(QColor("white"))
             tx = max(r.x(), HEADER_W) + 5
-            label = c.name or (ref.display_name if ref else "?")
+            label = (sub.name if sub is not None else c.name) if nested else (c.name or (ref.display_name if ref else "?"))
             badge = _time_badge(c)
             if badge:
                 label = badge + "  " + label
             if missing:
-                label = tr("Brak pliku") + " – " + label
+                label = (tr("Brak sekwencji") if nested else tr("Brak pliku")) + " – " + label
             p.drawText(QRectF(tx, r.y(), r.right() - tx - 4, TITLE_H), Qt.AlignmentFlag.AlignVCenter,
                        self._small_fm.elidedText(label, Qt.TextElideMode.ElideRight, int(max(0, r.right() - tx - 4))))
         if TM.is_retimed(c) and not element:            # inny wzór: zmieniona prędkość / stopklatka / odwrócenie
@@ -1615,8 +1628,14 @@ class TimelineCanvas(QWidget):
             if x < HEADER_W - 8 or x > w + 8:
                 continue
             col = QColor(m.get("color") or "#ffd400")
-            poly = QPolygonF([QPointF(x - 5, RULER_H - 14), QPointF(x + 5, RULER_H - 14), QPointF(x + 5, RULER_H - 6),
-                              QPointF(x, RULER_H - 1), QPointF(x - 5, RULER_H - 6)])
+            if m.get("chapter"):                         # rozdział YouTube: chorągiewka na drzewcu
+                p.setPen(QPen(col, 1.5))
+                p.drawLine(QPointF(x, RULER_H - 17), QPointF(x, RULER_H - 1))
+                poly = QPolygonF([QPointF(x, RULER_H - 17), QPointF(x + 10, RULER_H - 17),
+                                  QPointF(x + 7, RULER_H - 13.5), QPointF(x + 10, RULER_H - 10), QPointF(x, RULER_H - 10)])
+            else:
+                poly = QPolygonF([QPointF(x - 5, RULER_H - 14), QPointF(x + 5, RULER_H - 14),
+                                  QPointF(x + 5, RULER_H - 6), QPointF(x, RULER_H - 1), QPointF(x - 5, RULER_H - 6)])
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(col)
             p.drawPolygon(poly)

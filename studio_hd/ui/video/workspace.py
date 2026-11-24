@@ -25,6 +25,7 @@ from studio_hd.ui.video.timeline_view import TimelinePanel
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
+from studio_hd.video import nesting
 from studio_hd.video import export as vexport
 from studio_hd.video import elements as velements
 from studio_hd.video import timemap as TM
@@ -210,6 +211,7 @@ class VideoWorkspace(QWidget):
         self.project = None
         self.undo_group = None
         self.docs: dict[str, SequenceDocument] = {}
+        self._trail: list[str] = []          # uid sekwencji nadrzędnych (otwarcie zagnieżdżonej dwuklikiem)
         self.doc: SequenceDocument | None = None
         self.player: Player | None = None
         self.visuals = MediaVisuals(self)
@@ -262,6 +264,7 @@ class VideoWorkspace(QWidget):
         self.markers.short_requested.connect(lambda uids: self.short_from_highlights(uids))
         self.markers.export_requested.connect(self.export_marker_range)
         self.markers.io_requested.connect(self.io_from_marker)
+        self.markers.chapters_requested.connect(self.show_chapters)
         self.markers.short_name = self._sequence_name
         self.side.addTab(self.markers, icon("flag"), tr("Znaczniki"))
         from studio_hd.ui.video.titles_panel import TitlesPanel
@@ -312,6 +315,7 @@ class VideoWorkspace(QWidget):
         t.marker_activated.connect(self.rename_marker)
         t.fx_dropped.connect(self._on_fx_drop)
         t.transition_activated.connect(lambda _u: self.side.setCurrentWidget(self.inspector))
+        t.nested_activated.connect(self.open_sequence)
         t.selection_changed.connect(self._update_actions)
         t.selection_changed.connect(self.inspector.refresh)
         t.selection_changed.connect(self.preview.update)
@@ -389,6 +393,12 @@ class VideoWorkspace(QWidget):
         V("nudge_right", lambda: self.nudge(1))
         V("nudge_left10", lambda: self.nudge(-10))
         V("nudge_right10", lambda: self.nudge(10))
+        V("chapter", lambda: self.add_marker(chapter=True), "flag")
+        V("chapters", self.show_chapters, "flag")
+        V("nest", self.nest_selection, "group")
+        V("unnest", lambda: self.unnest_clip(), "layers")
+        V("open_nested", lambda: self.open_nested(), "open")
+        V("parent_seq", self.go_parent, "chevron_left")
         self.apply_scheme(self.scheme)
 
     def apply_scheme(self, scheme: str) -> None:
@@ -407,6 +417,12 @@ class VideoWorkspace(QWidget):
         self.seq_combo.setMinimumWidth(180)
         set_tip(self.seq_combo, "Sekwencja")
         self.seq_combo.activated.connect(self.set_current)
+        self.parent_btn = QToolButton()
+        self.parent_btn.setDefaultAction(self.actions_by_id["parent_seq"])
+        self.parent_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        set_tip(self.parent_btn, "Wróć do sekwencji nadrzędnej")
+        self._parent_act = tb.addWidget(self.parent_btn)
+        self._parent_act.setVisible(False)
         tb.addWidget(self.seq_combo)
         b = QToolButton()
         b.setIcon(icon("plus"))
@@ -455,6 +471,11 @@ class VideoWorkspace(QWidget):
         for aid in ("mute_clip", "normalize_clip", "unlink", "link"):
             m.addAction(A[aid])
         m.addSeparator()
+        for aid in ("chapter", "chapters", None, "nest", "unnest", "open_nested", "parent_seq"):
+            m.addSeparator() if aid is None else m.addAction(A[aid])
+        im = m.addMenu(icon("film"), tr("Wstaw sekwencję"))
+        im.aboutToShow.connect(lambda im=im: self._fill_insert_menu(im))
+        m.addSeparator()
         m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
         m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
         m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
@@ -486,6 +507,7 @@ class VideoWorkspace(QWidget):
         self.project, self.undo_group = project, undo_group
         self.docs = {}
         self.doc = None
+        self._trail = []
         self.auto_match = set()
         if project is None:
             self.timeline.set_document(None)
@@ -532,10 +554,13 @@ class VideoWorkspace(QWidget):
             self.seq_combo.setCurrentIndex(self.project.sequences.index(self.doc.seq))
         self.seq_combo.blockSignals(False)
 
-    def set_current(self, i: int) -> None:
+    def set_current(self, i: int, keep_trail: bool = False) -> None:
         if not self.project or not 0 <= i < len(self.project.sequences):
             return
         seq = self.project.sequences[i]
+        if not keep_trail:
+            self._trail = []
+        self._sync_trail(seq)
         self.doc = self.docs[seq.uid]
         self._hl_start = None
         self.timeline.set_hl_pending(None)
@@ -586,6 +611,12 @@ class VideoWorkspace(QWidget):
         if not self.project or not self.doc or len(self.project.sequences) < 2:
             self.status.emit(tr("Projekt musi mieć co najmniej jedną sekwencję."))
             return
+        used = nesting.users(self.project.sequences, self.seq.uid)
+        if used:
+            QMessageBox.information(self, tr("Usuń sekwencję"), tr(
+                "Sekwencja „{name}” jest użyta jako zagnieżdżona w: {users}. Najpierw usuń albo rozbij jej klipy.").format(
+                name=self.seq.name, users=", ".join(f"„{u.name}”" for u in used)))
+            return
         if QMessageBox.question(self, tr("Usuń sekwencję"),
                                 tr("Usunąć sekwencję „{name}”? Tej operacji nie można cofnąć.").format(
                                     name=self.seq.name)) != QMessageBox.StandardButton.Yes:
@@ -616,6 +647,158 @@ class VideoWorkspace(QWidget):
             self.player.close()
             self.player = None
         return super().close()
+
+    # ================================================================ sekwencje zagnieżdżone
+    def _sync_trail(self, seq: Sequence) -> None:
+        trail = getattr(self, "_trail", [])
+        self._trail = trail
+        parent = self._find_seq(trail[-1]) if trail else None
+        if trail and parent is None:
+            self._trail = []
+        btn = getattr(self, "parent_btn", None)
+        if btn is not None:
+            self._parent_act.setVisible(parent is not None)
+            if parent is not None:
+                btn.setText(parent.name)
+        a = self.actions_by_id.get("parent_seq")
+        if a is not None:
+            a.setEnabled(parent is not None)
+
+    def _find_seq(self, uid: str) -> Sequence | None:
+        return next((s for s in self.project.sequences if s.uid == uid), None) if self.project else None
+
+    def _selected_nested(self) -> Clip | None:
+        if self.doc is None:
+            return None
+        uid = self.timeline.anchor if self.timeline.anchor in self.timeline.selection else None
+        for t, c in edit.all_clips(self.seq):
+            if c.nested and (c.uid == uid or uid is None and c.uid in self.timeline.selection):
+                return c
+        return None
+
+    def open_sequence(self, uid: str) -> None:
+        """Dwuklik na klipie sekwencji: edycja zagnieżdżonej; „Wróć” prowadzi do nadrzędnej."""
+        sub = self._find_seq(uid)
+        if sub is None or self.doc is None or sub is self.seq:
+            return
+        self._pause()
+        trail = getattr(self, "_trail", []) + [self.seq.uid]
+        self._trail = trail
+        self.set_current(self.project.sequences.index(sub), keep_trail=True)
+        self.status.emit(tr("Edytujesz sekwencję zagnieżdżoną „{name}” – zmiany widać we wszystkich miejscach, "
+                            "gdzie jest użyta.").format(name=sub.name))
+
+    def open_nested(self, uid: str | None = None) -> None:
+        c = self._selected_nested() if uid is None else edit.find_clip(self.seq, uid)[1]
+        if c is not None and c.nested:
+            self.open_sequence(c.media)
+
+    def go_parent(self) -> None:
+        trail = getattr(self, "_trail", [])
+        if not trail:
+            return
+        parent = self._find_seq(trail.pop())
+        if parent is None:
+            self._trail = []
+            return
+        self._pause()
+        self.set_current(self.project.sequences.index(parent), keep_trail=True)
+
+    def nest_selection(self) -> None:
+        """„Zagnieźdź zaznaczone”: klipy (z połączonymi) przenosi do nowej sekwencji i wstawia ją w ich miejsce."""
+        if not self.doc or not self.project:
+            return
+        sel = list(self.timeline.selection)
+        if not sel:
+            self.status.emit(tr("Zaznacz klipy do zagnieżdżenia."))
+            return
+        self._pause()
+        n = sum(1 for s in self.project.sequences if s.name.startswith(tr("Zagnieżdżona"))) + 1
+        name = tr("Zagnieżdżona {n}").format(n=n)
+        made: dict = {}
+
+        def fn():
+            sub, clips = nesting.nest(self.seq, sel, self.project.media, name)
+            self.project.sequences.append(sub)       # przed odświeżeniem podglądu – klip musi znaleźć sekwencję
+            made["sub"], made["clips"] = sub, clips
+        try:
+            self.doc.edit(tr("Zagnieźdź zaznaczone"), fn)
+        except nesting.NestError as e:
+            self.status.emit(tr(str(e)))
+            return
+        sub = made["sub"]
+        self.project.mark_structure_dirty()
+        self._add_doc(sub)
+        self._fill_combo()
+        self.timeline.select([c.uid for c in made["clips"]])
+        self.sequences_changed.emit()
+        self.status.emit(tr("Utworzono sekwencję „{name}” – dwuklik na klipie otwiera ją do edycji.").format(name=name))
+
+    def unnest_clip(self, uid: str | None = None) -> None:
+        """„Rozbij”: klip sekwencji zastępują kopie jej klipów (sekwencja zostaje w projekcie)."""
+        if not self.doc or not self.project:
+            return
+        c = self._selected_nested() if uid is None else edit.find_clip(self.seq, uid)[1]
+        if c is None or not c.nested:
+            self.status.emit(tr("Zaznacz klip sekwencji zagnieżdżonej."))
+            return
+        self._pause()
+        cuid = c.uid
+        out: dict = {}
+
+        def fn():
+            out["r"] = nesting.unnest(self.seq, cuid, self.project.media)
+        try:
+            self.doc.edit(tr("Rozbij sekwencję zagnieżdżoną"), fn)
+        except nesting.NestError as e:
+            self.status.emit(tr(str(e)))
+            return
+        uids, lossy = out["r"]
+        self.timeline.select(uids)
+        if lossy:
+            self.status.emit(tr("Rozbito sekwencję – ustawienia klipu sekwencji (położenie, efekty, głośność) "
+                                "nie zostały przeniesione na klipy."))
+        else:
+            self.status.emit(tr("Rozbito sekwencję ({n} klipów).").format(n=len(uids)))
+
+    def insert_sequence(self, uid: str, at: int | None = None) -> list:
+        if not self.doc or not self.project:
+            return []
+        sub = self._find_seq(uid)
+        if sub is None:
+            return []
+        if not nesting.can_nest(self.seq, sub, self.project.media):
+            self.status.emit(tr("Nie można wstawić sekwencji do niej samej ani do sekwencji, która ją zawiera."))
+            return []
+        if sub.duration <= 0:
+            self.status.emit(tr("Sekwencja jest pusta – nie ma czego wstawić."))
+            return []
+        at = self._t() if at is None else at
+        made = self.doc.edit(tr("Wstaw sekwencję"), lambda: self.seq.insert_sequence(sub, at)) or []
+        self.timeline.select([c.uid for c in made])
+        return made
+
+    def _fill_insert_menu(self, m: QMenu, at: int | None = None) -> None:
+        m.clear()
+        if not self.project or not self.doc:
+            return
+        for s in self.project.sequences:
+            if s is self.seq:
+                continue
+            a = m.addAction(f"{s.name}  ·  {format_duration(ticks_to_s(s.duration))}",
+                            lambda u=s.uid: self.insert_sequence(u, at))
+            a.setEnabled(s.duration > 0 and nesting.can_nest(self.seq, s, self.project.media))
+        if m.isEmpty():
+            m.addAction(tr("Brak innych sekwencji w projekcie")).setEnabled(False)
+
+    # ================================================================ rozdziały YouTube
+    def show_chapters(self) -> None:
+        if not self.doc:
+            return
+        self._pause()
+        from studio_hd.ui.video.chapters_dialog import ChaptersDialog
+        from studio_hd.ui.video.export_dialog import default_dir
+        ChaptersDialog(self.seq, self, default_dir(self.settings)).exec()
 
     # ================================================================ wstawianie
     def insert_asset(self, aid: int, at: int | None = None, track_uid: str | None = None) -> list:
@@ -1077,11 +1260,23 @@ class VideoWorkspace(QWidget):
         if self.seq:
             self.timeline.select([c.uid for _t, c in edit.all_clips(self.seq)])
 
-    def add_marker(self, t: int | None = None) -> None:
+    def add_marker(self, t: int | None = None, chapter: bool = False) -> None:
         if not self.doc:
             return
         t = self._t() if t is None else t
-        if any(abs(int(m["time"]) - t) < int(frame_ticks(self.seq.fps)) for m in self.seq.markers):
+        near = next((m for m in self.seq.markers if not edit.is_range(m)
+                     and abs(int(m["time"]) - t) < int(frame_ticks(self.seq.fps))), None)
+        if near is not None:
+            if chapter and not near.get("chapter"):          # Ctrl+M na istniejącym znaczniku: staje się rozdziałem
+                uid = near["uid"]
+                self.doc.edit(tr("Rozdział YouTube"), lambda: edit.update_marker(self.seq, uid, chapter=True))
+                self.status.emit(tr("Znacznik oznaczony jako rozdział."))
+            return
+        if chapter:
+            n = sum(1 for m in self.seq.markers if m.get("chapter")) + 1
+            self.doc.edit(tr("Dodaj rozdział"), lambda: edit.add_marker(
+                self.seq, t, tr("Rozdział {n}").format(n=n), chapter=True))
+            self.status.emit(tr("Rozdział dodany ({n}) – nazwę zmienisz dwuklikiem na znaczniku.").format(n=n))
             return
         n = len(self.seq.markers) + 1
         self.doc.edit(tr("Dodaj znacznik"), lambda: edit.add_marker(self.seq, t, tr("Znacznik {n}").format(n=n)))
@@ -1154,6 +1349,11 @@ class VideoWorkspace(QWidget):
         for aid in ("delete", "ripple_delete", "unlink", "toggle_clip", "mute_clip", "normalize_clip"):
             self.actions_by_id[aid].setEnabled(has)
         self.actions_by_id["link"].setEnabled(len(self.timeline.selection) >= 2)
+        self.actions_by_id["nest"].setEnabled(has)
+        nested = self._selected_nested() is not None
+        self.actions_by_id["unnest"].setEnabled(nested)
+        self.actions_by_id["open_nested"].setEnabled(nested)
+        self.actions_by_id["parent_seq"].setEnabled(bool(getattr(self, "_trail", [])))
 
     # ================================================================ menu kontekstowe
     def _context_menu(self, gpos, clip_uid, track_uid, t) -> None:
@@ -1186,11 +1386,17 @@ class VideoWorkspace(QWidget):
             m.addAction(icon("trash"), tr("Usuń znacznik"),
                         lambda: self.doc.edit(tr("Usuń znacznik"), lambda: edit.remove_marker(self.seq, uid)))
         elif clip_uid:
+            _tr0, c0 = edit.find_clip(self.seq, clip_uid)
+            if c0 is not None and c0.nested:
+                m.addAction(A["open_nested"])
+                m.addAction(A["unnest"])
+                m.addSeparator()
             for aid in ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "unlink", "link",
                         "toggle_clip", None, "mute_clip", "normalize_clip"):
                 m.addSeparator() if aid is None else m.addAction(A[aid])
+            m.addAction(A["nest"])
             _tr, c = edit.find_clip(self.seq, clip_uid)
-            if c is not None and c.stream != "element":
+            if c is not None and c.stream != "element" and not c.nested:
                 m.addSeparator()
                 sm = m.addMenu(icon("speed"), tr("Prędkość"))
                 cur = TM.speed(c)
@@ -1237,6 +1443,9 @@ class VideoWorkspace(QWidget):
             m.addAction(tr("Zamknij lukę"),
                         lambda: self.doc.edit(tr("Zamknij lukę"), lambda: edit.close_gap(self.seq, track_uid, t)))
             m.addAction(icon("flag"), tr("Dodaj znacznik tutaj"), lambda: self.add_marker(t))
+            m.addAction(icon("flag"), tr("Dodaj rozdział tutaj"), lambda: self.add_marker(t, chapter=True))
+            im = m.addMenu(icon("film"), tr("Wstaw sekwencję"))
+            self._fill_insert_menu(im, t)
         if not m.isEmpty():
             m.exec(gpos)
 

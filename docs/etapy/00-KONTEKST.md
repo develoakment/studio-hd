@@ -4,8 +4,8 @@ Ten plik czyta **każdy nowy czat** przed rozpoczęciem etapu. Razem z plikiem e
 zastępuje historię poprzednich rozmów. Plan ogólny i decyzje: `docs/PLAN-montaz-wideo.md`
 (tabela „Ustalenia” w sekcji 1 jest wiążąca).
 
-Stan na 2026-11-24: etapy 0–8 zrobione (commit etapu 8: „Tryb Wideo, etap 8: highlighty i Shortsy seryjnie”), 229 testów
-przechodzi.
+Stan na 2026-11-24: etapy 0–9 zrobione (commit etapu 9: „Tryb Wideo, etap 9: długie filmy, sekwencje zagnieżdżone
+i rozdziały YouTube”), 247 testów przechodzi (+1 wydajnościowy `slow`, pomijany domyślnie).
 
 ---
 
@@ -35,7 +35,7 @@ przechodzi.
 - Każdy etap kończy się aktualizacją jego sekcji w `docs/PLAN-montaz-wideo.md` (✅ + co zrobiono +
   liczba testów), tak jak etapy 0–4.
 
-## 3. Architektura (stan po etapie 8)
+## 3. Architektura (stan po etapie 9)
 
 ```
 studio_hd/video/                    (logika, bez widżetów)
@@ -45,7 +45,13 @@ studio_hd/video/                    (logika, bez widżetów)
                 remove_track
   subseq.py     extract_range (fragment sekwencji → nowa sekwencja od 0), short_from_marker (highlight → Short 9:16)
   document.py   SequenceDocument: cofanie przez migawki (edit / edit_merge / begin-preview-commit)
-  decoder.py    VideoReader (seek + dekodowanie do przodu, cache klatek), AudioReader, ReaderPool
+  snapshot.py   StateCache (migawki współdzielą słowniki niezmienionych klipów), Freezer / freeze (kopie
+                zamrożone dla wątków: indeks czasu + domknięcie sekwencji zagnieżdżonych)
+  nesting.py    sekwencje zagnieżdżone: nest / unnest, can_nest (cykle), users, depth
+  chapters.py   rozdziały YouTube ze znaczników: build, validate (0:00, ≥ 3, ≥ 10 s), text, format_time
+  lru.py        LRU z limitem pozycji i bajtów (klatki, obrazy elementów, cienie)
+  decoder.py    VideoReader (seek + dekodowanie do przodu, cache klatek ≤ 48 MB, gap/needs_seek), AudioReader,
+                ReaderPool (zamyka czytniki nieużywane od 300 klatek), Prefetcher (czytnik przed cięciem w tle)
   compositor.py Compositor.render(seq, t, scale|size) → QImage; direct_frame (szybki eksport); AudioMixer
   transform.py  geometria klipu: rect/rot/crop/opacity/mask/obrys/cień, visible_at, hit_test, fit
                 (clip_rect/clip_rot/clip_opacity/crop_of z parametrem t – wartość z klatek kluczowych)
@@ -80,7 +86,9 @@ studio_hd/ui/video/
   fx_inspector.py   grupy Właściwości: Przejście, Efekty (lista + parametry), Kolor (preset + 12 suwaków)
   export_dialog.py  VideoExportDialog + ExportSettings (wspólny widżet ustawień jakości), ExportRunner
   batch_export_dialog.py  „Eksportuj Shortsy…” – wiele sekwencji pionowych, wzorzec nazwy, postęp, raport
-  markers_panel.py  Znaczniki i highlighty: kolumny, filtr zakresów, menu (Short, eksport zakresu, I/O, gotowe)
+  markers_panel.py  Znaczniki i highlighty: kolumny, filtr zakresów, menu (Short, eksport zakresu, I/O, gotowe,
+                    rozdział YouTube)
+  chapters_dialog.py  „Rozdziały YouTube…” – tekst do opisu filmu, ostrzeżenia, Kopiuj / Zapisz .txt
   layout_dialog.py, keymap.py (skróty Filmora/Camtasia), visuals.py
 ```
 
@@ -132,6 +140,13 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   set_transition / remove_transition / default_transitions / add_effect / apply_color_preset /
   add_blur_background`.
 - `MediaRef.facecam` – prostokąt kamerki w nagraniu (ułamki), zapisywany w projekcie.
+- Etap 9 – **sekwencje zagnieżdżone**: klip `stream="sequence"` (obraz, `SEQ_VIDEO`) albo `"seqaudio"` (miks,
+  `SEQ_AUDIO`), `media` = uid sekwencji, `src_in/src_out` w jej czasie; `Clip.nested`. Sekwencję znajduje
+  `MediaPool.find_sequence(uid)` (pula zna `project.sequences` przez `sequence_source`). `seq.media_uids()` ich
+  nie zwraca, `seq.nested_uids()` – tak. Głębokość ≤ `MAX_NEST_DEPTH` (8), cykle blokuje `nesting.can_nest`.
+  Wstawianie: `seq.insert_sequence(sub, at)`; zagnieżdżanie / rozbijanie: `nesting.nest / unnest` (wywołujący
+  dopisuje nową sekwencję do projektu). Znacznik `"chapter": True` = rozdział YouTube (`edit.add_marker(...,
+  chapter=True)`, kolor `edit.CHAPTER_COLOR`).
 - Projekt `.shd` (zip) – `core/project.py`; sekwencje i pula mediów w JSON; obrazy elementów pakowane do
   `assets/`. Nagrania wideo są **linkowane**, nie kopiowane.
 
@@ -144,6 +159,11 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   `Sequence` dopisz do listy w `restore()`.
 - Od etapu 8 `Sequence.to_dict/from_dict` robią **deepcopy znaczników** (wcześniej zmiana znacznika w miejscu nie
   trafiała do historii). Zakres I/O nie jest w historii cofania (jak w Filmorze).
+- Etap 9: migawka to `doc.state()` (`StateCache`) – słowniki **niezmienionych klipów są współdzielone** między
+  migawkami (porównanie `==` w C), `restore` zostawia obiekty klipów, których słownik się nie zmienił. Migawek nie
+  wolno zmieniać w miejscu. Kopia dla wątków: `snapshot.freeze(seq, pool)` / `Freezer` (Player) – ścieżki
+  `frozen=True` z indeksem czasu (`Track.index()` → `TrackIndex`: bisect + maks. końców), `seq.nested` = kopie
+  zagnieżdżonych. Żywa (edytowana) sekwencja nie ma indeksu – `layers_at` i miks działają na obu.
 
 ### 3.4 Kompozytor, podgląd, eksport
 - `Compositor.render` skaluje malarza i rysuje w pikselach sekwencji; dla każdej ścieżki **jeden** (najwyższy)
@@ -165,6 +185,16 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - Podgląd: `Player` – RenderWorker w QThread, „wygrywa najnowsze żądanie”; zegarem jest dźwięk.
 - Eksport: `export_sequence(ExportJob)` w osobnym wątku; kolejność koderów NVENC → AMF → QSV → x264 →
   Media Foundation; konwersja do NV12 macierzą BT.709. Plik powstaje jako `.part.mp4`.
+- Etap 9: eksport to **potok** – wątek składania (`comp.render` / `direct_frame`) → wątek konwersji YUV → koder i
+  dźwięk w wątku eksportu (kolejki po `PIPE_DEPTH` klatek, `_Pipe` nie wisi przy błędzie/anulowaniu; `pts`
+  ustawiane tuż przed kodowaniem). Czytniki: klucz `(ns, media, track.uid, slot)` – `ns` to ścieżka uid klipów
+  sekwencji zagnieżdżonej. `Compositor.look_ahead` (eksport; podgląd tylko przy odtwarzaniu) – co 4 klatki
+  `_look_ahead` patrzy 0,8 s naprzód i zleca `Prefetcher` czytnik ustawiony na pierwszej klatce nowego ujęcia;
+  `_reader` podmienia go, gdy bieżący musiałby skakać (seek albo > 0,3 s dekodowania). Sekwencja zagnieżdżona:
+  `render(..., transparent=True)` do bufora ARGB32 Premultiplied, ochrona przed cyklem `_stack`; dźwięk – miksery
+  potomne `AudioMixer._children`.
+- Pamięć (etap 9): bufor klatek czytnika ≤ 48 MB (eksport – 2 klatki), elementy 192 MB + animowane 160 MB,
+  cienie 96 MB; bufor „wstecz” zwalniany po odtwarzaniu wstecz.
 - `AudioMixer.mix(seq, start_sample, n, solo)` – miks 48 kHz stereo float32 na **bezwzględnej siatce
   próbek** (wynik nie zależy od wielkości porcji – podgląd = eksport; tak trzymaj każdy nowy efekt).
   Kolejność w klipie: odczyt → odszumianie (mieszanie z FLAC z cache) → głośność × `gain_norm` / obwiednia →
@@ -196,12 +226,19 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   `ws.create_shorts(uids, template, spans, names, **kw)` (bez okna – do testów); `ws.batch_export(run=False)`
   zwraca okno bez `exec`. Trafienia znaczników na linijce: `timeline._marker_part(pos)` → (uid, point/start/end/body).
   Okno eksportu i eksport seryjny dzielą `export_dialog.ExportSettings` – nowe ustawienie jakości dodawaj tam.
+- Etap 9: dwuklik na klipie sekwencji → `timeline.nested_activated(uid)` → `ws.open_sequence(uid)` (stos
+  `ws._trail`, przycisk „Wróć” `ws.parent_btn` / akcja `parent_seq`; wybór z listy sekwencji czyści stos). Akcje
+  `nest`, `unnest`, `open_nested`, `chapter` (Ctrl+M), `chapters`; podmenu „Wstaw sekwencję” (`_fill_insert_menu`).
+  Usunięcie sekwencji użytej jako zagnieżdżona jest blokowane. Eksport: pole „Zapisz rozdziały YouTube (.txt)”.
 - Styl kodu: komentarze i docstringi po polsku, krótkie; `from __future__ import annotations`.
 
 ## 4. Testy i sprawdzanie
 
-- `python -m pytest -q` (ok. 5–13 min, 229 testów po etapie 8). Pełny zestaw uruchamiaj w tle i zapisuj log do
-  pliku: `python -m pytest -q -p no:cacheprovider > log 2>&1`.
+- `python -m pytest -q` (ok. 5–13 min, 247 testów po etapie 9). Pełny zestaw uruchamiaj w tle i zapisuj log
+  do pliku: `python -m pytest -q -p no:cacheprovider > log 2>&1`. Testy `@pytest.mark.slow` (wydajność) tylko z
+  `STUDIOHD_SLOW=1`.
+- Pomiary wydajności: `tools/bench_video.py --media "C:/Users/hdabe/Videos/2026-11-1*.mp4"` (projekt 20 min, 400
+  cięć, 10 ścieżek; `--only`, `--export plik.mp4`, `--long plik_2h.mp4`, `--json`); wyniki – `docs/ETAP9-pomiary.md`.
 - `tests/conftest.py` ustawia tymczasowe `STUDIOHD_DATA` i `STUDIOHD_NO_AUDIO=1`.
   **Nigdy nie dotykaj prawdziwej biblioteki użytkownika** – skrypty poza testami też ustawiają
   `STUDIOHD_DATA` na katalog tymczasowy.

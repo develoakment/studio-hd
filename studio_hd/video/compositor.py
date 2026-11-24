@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import math
 import time
-from collections import OrderedDict
 
 import numpy as np
 from PySide6.QtCore import QRectF, Qt
@@ -22,18 +21,21 @@ from studio_hd.i18n import tr
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import keyframes as KF
 from studio_hd.video import timemap as TM
-from studio_hd.video.decoder import AudioReader, ReaderPool, VideoReader
+from studio_hd.video.decoder import EXPORT_CACHE, FRAME_CACHE, PREFETCH_GAP_S, AudioReader, Prefetcher, ReaderPool, VideoReader
+from studio_hd.video.lru import LRU
 from studio_hd.video.elements import ElementRenderer
 from studio_hd.video.presets import anim_at
-from studio_hd.video.timeline import TICKS_PER_SECOND, Clip, MediaPool, Sequence, Track, ticks_to_s
+from studio_hd.video.timeline import (MAX_NEST_DEPTH, SEQ_AUDIO, TICKS_PER_SECOND, Clip, MediaPool, Sequence, Track,
+                                      frame_ticks, ticks_to_s)
 from studio_hd.video import transitions as TR
 from studio_hd.video import vfilters as VF
 from studio_hd.video import vfx as VFX
 from studio_hd.video.transform import (Layer, clip_opacity, clip_rect, clip_rot, crop_of, is_element, is_identity,
-                                       layers_at, vprop)
+                                       is_nested, layers_at, vprop)
 
 FADE_SAMPLES = 96          # 2 ms przy 48 kHz – bez trzasków na cięciach
 SHADOW_CACHE = 16
+LOOKAHEAD_S = 0.8           # tyle przed cięciem czytnik następnego ujęcia jest przygotowywany w tle
 
 
 def _qimage_array(img: QImage) -> np.ndarray:
@@ -41,7 +43,7 @@ def _qimage_array(img: QImage) -> np.ndarray:
     w, h = img.width(), img.height()
     ptr = img.constBits()
     arr = np.frombuffer(ptr, np.uint8, count=img.bytesPerLine() * h).reshape(h, img.bytesPerLine() // 4, 4)
-    return np.ascontiguousarray(arr[:, :w])
+    return np.array(arr[:, :w], copy=True, order="C")
 
 
 def visual_tracks(seq: Sequence) -> list[Track]:
@@ -54,6 +56,13 @@ def clip_at(track: Track, t: int) -> Clip | None:
         if c.enabled and c.start <= t < c.end:
             return c
     return None
+
+
+def nested_seq(seq: Sequence, uid: str, pool: MediaPool | None) -> Sequence | None:
+    """Sekwencja zagnieżdżona: z kopii zamrożonej (``seq.nested``) albo z projektu (przez pulę mediów)."""
+    if seq.nested is not None and uid in seq.nested:
+        return seq.nested[uid]
+    return pool.find_sequence(uid) if pool is not None else None
 
 
 def fit_rect(src_w: int, src_h: int, dst_w: int, dst_h: int) -> tuple[int, int, int, int]:
@@ -87,17 +96,105 @@ class Compositor:
     def __init__(self, pool: MediaPool, export: bool = False):
         self.pool = pool
         interp = "BICUBIC" if export else "BILINEAR"       # eksport: ostrzejsze skalowanie, podgląd: szybsze
-        self.readers = ReaderPool(lambda path, info: VideoReader(path, info, interp))
+        cache = EXPORT_CACHE if export else FRAME_CACHE
+        self.readers = ReaderPool(lambda path, info: VideoReader(path, info, interp, cache))
+        # czytniki przygotowane przed cięciem (odtwarzanie i eksport; przewijanie – bez, ``look_ahead`` = False)
+        self.prefetch = Prefetcher(lambda path, info: VideoReader(path, info, interp, cache))
+        self.look_ahead = export
+        self._la: tuple | None = None
         self.elements = ElementRenderer()
-        self._shadows: OrderedDict = OrderedDict()
+        self._shadows = LRU(SHADOW_CACHE, 96)
+        self._ns = ""                    # przestrzeń nazw czytników w sekwencji zagnieżdżonej (ścieżka uid klipów)
+        self._stack: list[str] = []      # sekwencje w trakcie renderu (ochrona przed cyklem)
 
     def close(self) -> None:
+        self.prefetch.close()
         self.readers.close()
 
-    def render(self, seq: Sequence, t: int, scale: float = 1.0, size: tuple[int, int] | None = None) -> QImage:
+    def _reader(self, c: Clip, track: Track, slot: int, ref, t_s: float, backward: bool = False):
+        """Czytnik klipu; gdy bieżący musiałby skakać (cięcie), a w tle czeka przygotowany – podmiana."""
+        key = (self._ns, c.media, track.uid, slot)
+        if not backward:
+            cur = self.readers.peek(key)
+            if cur is None or cur.gap(t_s) > PREFETCH_GAP_S:
+                pr = self.prefetch.take(key, t_s)
+                if pr is not None:
+                    self.readers.replace(key, pr)
+                    return pr
+        return self.readers.get(key, ref.path, ref.info)
+
+    def _look_ahead(self, seq: Sequence, t: int) -> None:
+        """Co kilka klatek: ujęcia, które pojawią się w ciągu ``LOOKAHEAD_S``, dostają czytnik przygotowany w tle
+        (także wewnątrz sekwencji zagnieżdżonych – klucze z ich przestrzenią nazw)."""
+        if not self.look_ahead or self._ns:
+            return
+        ft = frame_ticks(seq.fps)
+        if self._la is not None and self._la[0] == seq.uid and 0 <= t - self._la[1] < 4 * ft:
+            return
+        self._la = (seq.uid, t)
+        self._plan_ahead(seq, t, "", 0)
+
+    def _plan_ahead(self, seq: Sequence, t: int, ns: str, depth: int, fresh: bool = False) -> None:
+        """``fresh`` – sekwencja zagnieżdżona, która dopiero się pojawi: czytniki dla klipów widocznych w ``t``."""
+        if depth > MAX_NEST_DEPTH:
+            return
+        ft = frame_ticks(seq.fps)
+        cur_layers = layers_at(seq, t)
+        now: set = set()
+        if not fresh:
+            now = {(L.clip.uid, L.slot) for L in cur_layers} | {
+                (L.other.uid, L.other_slot) for L in cur_layers if L.other is not None}
+            for L in cur_layers:                          # bieżące sekwencje zagnieżdżone – cięcia w ich środku
+                for c in (L.clip, L.other):
+                    sub = nested_seq(seq, c.media, self.pool) if c is not None and c.nested else None
+                    if sub is not None:
+                        self._plan_ahead(sub, TM.src_time(c, t, L.trans is not None), f"{ns}/{c.uid}", depth + 1)
+        ta = t if fresh else t + int(LOOKAHEAD_S * TICKS_PER_SECOND)
+        for L in (cur_layers if fresh else layers_at(seq, ta)):
+            items = [(L.clip, L.slot, L.trans is not None)]
+            if L.other is not None:
+                items.append((L.other, L.other_slot, True))
+            for c, slot, ext in items:
+                if (c.uid, slot) in now or TM.is_reversed(c):
+                    continue
+                tv = t if fresh else max(t + ft, c.start)
+                if ext and not fresh:                     # w przejściu ujęcie widać wcześniej – szukamy pierwszej klatki
+                    tv = ta
+                    while tv - ft > t and any(c is x for M in layers_at(seq, tv - ft) for x in (M.clip, M.other)):
+                        tv -= ft
+                if c.nested:
+                    sub = nested_seq(seq, c.media, self.pool)
+                    if sub is not None:
+                        self._plan_ahead(sub, TM.src_time(c, tv, ext), f"{ns}/{c.uid}", depth + 1, fresh=True)
+                    continue
+                if c.stream != "video":
+                    continue
+                ref = self.pool.get(c.media)
+                if ref is None or ref.missing or not ref.info.has_video:
+                    continue
+                key = (ns, c.media, L.track.uid, slot)
+                cur = self.readers.peek(key)
+                t_s = ticks_to_s(TM.src_time(c, tv, ext))
+                if cur is not None and cur.gap(t_s) <= PREFETCH_GAP_S + LOOKAHEAD_S:
+                    continue                              # bieżący czytnik dojdzie tam sam (ciągłe ujęcie)
+                self.prefetch.request(key, ref.path, ref.info, t_s)
+
+    def render(self, seq: Sequence, t: int, scale: float = 1.0, size: tuple[int, int] | None = None,
+               transparent: bool = False) -> QImage:
+        """Klatka sekwencji w chwili ``t``. ``transparent`` – tło przezroczyste (sekwencja zagnieżdżona)."""
         w, h = size or preview_size(seq, scale)
-        img = QImage(w, h, QImage.Format.Format_RGB32)
-        img.fill(QColor(0, 0, 0))
+        if transparent:
+            img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+            img.fill(Qt.GlobalColor.transparent)
+        else:
+            img = QImage(w, h, QImage.Format.Format_RGB32)
+            img.fill(QColor(0, 0, 0))
+        if len(self._stack) > MAX_NEST_DEPTH or seq.uid in self._stack:
+            return img
+        if not self._stack:
+            self.readers.tick()                      # nieużywane czytniki (dawne ujęcia) są zamykane
+            self._look_ahead(seq, t)
+        self._stack.append(seq.uid)
         p = QPainter(img)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -111,6 +208,7 @@ class Compositor:
                     self._draw_clip(p, seq, layer.clip, layer.track, t, max(sx, sy), layer.slot)
         finally:
             p.end()
+            self._stack.pop()
         return img
 
     def _draw_transition(self, p: QPainter, seq: Sequence, layer: Layer, t: int, w: int, h: int,
@@ -145,7 +243,7 @@ class Compositor:
         """
         vis = layers_at(seq, t)
         if len(vis) != 1 or vis[0].trans is not None:
-            return None
+            return None                                   # render() policzy tę klatkę (tick)
         track, c, slot = vis[0].track, vis[0].clip, vis[0].slot
         if not is_identity(seq, c, self.pool):
             return None
@@ -154,10 +252,13 @@ class Compositor:
             return None
         if (ref.info.width, ref.info.height) != tuple(size) or ref.info.color_space != "bt709":
             return None
-        reader = self.readers.get((c.media, track.uid, slot), ref.path, ref.info)
+        self.readers.tick()
+        self._look_ahead(seq, t)
+        t_s = ticks_to_s(TM.src_time(c, t))
+        reader = self._reader(c, track, slot, ref, t_s)
         if reader is None:
             return None
-        fr = reader.av_frame(ticks_to_s(TM.src_time(c, t)))
+        fr = reader.av_frame(t_s)
         if int(getattr(fr, "color_range", 1) or 1) == 2 or fr.format.name not in ("yuv420p", "nv12", "yuvj420p"):
             return None                                   # pełny zakres / inny format – bezpieczniej przez RGB
         return fr
@@ -200,7 +301,7 @@ class Compositor:
             if is_element(c):
                 self._draw_element(p, c, rect, px, mods, tint, tg)
             else:
-                self._draw_video(p, c, track, t, rect, px, mods, slot, extend, tint, tg)
+                self._draw_video(p, seq, c, track, t, rect, px, mods, slot, extend, tint, tg)
         finally:
             p.restore()
 
@@ -243,22 +344,34 @@ class Compositor:
                 q.end()
         p.drawImage(rect.adjusted(-mx / px, -my / px, mx / px, my / px), img)
 
-    def _draw_video(self, p: QPainter, c: Clip, track: Track, t: int, rect: QRectF, px: float,
+    def _draw_video(self, p: QPainter, seq: Sequence, c: Clip, track: Track, t: int, rect: QRectF, px: float,
                     mods: dict | None = None, slot: int = 0, extend: bool = False, tint: list | None = None,
                     tg: int | None = None) -> None:
-        ref = self.pool.get(c.media)
-        if ref is None or not ref.info.has_video:
-            return
+        """Klip z pliku albo sekwencji zagnieżdżonej (etap 9 – ta sama geometria, kadr, maska, kolor i efekty)."""
+        sub = ref = None
+        if is_nested(c):
+            sub = nested_seq(seq, c.media, self.pool)
+            if sub is None:
+                self._draw_missing(p, c.name or "?", rect)
+                return
+            dw, dh = sub.width, sub.height
+        else:
+            ref = self.pool.get(c.media)
+            if ref is None or not ref.info.has_video:
+                return
+            dw, dh = ref.info.display_size
         tg = t if tg is None else tg
         mask, radius = str(vprop(c, "mask")), float(vprop(c, "radius"))
         if vprop(c, "shadow"):
             self._draw_shadow(p, c, rect, mask, radius, px)
-        reader = None if ref.missing else self.readers.get((c.media, track.uid, slot), ref.path, ref.info)
-        if reader is None:
-            self._draw_missing(p, ref.display_name, rect)
-            return
+        reader = None
+        if sub is None:
+            reader = None if ref.missing else self._reader(c, track, slot, ref,
+                                                           ticks_to_s(TM.src_time(c, t, extend)), TM.is_reversed(c))
+            if reader is None:
+                self._draw_missing(p, ref.display_name, rect)
+                return
         l, tp, r, b = crop_of(c, tg)
-        dw, dh = ref.info.display_size
         vis_w, vis_h = max(0.02, 1 - l - r), max(0.02, 1 - tp - b)
         # dekodujemy tylko tyle pikseli, ile widać (kamerka z rogu kadru nie potrzebuje powiększonego 1080p)
         need = max(rect.width() * px / vis_w / dw, rect.height() * px / vis_h / dh)
@@ -269,16 +382,29 @@ class Compositor:
         # piksele na krawędzi (różnice do ~60 między dwoma dekoderami), a podgląd musi = eksport
         fw = int(dw) if s >= 1.0 else max(8, int(round(dw * s / 8)) * 8)
         fh = max(2, int(round(dh * s / 2)) * 2)
-        arr = reader.frame(ticks_to_s(TM.src_time(c, t, extend)), fw, fh, backward=TM.is_reversed(c))
+        if sub is not None:
+            # sekwencja zagnieżdżona: dokładnie w pikselach wyjścia – sama dobiera rozdzielczość dekodowania,
+            # więc zapas (×1,05, 1/16) dałby drugie skalowanie i rozmyty obraz
+            fit = min(1.0, need)
+            fw, fh = max(2, int(round(dw * fit))), max(2, int(round(dh * fit)))
+            arr = self._nested_frame(c, sub, TM.src_time(c, t, extend), fw, fh)
+        else:
+            arr = reader.frame(ticks_to_s(TM.src_time(c, t, extend)), fw, fh, backward=TM.is_reversed(c))
         ah, aw = arr.shape[:2]
         k_img = aw * vis_w / max(1e-6, rect.width())          # piksele klatki na piksel sekwencji
         vign: list = []
         if "color" in c.props:
+            alpha = arr[..., 3].copy() if sub is not None else None
             arr, vign = VF.apply(arr, VF.color_list(c), k_img)
+            if alpha is not None:                     # filtr ustawia alfę 255 – zagnieżdżona ma przezroczyste tło
+                arr = np.ascontiguousarray(arr)
+                arr[..., 3] = alpha
+                np.minimum(arr[..., :3], alpha[..., None], out=arr[..., :3])   # spójność premultiplied
         if "fx" in c.props:
             for level, seed in VFX.glitch_params(c, tg - c.start, TICKS_PER_SECOND):
                 arr = VFX.glitch(arr, level, seed + VFX._seed(c))
-        qimg = QImage(arr.data, aw, ah, arr.strides[0], QImage.Format.Format_ARGB32)
+        fmt = QImage.Format.Format_ARGB32_Premultiplied if sub is not None else QImage.Format.Format_ARGB32
+        qimg = QImage(arr.data, aw, ah, arr.strides[0], fmt)
         blur = float((mods or {}).get("blur", 0.0)) * px
         if blur >= 1.0:                               # tanie rozmycie: pomniejszenie i powiększenie przy rysowaniu
             k = 1.0 / (1.0 + blur / 3.0)
@@ -320,6 +446,16 @@ class Compositor:
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(mask_path(rect, mask, radius))
 
+    def _nested_frame(self, c: Clip, sub: Sequence, ts: int, fw: int, fh: int) -> np.ndarray:
+        """Klatka sekwencji zagnieżdżonej w chwili ``ts`` (jej czas) jako tablica BGRA (premultiplied)."""
+        ns = self._ns
+        self._ns = f"{ns}/{c.uid}"
+        try:
+            img = self.render(sub, ts, size=(fw, fh), transparent=True)
+        finally:
+            self._ns = ns
+        return _qimage_array(img)
+
     @staticmethod
     def _overlay(p: QPainter, rect: QRectF, vign: list, tint: list) -> None:
         """Winieta (mnożenie przez maskę) i warstwy koloru (błysk, przyciemnienie) na prostokącie obrazu."""
@@ -352,11 +488,7 @@ class Compositor:
             q.fillPath(mask_path(QRectF(m, m, dev_w, dev_h), mask, radius * px), QColor(0, 0, 0))
             q.end()
             img = blurred_shadow(base, blur * px / 2.0, color)
-            self._shadows[key] = img
-            while len(self._shadows) > SHADOW_CACHE:
-                self._shadows.popitem(last=False)
-        else:
-            self._shadows.move_to_end(key)
+            self._shadows.put(key, img)
         dx, dy = float(vprop(c, "shadow_dx")), float(vprop(c, "shadow_dy"))
         p.drawImage(rect.adjusted(-m / px, -m / px, m / px, m / px).translated(dx, dy), img)
 
@@ -390,9 +522,15 @@ class AudioMixer:
         self.meter = True                                    # poziomy dla wskaźników (eksport ich nie potrzebuje)
         self._xf: dict = {}                                  # okna przenikania dźwięku (przejścia obrazu)
         self._xf_seq: Sequence | None = None
+        self._xf_margin = 0
+        self._children: dict[str, "AudioMixer"] = {}         # miksery sekwencji zagnieżdżonych (uid klipu)
+        self._depth = 0
 
     def close(self) -> None:
         self.readers.close()
+        for m in self._children.values():
+            m.close()
+        self._children.clear()
 
     def ticks_per_sample(self) -> float:
         return TICKS_PER_SECOND / self.rate
@@ -433,7 +571,10 @@ class AudioMixer:
         end = start + n
         buf = None
         xf = self._xfades(seq)
-        for c in track.clips:
+        ix = track.index()                        # kopia zamrożona: tylko klipy w pobliżu porcji (indeks czasu)
+        pad = self._xf_margin + 2 * int(tps)
+        clips = track.clips if ix is None else ix.overlapping(int(start * tps) - pad, int(end * tps) + pad)
+        for c in clips:
             if not c.enabled or c.audio_track is None:
                 continue
             cs, ce = int(round(c.start / tps)), int(round(c.end / tps))
@@ -451,7 +592,7 @@ class AudioMixer:
                 continue
             slot = int(win.get("slot", 0)) if win else 0
             chunk = self._clip_samples(c, track, lo - cs, hi - lo, ce - cs, tps, ns, slot,
-                                       head is not None, tail is not None)
+                                       head is not None, tail is not None, seq)
             if chunk is None:
                 continue
             if head or tail:
@@ -476,10 +617,34 @@ class AudioMixer:
         sekwencji."""
         if seq is not self._xf_seq:
             self._xf, self._xf_seq = TR.xfade_windows(seq), seq
+            # o ile okno przejścia wydłuża klip dźwięku poza jego brzeg (zapas zapytania do indeksu czasu)
+            self._xf_margin = max((b - a for w in self._xf.values() for k in ("head", "tail") if k in w
+                                   for a, b in [w[k]]), default=0)
         return self._xf
 
+    def _nested_samples(self, seq: Sequence, c: Clip, rel0: int, n: int, tps: float, ns: str):
+        """Miks sekwencji zagnieżdżonej dla klipu dźwięku sekwencji (bez obcinania – robi to miks główny)."""
+        sub = nested_seq(seq, c.media, self.pool)
+        if sub is None or self._depth >= MAX_NEST_DEPTH or sub.uid == seq.uid:
+            return None
+        key = ns + "/" + c.uid
+        child = self._children.get(key)
+        if child is None:
+            child = self._children[key] = AudioMixer(self.pool, self.rate)
+            child.meter = False
+            child._depth = self._depth + 1
+        return child.mix(sub, int(round(c.src_in / tps)) + rel0, n, clip=False)
+
     def _clip_samples(self, c: Clip, track: Track, rel0: int, n: int, dur: int, tps: float, ns: str = "",
-                      slot: int = 0, ext_head: bool = False, ext_tail: bool = False):
+                      slot: int = 0, ext_head: bool = False, ext_tail: bool = False, seq: Sequence | None = None):
+        if c.stream == SEQ_AUDIO:
+            chunk = self._nested_samples(seq, c, rel0, n, tps, ns) if seq is not None else None
+            if chunk is None:
+                return None
+            # brzeg klipu = brzeg sekwencji: jej klipy mają już własne wygaszenia (bez podwójnego)
+            sub = nested_seq(seq, c.media, self.pool)
+            return self._clip_gain(c, chunk, rel0, n, dur, tps, ext_head or c.src_in <= 0,
+                                   ext_tail or (sub is not None and c.src_out >= sub.duration))
         ref = self.pool.get(c.media)
         if ref is None or not ref.info.has_audio or self._is_missing(ref):
             return None
@@ -495,6 +660,11 @@ class AudioMixer:
                 if dr is not None:
                     dn = self._read(dr, c, rel0, n, tps)
                     chunk = chunk + np.float32(min(1.0, strength)) * (dn - chunk)
+        return self._clip_gain(c, chunk, rel0, n, dur, tps, ext_head, ext_tail)
+
+    def _clip_gain(self, c: Clip, chunk: np.ndarray, rel0: int, n: int, dur: int, tps: float, ext_head: bool,
+                   ext_tail: bool) -> np.ndarray:
+        """Głośność × obwiednia × wejście/wyjście × panorama + krótkie wygaszenia brzegów."""
         vol = float(c.props.get("volume", 1.0))
         norm = AFX.db_to_gain(float(c.props.get("gain_norm", 0.0) or 0.0))
         if KF.has_kf(c, "volume"):

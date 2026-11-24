@@ -62,6 +62,10 @@ def edit_points(seq: Sequence) -> list[int]:
 
 
 def media_len(pool: MediaPool | None, c: Clip) -> int | None:
+    """Długość materiału źródłowego (plik albo sekwencja zagnieżdżona) w tickach; None – nieznana."""
+    if c.nested:
+        sub = pool.find_sequence(c.media) if pool is not None else None
+        return sub.duration if sub is not None else None
     ref = pool.get(c.media) if pool is not None else None
     return s_to_ticks(ref.info.duration) if ref is not None else None
 
@@ -354,17 +358,23 @@ def snap(value: int, targets: list[int], tolerance: int) -> tuple[int, int | Non
 
 # ---------------------------------------------------------------- znaczniki
 
-MARKER_FIELDS = ("time", "end", "name", "color", "note", "short", "done")
+MARKER_FIELDS = ("time", "end", "name", "color", "note", "short", "done", "chapter")
+CHAPTER_COLOR = "#4aa3ff"                       # znacznik rozdziału YouTube (etap 9)
 POINT_BEFORE_S, POINT_AFTER_S = 20.0, 10.0      # Short ze znacznika punktowego: 20 s przed, 10 s po
 SHORT_WARN_S = 60.0                             # dłuższy zakres – ostrzeżenie (klasyczny Short ≤ 60 s)
 
 
 def add_marker(seq: Sequence, t: int, name: str = "", color: str | None = None, end: int | None = None,
-               note: str = "") -> dict:
-    """Znacznik punktowy albo – z ``end`` – zakres (highlight) [t, end)."""
+               note: str = "", chapter: bool = False) -> dict:
+    """Znacznik punktowy albo – z ``end`` – zakres (highlight) [t, end). ``chapter`` – rozdział YouTube."""
     t = snap_to_frame(max(0, t), seq.fps)
+    if chapter:
+        n = sum(1 for m in seq.markers if m.get("chapter")) + 1
+        name = name or f"Rozdział {n}"
     m = {"uid": new_uid(), "time": t, "name": name or f"Znacznik {len(seq.markers) + 1}",
-         "color": color or MARKER_COLORS[0], "note": note}
+         "color": color or (CHAPTER_COLOR if chapter else MARKER_COLORS[0]), "note": note}
+    if chapter:
+        m["chapter"] = True
     if end is not None:
         end = snap_to_frame(int(end), seq.fps)
         if end - t >= _min_len(seq):
@@ -425,9 +435,9 @@ def update_marker(seq: Sequence, uid: str, **fields) -> None:
         for k, v in fields.items():
             if k not in MARKER_FIELDS:
                 continue
-            if k in ("end", "short") and v is None or k == "done" and not v:
+            if k in ("end", "short") and v is None or k in ("done", "chapter") and not v:
                 m.pop(k, None)
-            elif k == "done":
+            elif k in ("done", "chapter"):
                 m[k] = True
             else:
                 m[k] = int(v) if k in ("time", "end") else v
@@ -528,7 +538,7 @@ def retimable(seq: Sequence, uids) -> list[tuple[Track, Clip]]:
     out = []
     for u in with_linked(seq, uids):
         t, c = find_clip(seq, u)
-        if c is not None and c.stream != "element" and not TM.is_freeze(c) and not t.locked:
+        if c is not None and c.stream != "element" and not c.nested and not TM.is_freeze(c) and not t.locked:
             out.append((t, c))
     return out
 

@@ -39,6 +39,7 @@ class Project:
         # tryb Wideo: pliki są linkowane (nie trafiają do zipa .shd), sekwencje to filmy projektu
         self.media: MediaPool = media or MediaPool()
         self.sequences: list[Sequence] = sequences or []
+        self.media.sequence_source = lambda: self.sequences   # sekwencje zagnieżdżone (etap 9) – po uid
         self.sequence_stacks: list = []     # QUndoStack edytowanych sekwencji (rejestruje tryb Wideo)
         self.scenes: list[ArtboardScene] = []
         for d in artboards or [new_artboard_data("yt_thumb", master=True)]:

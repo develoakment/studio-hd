@@ -10,6 +10,7 @@ do pliku projektu i sygnaturę (``media.file_signature``), dzięki czemu po prze
 """
 from __future__ import annotations
 
+import bisect
 import copy
 import os
 import uuid
@@ -23,6 +24,11 @@ from studio_hd.video.timemap import clip_duration
 TICKS_PER_SECOND = 705_600_000
 TRACK_KINDS = ("video", "overlay", "audio")
 SEQUENCE_VERSION = 1
+# etap 9: sekwencja zagnieżdżona – klip obrazu i klip dźwięku z ``media`` = uid innej sekwencji projektu
+SEQ_VIDEO = "sequence"
+SEQ_AUDIO = "seqaudio"
+NESTED_STREAMS = (SEQ_VIDEO, SEQ_AUDIO)
+MAX_NEST_DEPTH = 8
 
 
 def new_uid() -> str:
@@ -62,6 +68,21 @@ def _opt_int(v) -> int | None:
     return None if v is None else int(v)
 
 
+def jcopy(v):
+    """Głęboka kopia danych w stylu JSON (dict / list / skalary) – kilka razy szybsza niż ``copy.deepcopy``.
+    Inne typy zmienne (rzadkie) idą przez ``deepcopy``."""
+    t = type(v)
+    if t is dict:
+        return {k: jcopy(x) for k, x in v.items()}
+    if t is list:
+        return [jcopy(x) for x in v]
+    if t in (str, int, float, bool) or v is None:
+        return v
+    if t is tuple:
+        return tuple(jcopy(x) for x in v)
+    return copy.deepcopy(v)
+
+
 # ---------------------------------------------------------------- media
 
 @dataclass
@@ -99,6 +120,12 @@ class MediaPool:
 
     def __init__(self, refs: list[MediaRef] | None = None):
         self.refs: dict[str, MediaRef] = {r.uid: r for r in refs or []}
+        # etap 9: sekwencje projektu (zagnieżdżanie) – funkcja zwracająca listę; ustawia ją Project
+        self.sequence_source = None
+
+    def find_sequence(self, uid: str) -> "Sequence | None":
+        src = self.sequence_source() if self.sequence_source is not None else []
+        return next((s for s in src if s.uid == uid), None)
 
     def __iter__(self):
         return iter(self.refs.values())
@@ -231,19 +258,27 @@ class Clip:
 
     @property
     def audio_track(self) -> int | None:
-        return int(self.stream.split(":", 1)[1]) if self.stream.startswith("audio:") else None
+        """Numer ścieżki audio pliku (klip dźwięku); klip dźwięku sekwencji zagnieżdżonej – 0."""
+        if self.stream.startswith("audio:"):
+            return int(self.stream.split(":", 1)[1])
+        return 0 if self.stream == SEQ_AUDIO else None
+
+    @property
+    def nested(self) -> bool:
+        """Klip sekwencji zagnieżdżonej (obraz albo dźwięk) – ``media`` to uid sekwencji, nie pliku."""
+        return self.stream in NESTED_STREAMS
 
     def to_dict(self) -> dict:
         return {"uid": self.uid, "media": self.media, "start": self.start, "src_in": self.src_in,
                 "src_out": self.src_out, "stream": self.stream, "link": self.link, "name": self.name,
-                "enabled": self.enabled, "props": copy.deepcopy(self.props)}   # migawki cofania nie mogą się
-                                                                                 # zmieniać razem z klipem
+                "enabled": self.enabled, "props": jcopy(self.props)}   # migawki cofania nie mogą się
+                                                                         # zmieniać razem z klipem
 
     @classmethod
     def from_dict(cls, d: dict) -> "Clip":
         return cls(d["uid"], d["media"], int(d["start"]), int(d["src_in"]), int(d["src_out"]),
                    d.get("stream", "video"), d.get("link", ""), d.get("name", ""), bool(d.get("enabled", True)),
-                   copy.deepcopy(d.get("props", {})))
+                   jcopy(d.get("props", {})))
 
 
 @dataclass
@@ -259,6 +294,17 @@ class Track:
     music: bool = False         # muzyka – ściszana automatycznie, gdy na ścieżce głosu ktoś mówi (etap 6)
     solo: bool = False          # słychać tylko ścieżki z solo (wyciszenie ma pierwszeństwo)
     volume: float = 1.0         # głośność ścieżki (mnożnik; w UI w dB)
+    # etap 9: ścieżka kopii „zamrożonej” (wątki podglądu / eksportu – nikt jej nie zmienia) ma indeks czasu
+    frozen: bool = field(default=False, compare=False, repr=False)
+
+    def index(self) -> "TrackIndex | None":
+        """Indeks czasu – tylko dla ścieżek zamrożonych (zwykła ścieżka zmienia się w miejscu)."""
+        if not self.frozen:
+            return None
+        ix = self.__dict__.get("_index")
+        if ix is None:
+            ix = self.__dict__["_index"] = TrackIndex(self.clips)
+        return ix
 
     def sorted_clips(self) -> list[Clip]:
         return sorted(self.clips, key=lambda c: c.start)
@@ -285,6 +331,39 @@ class Track:
                    bool(d.get("music")), bool(d.get("solo")), float(d.get("volume", 1.0)))
 
 
+class TrackIndex:
+    """Klipy ścieżki posortowane po początku + największy koniec do danego miejsca → zapytania o chwilę / przedział
+    w O(log n + trafienia). Wynik w kolejności listy ``track.clips`` (jak pełne przejście)."""
+
+    def __init__(self, clips: list[Clip]):
+        order = sorted(range(len(clips)), key=lambda i: clips[i].start)
+        self.clips = [clips[i] for i in order]
+        self.pos = order                                  # miejsce klipu na oryginalnej liście
+        self.starts = [c.start for c in self.clips]
+        self.ends = [c.end for c in self.clips]
+        self.max_end: list[int] = []
+        m = -1
+        for e in self.ends:
+            m = max(m, e)
+            self.max_end.append(m)
+        self.cache: dict = {}                             # dane pochodne (przejścia, sloty) – liczone raz
+
+    def overlapping(self, lo: int, hi: int) -> list[Clip]:
+        """Klipy z ``start < hi`` i ``end > lo``, w kolejności oryginalnej listy."""
+        j = bisect.bisect_left(self.starts, hi) - 1
+        hits = []
+        while j >= 0 and self.max_end[j] > lo:
+            if self.ends[j] > lo:
+                hits.append(j)
+            j -= 1
+        hits.sort(key=lambda k: self.pos[k])
+        return [self.clips[k] for k in hits]
+
+    def at(self, t: int) -> list[Clip]:
+        """Klipy obejmujące chwilę ``t`` (``start <= t < end``)."""
+        return self.overlapping(t, t + 1)
+
+
 @dataclass
 class Sequence:
     """Jeden film (np. „Odcinek 12” 16:9 albo „Short – boss” 9:16)."""
@@ -301,6 +380,9 @@ class Sequence:
     in_point: int | None = None     # zakres I/O (eksport zakresu) – ticki
     out_point: int | None = None
     origin: dict | None = None      # Short z highlightu (etap 8): {"seq", "seq_name", "marker", "name"}
+    # etap 9 (bez zapisu): kopia zamrożona dla wątków + jej sekwencje zagnieżdżone (uid → kopia zamrożona)
+    frozen: bool = field(default=False, compare=False, repr=False)
+    nested: dict | None = field(default=None, compare=False, repr=False)
 
     @classmethod
     def create(cls, name: str = "Sekwencja 1", width: int = 1920, height: int = 1080, fps: Fraction | int = 60,
@@ -332,7 +414,38 @@ class Sequence:
         return t
 
     def media_uids(self) -> set[str]:
-        return {c.media for t in self.tracks for c in t.clips if c.media}
+        """Pliki użyte w sekwencji (bez sekwencji zagnieżdżonych)."""
+        return {c.media for t in self.tracks for c in t.clips if c.media and not c.nested}
+
+    def nested_uids(self) -> set[str]:
+        """Sekwencje wstawione bezpośrednio jako klipy."""
+        return {c.media for t in self.tracks for c in t.clips if c.nested and c.media}
+
+    def insert_sequence(self, other: "Sequence", at: int | None = None, audio: bool = True) -> list[Clip]:
+        """Sekwencja ``other`` jako klip obrazu (i połączony klip dźwięku z jej miksem) na wolnych ścieżkach.
+        Sprawdzenie cyklu – ``nesting.can_nest`` (wywołujący)."""
+        dur = other.duration
+        if dur <= 0:
+            return []
+        start = snap_to_frame(self.duration if at is None else max(0, at), self.fps)
+        dur = snap_to_frame(dur, self.fps) or dur
+        link = new_uid()
+        out: list[Clip] = []
+        has_video = any(t.clips for t in other.tracks if t.kind != "audio")
+        has_audio = any(t.clips for t in other.tracks if t.kind == "audio")
+        if has_video or not has_audio:
+            t = self._free_track("video", start, start + dur)
+            c = Clip(new_uid(), other.uid, start, 0, dur, SEQ_VIDEO, link, other.name)
+            t.clips.append(c)
+            out.append(c)
+        if audio and has_audio:
+            t = self._free_track("audio", start, start + dur)
+            c = Clip(new_uid(), other.uid, start, 0, dur, SEQ_AUDIO, link, other.name)
+            t.clips.append(c)
+            out.append(c)
+        if len(out) == 1:
+            out[0].link = ""
+        return out
 
     def insert_element(self, data: dict, at: int, duration: int, track: Track | None = None,
                        name: str = "") -> Clip:
@@ -387,16 +500,22 @@ class Sequence:
                 prev = t
         return clips
 
-    def to_dict(self) -> dict:
+    def header_dict(self) -> dict:
+        """Pola sekwencji bez ścieżek (migawki różnicowe – ``video/snapshot.py``)."""
         return {"v": SEQUENCE_VERSION, "uid": self.uid, "name": self.name, "width": self.width, "height": self.height,
                 "fps_num": self.fps_num, "fps_den": self.fps_den, "sample_rate": self.sample_rate,
-                "tracks": [t.to_dict() for t in self.tracks], "markers": copy.deepcopy(self.markers),
-                "in": self.in_point, "out": self.out_point, "origin": copy.deepcopy(self.origin)}
+                "tracks": [], "markers": jcopy(self.markers),
+                "in": self.in_point, "out": self.out_point, "origin": jcopy(self.origin)}
+
+    def to_dict(self) -> dict:
+        d = self.header_dict()
+        d["tracks"] = [t.to_dict() for t in self.tracks]
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "Sequence":
         return cls(d["uid"], d.get("name", "Sekwencja"), int(d.get("width", 1920)), int(d.get("height", 1080)),
                    int(d.get("fps_num", 60)), int(d.get("fps_den", 1)), int(d.get("sample_rate", 48000)),
-                   [Track.from_dict(t) for t in d.get("tracks", [])], copy.deepcopy(list(d.get("markers", []))),
+                   [Track.from_dict(t) for t in d.get("tracks", [])], jcopy(list(d.get("markers", []))),
                    _opt_int(d.get("in")), _opt_int(d.get("out")),
                    dict(d["origin"]) if isinstance(d.get("origin"), dict) else None)
