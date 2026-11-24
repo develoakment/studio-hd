@@ -2,6 +2,17 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.1.0 – w przygotowaniu
+
+Poprawki po wydaniu 2.0.0.
+
+- Kółko myszy nie zmienia już pól liczbowych, list rozwijanych ani suwaków, nad którymi tylko przejeżdża kursor –
+  przewija panel (Właściwości w Grafice i Trybie Wideo, okna ustawień). Wartość zmienia się kółkiem dopiero po
+  kliknięciu w pole; klik w tło panelu znowu je blokuje.
+- Tryb Wideo: bez zakładki „Layouty” (szablony miniatur), bez przełączników paneli Grafiki w menu Widok i bez
+  narzędzi płótna w menu Narzędzia (usuwanie tła zaznaczenia, lupa, paleta z obrazu). Biblioteka nie pokazuje palet
+  i czcionek, a w menu kontekstowym jest „Wstaw na oś czasu” zamiast „Wstaw na płótno” i „Ustaw jako tło”.
+
 ## 2.0.0 – 2026-11-24
 
 **Tryb Wideo** – montaż nagrań z gier (OBS, 1080p60, do 2 h) w tym samym programie i projekcie co miniatury.

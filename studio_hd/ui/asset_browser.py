@@ -326,6 +326,10 @@ def media_tooltip(a: Asset) -> str:
     return "\n".join(lines)
 
 
+# w Trybie Wideo palet i czcionek nie da się wstawić – biblioteka ich nie pokazuje
+VIDEO_HIDDEN_KINDS = ("palette", "font")
+
+
 class AssetBrowser(QWidget):
     insert_requested = Signal(int)
     media_requested = Signal(int)       # dwuklik na wideo/audio (oś czasu – tryb Wideo)
@@ -340,6 +344,7 @@ class AssetBrowser(QWidget):
         super().__init__(parent)
         self.setObjectName("Panel")
         self.lib = library
+        self.video_mode = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 6)
         lay.setSpacing(6)
@@ -366,6 +371,8 @@ class AssetBrowser(QWidget):
                               ("palette", "Nowa paleta kolorów…", self.new_palette_dialog)):
             a = m.addAction(icon(ic), tr(label), fn)
             set_tip(a, label.rstrip("…"))
+            if fn == self.new_palette_dialog:
+                self.palette_action = a
         imp.setMenu(m)
         row.addWidget(imp)
         lay.addLayout(row)
@@ -452,10 +459,27 @@ class AssetBrowser(QWidget):
         self.coll.setCurrentIndex(max(0, idx))
         self.coll.blockSignals(False)
 
+    def set_video_mode(self, on: bool) -> None:
+        """Tryb Wideo: bez palet i czcionek (lista, filtr rodzaju, „Nowa paleta”), menu pod oś czasu."""
+        on = bool(on)
+        if on == self.video_mode:
+            return
+        self.video_mode = on
+        view = self.kind.view()
+        for i in range(self.kind.count()):
+            view.setRowHidden(i, on and self.kind.itemData(i) in VIDEO_HIDDEN_KINDS)
+        self.palette_action.setVisible(not on)
+        if on and self.kind.currentData() in VIDEO_HIDDEN_KINDS:
+            self.kind.setCurrentIndex(0)          # odświeży listę
+        else:
+            self.refresh()
+
     def refresh(self) -> None:
         assets = self.lib.search(self.search.text(), kind=self.kind.currentData() or None, favorites=self.fav.isChecked(),
                                  color=self.color.color() if self.color_on.isChecked() else None,
                                  collection=self.coll.currentData() or None)
+        if self.video_mode:
+            assets = [a for a in assets if a.kind not in VIDEO_HIDDEN_KINDS]
         self.list.clear()
         for a in assets:
             li = QListWidgetItem(self._icon_for(a), ("★ " if a.favorite else "") + a.name[:28])
@@ -763,14 +787,20 @@ class AssetBrowser(QWidget):
             self.insert_requested.emit(a.id)
 
     def _menu(self, pos) -> None:
-        ids = self.selected_ids()
+        m = self._build_menu(self.selected_ids())
+        if m is not None:
+            m.exec(self.list.mapToGlobal(pos))
+
+    def _build_menu(self, ids) -> QMenu | None:
+        """Menu kontekstowe zaznaczonych assetów (osobno od exec – testy sprawdzają pozycje)."""
         if not ids:
-            return
+            return None
         a = self.lib.get(ids[0])
         m = QMenu(self)
         m.setToolTipsVisible(True)
+        insert = tr("Wstaw na oś czasu") if self.video_mode else tr("Wstaw na płótno")
         if a.kind == "element":
-            m.addAction(icon("plus"), tr("Wstaw na płótno"), lambda: [self.insert_requested.emit(i) for i in ids])
+            m.addAction(icon("plus"), insert, lambda: [self.insert_requested.emit(i) for i in ids])
             m.addSeparator()
         elif a.is_media:
             if a.missing:
@@ -779,11 +809,12 @@ class AssetBrowser(QWidget):
                 m.addAction(icon("folder_open"), tr("Pokaż w folderze"), lambda: reveal_in_explorer(a.path))
             m.addSeparator()
         elif a.kind not in DATA_KINDS:
-            m.addAction(icon("plus"), tr("Wstaw na płótno"), lambda: [self.insert_requested.emit(i) for i in ids])
-            m.addAction(icon("image"), tr("Ustaw jako tło"), lambda: self.set_background_requested.emit(ids[0]))
+            m.addAction(icon("plus"), insert, lambda: [self.insert_requested.emit(i) for i in ids])
+            if not self.video_mode:
+                m.addAction(icon("image"), tr("Ustaw jako tło"), lambda: self.set_background_requested.emit(ids[0]))
             m.addAction(icon("scissors"), tr("Usuń tło (AI) → nowy asset"), lambda: self.remove_bg_requested.emit(ids[0]))
             m.addSeparator()
-        if a.kind == "font":
+        if a.kind == "font" and not self.video_mode:
             for fam in (a.json or {}).get("families", [])[:6]:
                 m.addAction(icon("text"), tr("Użyj w zaznaczonym tekście") + f": {fam}",
                             lambda f=fam: self.font_apply_requested.emit(f))
@@ -806,7 +837,7 @@ class AssetBrowser(QWidget):
         m.addAction(tr("Zaznacz wszystkie widoczne"), self.list.selectAll)
         m.addAction(icon("trash", "#ff6b6b"), tr("Usuń z biblioteki") + (f" ({len(ids)})" if len(ids) > 1 else ""),
                     lambda: self._delete(ids))
-        m.exec(self.list.mapToGlobal(pos))
+        return m
 
     def _toggle_fav(self, ids):
         for i in ids:

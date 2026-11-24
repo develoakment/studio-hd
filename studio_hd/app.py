@@ -54,6 +54,8 @@ def create_app(argv=None) -> QApplication:
     install_qt_translations(app, str(settings.value("language", "pl")))
     from studio_hd.ui.tips import install_tips
     install_tips(app)
+    from studio_hd.ui.wheel_guard import install_wheel_guard
+    install_wheel_guard(app)
     return app
 
 

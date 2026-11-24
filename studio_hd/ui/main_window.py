@@ -383,14 +383,18 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         for d in (self.dock_left, self.dock_props, self.dock_layers):
             m.addAction(d.toggleViewAction())
+        # doki Grafiki – w Trybie Wideo ich przełączniki znikają (etap 12)
+        self.gfx_dock_toggles = [self.dock_props.toggleViewAction(), self.dock_layers.toggleViewAction()]
         m = mb.addMenu(tr("Formaty"))
         self.gfx_menus.append(m)
         for a in (self.a_variants, self.a_regen, self.a_set_master, None, self.a_save_layout):
             m.addSeparator() if a is None else m.addAction(a)
         m = mb.addMenu(tr("Narzędzia"))
-        m.addAction(icon("scissors"), tr("Usuń tło zaznaczonego obrazu (AI)"), self.remove_bg_selected)
-        m.addAction(icon("magnifier"), tr("Lupa – powiększenie fragmentu"), self.magnifier)
-        m.addAction(icon("palette"), tr("Wyciągnij paletę z obrazu"), self.extract_palette_selected)
+        # narzędzia działające na zaznaczeniu na płótnie Grafiki – w Trybie Wideo schowane
+        self.gfx_tool_actions = [
+            m.addAction(icon("scissors"), tr("Usuń tło zaznaczonego obrazu (AI)"), self.remove_bg_selected),
+            m.addAction(icon("magnifier"), tr("Lupa – powiększenie fragmentu"), self.magnifier),
+            m.addAction(icon("palette"), tr("Wyciągnij paletę z obrazu"), self.extract_palette_selected)]
         m.addAction(self.a_batch)
         m.addAction(self.a_import_fonts)
         m.addAction(self.a_collections)
@@ -644,7 +648,8 @@ class MainWindow(QMainWindow):
                 self.a_preview, self.a_variants, self.a_regen, self.a_set_master, self.a_save_layout, self.a_img,
                 self.a_text, self.a_emoji, self.a_export, self.a_quick_export, self.zoom_combo_action,
                 self.export_btn_action]
-        return acts + list(self.tool_actions.values()) + [m.menuAction() for m in self.gfx_menus]
+        return (acts + list(self.tool_actions.values()) + [m.menuAction() for m in self.gfx_menus]
+                + self.gfx_dock_toggles + self.gfx_tool_actions)
 
     def _ensure_video(self):
         if self.video is None:
@@ -704,6 +709,12 @@ class MainWindow(QMainWindow):
         self.tools_bar.setVisible(not video)
         self.zoom_label.setVisible(not video)
         self.pos_label.setVisible(not video)
+        # Layouty (szablony miniatur) nic nie robią w Trybie Wideo
+        li = self.left_tabs.indexOf(self.layouts)
+        if video and self.left_tabs.currentIndex() == li:
+            self.left_tabs.setCurrentWidget(self.assets)
+        self.left_tabs.setTabVisible(li, not video)
+        self.assets.set_video_mode(video)
         self.video_menu.menuAction().setVisible(video)
         if getattr(self, "video_export_btn_action", None) is not None:
             self.video_export_btn_action.setVisible(video)
