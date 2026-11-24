@@ -15,6 +15,7 @@ from studio_hd.core.filters import dominant_color, hex_distance
 from studio_hd.core.fonts import FONT_EXT, UNSUPPORTED_FONTS, FontFormatError, check_font_path, woff_to_sfnt
 from studio_hd.core.imaging import file_sha1
 from studio_hd.paths import library_dir, thumbs_dir
+from studio_hd.video.media import AUDIO_EXT, MEDIA_EXT, MediaCache, MediaError, file_signature, media_kind
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 
@@ -27,9 +28,19 @@ KINDS = {
     "palette": "Palety kolorów",
     "textstyle": "Style tekstu",
     "element": "Elementy / grupy",
+    "video": "Wideo",
+    "audio": "Audio",
+    "music": "Muzyka",
+    "sfx": "Efekty dźwiękowe",
 }
 # typy, które nie są pojedynczym plikiem obrazu (nie można ich zmienić na „zdjęcie” itp.)
 DATA_KINDS = ("palette", "textstyle", "font", "element")
+MEDIA_KINDS = ("video", "audio", "music", "sfx")
+AUDIO_KINDS = ("audio", "music", "sfx")
+IMAGE_KINDS = ("image", "cutout", "background", "icon")
+# Audio do tej wielkości kopiujemy do biblioteki (jak obrazy); wideo i większe pliki są linkowane w miejscu.
+AUDIO_COPY_MAX = 200 * 1024 * 1024
+SFX_PACK_VERSION = "1"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -52,6 +63,10 @@ CREATE INDEX IF NOT EXISTS idx_assets_sha ON assets(sha);
 CREATE TABLE IF NOT EXISTS collections (
     name TEXT PRIMARY KEY,
     created REAL
+);
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT
 );
 """
 
@@ -85,6 +100,29 @@ class Asset:
             return json.loads(self.data) if self.data else None
         except ValueError:
             return None
+
+    @property
+    def is_media(self) -> bool:
+        return self.kind in MEDIA_KINDS
+
+    @property
+    def linked(self) -> bool:
+        """Plik leży poza biblioteką (np. nagranie z OBS) – biblioteka tylko go wskazuje."""
+        return bool((self.json or {}).get("linked"))
+
+    @property
+    def missing(self) -> bool:
+        return bool(self.path) and not Path(self.path).is_file()
+
+    @property
+    def media_info(self):
+        from studio_hd.video.media import MediaInfo
+        d = (self.json or {}).get("media")
+        return MediaInfo.from_dict(d) if d else None
+
+    @property
+    def signature(self) -> str:
+        return (self.json or {}).get("signature", "")
 
 
 def _row_to_asset(r: sqlite3.Row) -> Asset:
@@ -143,6 +181,8 @@ class AssetLibrary:
             return ImportResult(str(src), "failed", reason="Plik nie istnieje")
         if ext in UNSUPPORTED_FONTS:
             return ImportResult(str(src), "failed", reason=UNSUPPORTED_FONTS[ext])
+        if ext in MEDIA_EXT:
+            return self._import_media(src, kind, tags, name, collection)
         if ext not in IMAGE_EXT | FONT_EXT:
             return ImportResult(str(src), "failed", reason="Nieobsługiwany format pliku")
         payload: bytes | None = None
@@ -195,6 +235,101 @@ class AssetLibrary:
         if collection:
             self.create_collection(collection)
         return ImportResult(str(src), "added", aid)
+
+    def _import_media(self, src: Path, kind: str | None, tags, name: str | None, collection: str) -> ImportResult:
+        """Wideo/audio: analiza PyAV, miniatura z klatki (wideo) lub fali dźwięku (audio).
+
+        Wideo jest linkowane (nagranie 2 h to kilka GB), audio do AUDIO_COPY_MAX kopiowane do biblioteki.
+        Duplikaty wykrywa szybka sygnatura (rozmiar + początek i koniec pliku).
+        """
+        try:
+            sig = file_signature(src)
+        except OSError as e:
+            return ImportResult(str(src), "failed", reason=f"Nie można odczytać pliku ({e.strerror or e})")
+        existing = self.db.execute("SELECT id FROM assets WHERE sha=?", (sig,)).fetchone()
+        if existing:
+            a = self.get(existing["id"])
+            if a.missing and a.linked:          # ten sam plik w nowym miejscu – poprawiamy link
+                self.db.execute("UPDATE assets SET path=? WHERE id=?", (str(src.resolve()), a.id))
+                self.db.commit()
+            changes = {}
+            if tags:
+                changes["tags"] = list(a.tags) + list(tags)
+            if collection and not a.collection:
+                changes["collection"] = collection
+            if changes:
+                self.update(a.id, **changes)
+            return ImportResult(str(src), "exists", a.id)
+        cache = MediaCache(sig)
+        try:
+            info = cache.info(src)
+        except MediaError as e:
+            return ImportResult(str(src), "failed", reason=str(e))
+        except Exception:  # noqa: BLE001 – uszkodzony plik może rzucić czymkolwiek z FFmpeg
+            return ImportResult(str(src), "failed", reason="Nie można odczytać pliku multimedialnego")
+        copy = (not info.has_video and src.suffix.lower() in AUDIO_EXT
+                and src.stat().st_size <= AUDIO_COPY_MAX)
+        if copy:
+            dest = self.files / f"{sig}{src.suffix.lower()}"
+            if not dest.exists():
+                shutil.copy2(src, dest)
+            info.path = str(dest)
+        else:
+            dest = src.resolve()
+        kind = kind if kind in MEDIA_KINDS else media_kind(info)
+        w, h = info.display_size
+        data = {"media": info.to_dict(), "signature": sig, "linked": not copy}
+        cur = self.db.execute(
+            "INSERT INTO assets(name, path, kind, w, h, tags, collection, sha, data, added) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (name or src.stem, str(dest), kind, w, h, _norm_tags(tags), collection, sig,
+             json.dumps(data, ensure_ascii=False), time.time()))
+        self.db.commit()
+        aid = cur.lastrowid
+        try:
+            self._make_thumb(aid, Image.open(cache.poster(dest, info)))
+        except Exception:  # noqa: BLE001 – brak miniatury nie blokuje importu
+            pass
+        if collection:
+            self.create_collection(collection)
+        return ImportResult(str(src), "added", aid)
+
+    def relink_media(self, aid: int, new_path: str, force: bool = False) -> bool:
+        """Nowe położenie linkowanego pliku. False, gdy to inny plik (inna sygnatura), chyba że ``force``."""
+        a = self.get(aid)
+        if not a or not a.is_media:
+            return False
+        p = Path(new_path).resolve()
+        sig = file_signature(p)
+        if sig != a.signature and not force:
+            return False
+        data = a.json or {}
+        if sig != a.signature:
+            data.update(media=MediaCache(sig).info(p).to_dict(), signature=sig)
+            self.db.execute("UPDATE assets SET sha=? WHERE id=?", (sig, aid))
+            (self.thumbs / f"{aid}.png").unlink(missing_ok=True)
+        self.db.execute("UPDATE assets SET path=?, data=? WHERE id=?", (str(p), json.dumps(data, ensure_ascii=False), aid))
+        self.db.commit()
+        return True
+
+    def meta(self, key: str, default: str = "") -> str:
+        r = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return r[0] if r else default
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, value))
+        self.db.commit()
+
+    def seed_sfx_pack(self, folder: Path, collection: str = "Studio-HD – efekty dźwiękowe") -> int:
+        """Dodaje wbudowany pakiet efektów dźwiękowych – raz na wersję pakietu, więc usunięte nie wracają."""
+        if self.meta("sfx_pack") == SFX_PACK_VERSION or not folder.is_dir():
+            return 0
+        added = 0
+        for f in sorted(folder.glob("*.wav")):
+            r = self.import_file(str(f), kind="sfx", tags=["sfx", "studio-hd"], name=f.stem.replace("_", " "),
+                                 collection=collection)
+            added += r.status == "added"
+        self.set_meta("sfx_pack", SFX_PACK_VERSION)
+        return added
 
     def add_image(self, img: Image.Image, name: str, kind: str = "cutout", tags=(), collection: str = "") -> int:
         tmp = self.files / f"_tmp_{time.time_ns()}.png"
@@ -255,6 +390,12 @@ class AssetLibrary:
                 self._make_thumb(aid, Image.open(a.path))
                 return str(p)
             except Exception:
+                return None
+        if a and a.is_media and a.signature and not a.missing:
+            try:
+                self._make_thumb(aid, Image.open(MediaCache(a.signature).poster(a.path)))
+                return str(p)
+            except Exception:  # noqa: BLE001
                 return None
         return None
 

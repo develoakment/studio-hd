@@ -16,6 +16,7 @@ from studio_hd.canvas.scene import ArtboardScene
 from studio_hd.core.formats import FORMATS, get_format
 from studio_hd.core.imaging import file_sha1
 from studio_hd.paths import autosave_dir, work_dir
+from studio_hd.video.timeline import MediaPool, Sequence
 
 EXT = ".shd"
 
@@ -29,11 +30,17 @@ def new_artboard_data(fmt_key: str, w: int | None = None, h: int | None = None, 
 
 class Project:
     def __init__(self, name: str = "Bez tytułu", artboards: list[dict] | None = None, palette: list[str] | None = None,
-                 path: str | None = None, uid: str | None = None):
+                 path: str | None = None, uid: str | None = None, media: MediaPool | None = None,
+                 sequences: list[Sequence] | None = None):
         self.uid = uid or uuid.uuid4().hex[:12]
         self.name = name
         self.path = path
         self.palette: list[str] = palette or []
+        # tryb Wideo: pliki są linkowane (nie trafiają do zipa .shd), sekwencje to filmy projektu
+        self.media: MediaPool = media or MediaPool()
+        self.sequences: list[Sequence] = sequences or []
+        self.media.sequence_source = lambda: self.sequences   # sekwencje zagnieżdżone (etap 9) – po uid
+        self.sequence_stacks: list = []     # QUndoStack edytowanych sekwencji (rejestruje tryb Wideo)
         self.scenes: list[ArtboardScene] = []
         for d in artboards or [new_artboard_data("yt_thumb", master=True)]:
             self.scenes.append(ArtboardScene(d))
@@ -61,18 +68,22 @@ class Project:
     def mark_saved(self) -> None:
         for s in self.scenes:
             s.undo_stack.setClean()
+        for st in getattr(self, "sequence_stacks", []):
+            st.setClean()
         self._structure_dirty = False
 
     def mark_structure_dirty(self) -> None:
         self._structure_dirty = True
 
     def is_dirty(self) -> bool:
-        return self._structure_dirty or any(not s.undo_stack.isClean() for s in self.scenes)
+        return (self._structure_dirty or any(not s.undo_stack.isClean() for s in self.scenes)
+                or any(not st.isClean() for st in self.sequence_stacks))
 
     def to_dict(self) -> dict:
         return {"app": "Studio-HD", "version": __version__, "uid": self.uid, "name": self.name,
                 "palette": self.palette, "saved": time.time(),
-                "artboards": [s.snapshot() for s in self.scenes]}
+                "artboards": [s.snapshot() for s in self.scenes],
+                "media": self.media.to_list(), "sequences": [q.to_dict() for q in self.sequences]}
 
     # ------------------------------------------------------------ save / load
     def save(self, path: str | None = None, autosave: bool = False, progress=None) -> str:
@@ -82,6 +93,10 @@ class Project:
             raise ValueError("Brak ścieżki zapisu")
         if not path.lower().endswith(EXT):
             path += EXT
+        # ścieżki względne mediów liczymy od właściwego pliku projektu (autozapis leży w innym folderze)
+        rel_base = self.path if autosave else path
+        if rel_base:
+            self.media.make_relative(rel_base)
         data = self.to_dict()
         files: dict[str, str] = {}  # src abs -> arcname
 
@@ -102,6 +117,8 @@ class Project:
                 if it["type"] == "image":
                     it["props"]["src"] = remap(it["props"].get("src", ""))
                     it["props"]["original_src"] = remap(it["props"].get("original_src", ""))
+        for el in _sequence_elements(data):           # obrazy w napisach/elementach na osi czasu
+            _map_element_images(el, remap)
         tmp = path + ".tmp"
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("project.json", json.dumps(data, ensure_ascii=False, indent=1))
@@ -147,8 +164,13 @@ class Project:
                         v = it["props"].get(k, "")
                         if v.startswith("assets/"):
                             it["props"][k] = str(dest / v)
+        for el in _sequence_elements(data):
+            _map_element_images(el, lambda v: str(dest / v) if v.startswith("assets/") else v)
+        media = MediaPool.from_list(data.get("media", []))
+        media.resolve(path)
+        sequences = [Sequence.from_dict(q) for q in data.get("sequences", [])]
         p = cls(data.get("name", Path(path).stem), data["artboards"], data.get("palette", []), path=path,
-                uid=data.get("uid"))
+                uid=data.get("uid"), media=media, sequences=sequences)
         return p
 
     # ------------------------------------------------------------ autosave
@@ -165,6 +187,24 @@ class Project:
             f = autosave_dir() / f"{self.uid}{suffix}"
             if f.exists():
                 f.unlink()
+
+
+def _sequence_elements(data: dict):
+    for q in data.get("sequences", []):
+        for t in q.get("tracks", []):
+            for c in t.get("clips", []):
+                el = (c.get("props") or {}).get("element")
+                if isinstance(el, dict):
+                    yield el
+
+
+def _map_element_images(el: dict, fn) -> None:
+    for it in el.get("items") or []:
+        if it.get("type") == "image":
+            for k in ("src", "original_src"):
+                v = it["props"].get(k)
+                if v:
+                    it["props"][k] = fn(v)
 
 
 def pending_autosaves() -> list[dict]:

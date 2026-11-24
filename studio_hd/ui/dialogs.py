@@ -464,11 +464,113 @@ class SettingsDialog(QDialog):
         self.rulers = QCheckBox(tr("Pokaż linijki"))
         self.rulers.setChecked(settings.value("rulers", True) in (True, "true"))
         form.addRow("", self.rulers)
+        self.video_limit = QSpinBox()
+        self.video_limit.setRange(0, 100_000)
+        self.video_limit.setSingleStep(50)
+        self.video_limit.setSuffix(" MB")
+        self.video_limit.setSpecialValueText(tr("bez limitu"))
+        self.video_limit.setValue(int(float(settings.value("video/limit_mb", 0) or 0)))
+        self.video_limit.setToolTip(tr("Domyślny limit rozmiaru pliku przy eksporcie wideo (0 = bez limitu). "
+                                       "Można go zmienić w oknie eksportu."))
+        form.addRow(tr("Eksport wideo – limit rozmiaru"), self.video_limit)
         lay.addLayout(form)
+        lay.addWidget(self._video_box(settings))
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    # ---------------------------------------------------------------- Tryb Wideo (etap 10)
+    def _workspace(self):
+        par = self.parent()
+        return getattr(par, "video", None) if par is not None else None
+
+    def _video_box(self, settings) -> QWidget:
+        """Pliki podglądowe (proxy) i ocena sprzętu."""
+        from PySide6.QtWidgets import QGroupBox
+        from studio_hd.ui.tips import set_tip
+        from studio_hd.ui.video.proxy_jobs import HwCheckJob, hw_result, proxy_limit_gb, proxy_mode
+        from studio_hd.video import proxy as P
+        box = QGroupBox(tr("Tryb Wideo – podgląd i sprzęt"))
+        f = QFormLayout(box)
+        self.proxy_mode = QComboBox()
+        for m in P.MODES:
+            self.proxy_mode.addItem(tr(P.MODE_LABELS[m]), m)
+        self.proxy_mode.setCurrentIndex(max(0, self.proxy_mode.findData(proxy_mode(settings))))
+        set_tip(self.proxy_mode, "Pliki podglądowe")
+        f.addRow(tr("Pliki podglądowe (proxy)"), self.proxy_mode)
+        row = QHBoxLayout()
+        self.proxy_limit = QSpinBox()
+        self.proxy_limit.setRange(1, 2000)
+        self.proxy_limit.setSuffix(" GB")
+        self.proxy_limit.setValue(int(round(proxy_limit_gb(settings))))
+        set_tip(self.proxy_limit, "Limit cache plików podglądowych")
+        row.addWidget(self.proxy_limit)
+        self.cache_label = QLabel()
+        self.cache_label.setStyleSheet("color:#9a9aab;")
+        row.addWidget(self.cache_label, 1)
+        self.b_clear_cache = QPushButton(icon("trash"), tr("Wyczyść cache"))
+        set_tip(self.b_clear_cache, "Wyczyść cache plików podglądowych")
+        self.b_clear_cache.clicked.connect(self._clear_proxy_cache)
+        row.addWidget(self.b_clear_cache)
+        f.addRow(tr("Limit cache"), row)
+        self.hw_label = QLabel()
+        self.hw_label.setWordWrap(True)
+        self.hw_label.setMinimumWidth(380)
+        self.b_hwcheck = QPushButton(tr("Oceń ponownie"))
+        set_tip(self.b_hwcheck, "Oceń sprzęt ponownie")
+        self.b_hwcheck.clicked.connect(self._rerun_hwcheck)
+        hw_row = QVBoxLayout()
+        hw_row.addWidget(self.hw_label)
+        hw_row.addWidget(self.b_hwcheck, 0, Qt.AlignmentFlag.AlignLeft)
+        f.addRow(tr("Ocena sprzętu"), hw_row)
+        self.hwjob = HwCheckJob(settings, self)
+        self.hwjob.stage.connect(lambda text, frac: self.hw_label.setText(f"{tr(text)}  {int(100 * frac)} %"))
+        self.hwjob.finished.connect(self._hw_finished)
+        self._update_cache_label()
+        self._show_hw(hw_result(settings))
+        return box
+
+    def _update_cache_label(self) -> None:
+        from studio_hd.video import proxy as P
+        n = P.cache_size()
+        self.cache_label.setText(tr("zajęte: {size}").format(
+            size=f"{n / 1024 ** 3:.1f} GB".replace(".", ",") if n >= 1024 ** 3 else f"{n / 1024 ** 2:.0f} MB"))
+
+    def _clear_proxy_cache(self) -> None:
+        from studio_hd.video import proxy as P
+        ws = self._workspace()
+        done, skipped = ws.clear_proxy_cache() if ws is not None else P.clear()
+        self._update_cache_label()
+        msg = tr("Usunięto plików podglądowych: {n}.").format(n=done)
+        if skipped:
+            msg += " " + tr("Pominięte (w użyciu): {n}.").format(n=skipped)
+        self.cache_label.setToolTip(msg)
+        self.cache_label.setText(self.cache_label.text() + "  ·  " + msg)
+
+    def _show_hw(self, res) -> None:
+        from studio_hd.video import hwcheck as HW
+        self.hw_label.setText(HW.summary(res))
+
+    def _rerun_hwcheck(self) -> None:
+        from studio_hd.video import export as E
+        E.reset_encoder_state()                       # np. nowe sterowniki – zawodne kodery próbujemy znowu
+        if self.hwjob.start():
+            self.b_hwcheck.setEnabled(False)
+            self.hw_label.setText(tr("Ocena w toku…"))
+
+    def _hw_finished(self, res) -> None:
+        self.b_hwcheck.setEnabled(True)
+        self._show_hw(res)
+        ws = self._workspace()
+        if ws is not None and res:
+            ws._apply_hw_defaults(res)
+            ws.proxies.evaluate()
+
+    def done(self, r):
+        if getattr(self, "hwjob", None) is not None:
+            self.hwjob.stop()
+        super().done(r)
 
     def apply(self):
         s = self.settings
@@ -477,6 +579,9 @@ class SettingsDialog(QDialog):
         s.setValue("autosave_min", self.autosave.value())
         s.setValue("snap", self.snap.isChecked())
         s.setValue("rulers", self.rulers.isChecked())
+        s.setValue("video/limit_mb", self.video_limit.value())
+        s.setValue("video/proxy_mode", self.proxy_mode.currentData())
+        s.setValue("video/proxy_cache_gb", self.proxy_limit.value())
 
 
 # ---------------------------------------------------------------- batch tools

@@ -9,8 +9,8 @@ from pathlib import Path
 from PySide6.QtCore import QMimeData, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal, QObject
 from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QImage, QKeySequence, QUndoGroup
 from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow,
-                               QMenu, QMessageBox, QProgressDialog, QTabBar, QTabWidget, QToolBar, QToolButton,
-                               QVBoxLayout, QWidget, QWidgetAction)
+                               QMenu, QMessageBox, QProgressDialog, QStackedWidget, QTabBar, QTabWidget, QToolBar,
+                               QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from studio_hd import APP_NAME, __version__
 from studio_hd.canvas.elements import build_element, instantiate_element
@@ -39,6 +39,7 @@ from studio_hd.ui.dialogs import (BatchToolsDialog, EmojiDialog, ExportDialog, F
                                   StartDialog, VariantsDialog, render_emoji)
 from studio_hd.ui.filters_panel import FiltersPanel
 from studio_hd.ui.icons import icon
+from studio_hd.ui.tips import set_tip
 from studio_hd.ui.layers_panel import LayersPanel
 from studio_hd.ui.layouts_gallery import LayoutsGallery
 from studio_hd.ui.properties_panel import PropertiesPanel
@@ -47,6 +48,8 @@ from studio_hd.ui.widgets import ColorButton, SliderSpin, push_recent_color
 log = logging.getLogger(__name__)
 
 ITEMS_MIME = "application/x-studiohd-items"
+EXPORT_BTN_CSS = ("QToolButton{background:#7c5cff;color:white;font-weight:600;padding:5px 12px;}"
+                  "QToolButton:hover{background:#8f74ff;}")
 
 SHORTCUTS_HELP = [
     ("V", "Zaznaczanie"), ("H / Spacja", "Rączka (przesuwanie widoku)"), ("U", "Kształty"), ("T", "Tekst"),
@@ -145,7 +148,12 @@ class MainWindow(QMainWindow):
         rl.addStretch(1)
         tl.addWidget(row)
         lay.addWidget(tabs_row)
-        self.setCentralWidget(center)
+        # tryb Grafika (strona 0) i tryb Wideo (strona 1, tworzona przy pierwszym wejściu)
+        self.mode = "graphics"
+        self.video = None
+        self.center_stack = QStackedWidget()
+        self.center_stack.addWidget(center)
+        self.setCentralWidget(self.center_stack)
         v = self.view
         v.request_text_edit.connect(self._edit_text)
         v.request_fill_placeholder.connect(self.fill_placeholder_dialog)
@@ -171,6 +179,7 @@ class MainWindow(QMainWindow):
     def _build_docks(self):
         self.assets = AssetBrowser(self.lib)
         self.assets.insert_requested.connect(lambda aid: self.insert_asset(aid))
+        self.assets.media_requested.connect(lambda aid: self.insert_asset(aid))
         self.assets.remove_bg_requested.connect(self.remove_bg_asset)
         self.assets.set_background_requested.connect(lambda aid: self.insert_asset(aid, as_background=True))
         self.assets.apply_style_requested.connect(self.apply_text_style_dict)
@@ -210,14 +219,15 @@ class MainWindow(QMainWindow):
         self.resizeDocks([self.dock_props, self.dock_layers], [620, 280], Qt.Orientation.Vertical)
 
     def _act(self, text: str, slot, shortcut=None, ic: str | None = None, checkable=False, tip: str | None = None) -> QAction:
-        a = QAction(tr(text), self)
+        # etykiety z końcową spacją to ukryte duplikaty skrótów („Powiększ ” = Ctrl++) – tłumaczenie bez spacji
+        a = QAction(tr(text.rstrip()) + text[len(text.rstrip()):], self)
         if ic:
             a.setIcon(icon(ic))
         if shortcut:
             a.setShortcut(QKeySequence(shortcut))
             a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         a.setCheckable(checkable)
-        tip_text = tr(tip or text)
+        tip_text = tr((tip or text).rstrip())
         if shortcut:
             tip_text += f"  ({QKeySequence(shortcut).toString()})"
         a.setToolTip(tip_text)
@@ -285,6 +295,12 @@ class MainWindow(QMainWindow):
         self.a_batch = A("Konwerter / kompresja obrazów…", lambda: BatchToolsDialog(self).exec(), None, "tools")
         self.a_shortcuts = A("Skróty klawiszowe", self.show_shortcuts, "F1")
         self.a_about = A("O programie", self.about)
+        self.a_mode_gfx = A("Tryb Grafika", lambda on: on and self.set_mode("graphics"), None, "image", checkable=True)
+        self.a_mode_video = A("Tryb Wideo", lambda on: on and self.set_mode("video"), None, "film", checkable=True)
+        mode_grp = QActionGroup(self)
+        mode_grp.addAction(self.a_mode_gfx)
+        mode_grp.addAction(self.a_mode_video)
+        self.a_mode_gfx.setChecked(True)
         self.tool_actions: dict[str, QAction] = {}
         grp = QActionGroup(self)
         for tool, label, key, ic in (("select", "Zaznaczanie", "V", "select"), ("hand", "Rączka", "H", "hand"),
@@ -315,6 +331,9 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.a_import)
         m.addAction(self.a_import_fonts)
+        relink = m.addAction(icon("search"), tr("Odszukaj brakujące pliki wideo/audio…"), self.relink_project_media)
+        set_tip(relink, "Odszukaj brakujące pliki")
+        m.aboutToShow.connect(lambda: relink.setEnabled(bool(self.project and self.project.media.missing())))
         m.addSeparator()
         m.addAction(self.a_export)
         m.addAction(self.a_quick_export)
@@ -325,6 +344,7 @@ class MainWindow(QMainWindow):
                   self.a_all):
             m.addSeparator() if a is None else m.addAction(a)
         m = mb.addMenu(tr("Wstaw"))
+        self.gfx_menus = [m]
         m.addAction(self.a_img)
         m.addAction(self.a_text)
         sm = m.addMenu(icon("shape"), tr("Kształt"))
@@ -336,6 +356,7 @@ class MainWindow(QMainWindow):
             if k:
                 sec.addAction(tr(label), lambda kk=k: self.insert_section(kk))
         m = mb.addMenu(tr("Obiekt"))
+        self.gfx_menus.append(m)
         al = m.addMenu(tr("Wyrównaj"))
         for key, label, ic in (("left", "Do lewej", "align_left"), ("hcenter", "Środek poziomo", "align_hcenter"),
                                ("right", "Do prawej", "align_right"), ("top", "Do góry", "align_top"),
@@ -350,7 +371,12 @@ class MainWindow(QMainWindow):
         rm = m.addMenu(tr("Nadaj rolę"))
         for k, (label, _c) in ROLES.items():
             rm.addAction(tr(label), lambda kk=k: self.set_role(kk))
+        self.video_menu = mb.addMenu(tr("Wideo"))
+        self.video_menu.menuAction().setVisible(False)
         m = mb.addMenu(tr("Widok"))
+        m.addAction(self.a_mode_gfx)
+        m.addAction(self.a_mode_video)
+        m.addSeparator()
         for a in (self.a_zoom_in, self.a_zoom_out, self.a_fit, self.a_100, self.a_zoom_sel, None, self.a_sections,
                   self.a_safe, self.a_grid, self.a_snap, self.a_rulers, None, self.a_preview):
             m.addSeparator() if a is None else m.addAction(a)
@@ -358,6 +384,7 @@ class MainWindow(QMainWindow):
         for d in (self.dock_left, self.dock_props, self.dock_layers):
             m.addAction(d.toggleViewAction())
         m = mb.addMenu(tr("Formaty"))
+        self.gfx_menus.append(m)
         for a in (self.a_variants, self.a_regen, self.a_set_master, None, self.a_save_layout):
             m.addSeparator() if a is None else m.addAction(a)
         m = mb.addMenu(tr("Narzędzia"))
@@ -371,14 +398,21 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_settings)
         m = mb.addMenu(tr("Pomoc"))
         m.addAction(self.a_shortcuts)
+        m.addAction(icon("film"), tr("Pierwsze kroki w Trybie Wideo"), lambda: self.show_shortcuts("start"))
         m.addAction(icon("folder_plus"), tr("Otwórz folder z logami"), self.open_logs_folder)
         m.addAction(self.a_about)
 
     def _build_toolbars(self):
-        top = QToolBar(tr("Główny pasek"))
+        top = self.top_bar = QToolBar(tr("Główny pasek"))
         top.setObjectName("TopBar")
         top.setMovable(False)
         top.setIconSize(QSize(20, 20))
+        for a in (self.a_mode_gfx, self.a_mode_video):
+            b = QToolButton()
+            b.setDefaultAction(a)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            top.addWidget(b)
+        top.addSeparator()
         for a in (self.a_new, self.a_open, self.a_save, None, self.a_undo, self.a_redo, None, self.a_img, self.a_text,
                   self.a_emoji, None, self.a_sections, self.a_safe, self.a_grid, None, self.a_variants, self.a_preview):
             top.addSeparator() if a is None else top.addAction(a)
@@ -394,16 +428,15 @@ class MainWindow(QMainWindow):
         self.zoom_combo.setFixedWidth(84)
         self.zoom_combo.activated.connect(lambda i: self.view.set_zoom(self.zoom_combo.itemData(i)))
         self.zoom_combo.lineEdit().returnPressed.connect(self._zoom_from_combo)
-        top.addWidget(self.zoom_combo)
+        self.zoom_combo_action = top.addWidget(self.zoom_combo)
         top.addAction(self.a_zoom_in)
         top.addAction(self.a_fit)
         top.addSeparator()
         exp = QToolButton()
         exp.setDefaultAction(self.a_export)
         exp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        exp.setStyleSheet("QToolButton{background:#7c5cff;color:white;font-weight:600;padding:5px 12px;}"
-                          "QToolButton:hover{background:#8f74ff;}")
-        top.addWidget(exp)
+        exp.setStyleSheet(EXPORT_BTN_CSS)
+        self.export_btn_action = top.addWidget(exp)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, top)
         self.addToolBarBreak()
         self.opts_bar = QToolBar(tr("Opcje narzędzia"))
@@ -411,6 +444,7 @@ class MainWindow(QMainWindow):
         self.opts_bar.setMovable(False)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.opts_bar)
         tools = QToolBar(tr("Narzędzia"))
+        self.tools_bar = tools
         tools.setObjectName("ToolsBar")
         tools.setMovable(False)
         tools.setIconSize(QSize(22, 22))
@@ -575,6 +609,7 @@ class MainWindow(QMainWindow):
             if action == "recover":
                 p = Project.load(payload["file"])
                 p.path = payload.get("original") or None
+                p.media.resolve(p.path)
                 self.set_project(p)
                 p.mark_structure_dirty()
             Path(payload["file"]).unlink(missing_ok=True)
@@ -594,7 +629,93 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentIndex(0)
         self._on_tab(0)
         self._update_title()
+        if self.video is not None:
+            self.video.set_project(project, self.undo_group)
+            if self.mode == "video":
+                self.undo_group.setActiveStack(self.video.doc.undo_stack if self.video.doc else None)
         QTimer.singleShot(50, self.view.fit_artboard)
+
+    # ================================================================ tryb Wideo
+    def _gfx_actions(self) -> list:
+        acts = [self.a_copy, self.a_cut, self.a_paste, self.a_dup, self.a_del, self.a_del2, self.a_all, self.a_group,
+                self.a_front, self.a_fwd, self.a_bwd, self.a_back, self.a_lock, self.a_save_element, self.a_flip_h,
+                self.a_flip_v, self.a_zoom_in, self.a_zoom_in2, self.a_zoom_out, self.a_fit, self.a_100,
+                self.a_zoom_sel, self.a_sections, self.a_safe, self.a_grid, self.a_snap, self.a_rulers,
+                self.a_preview, self.a_variants, self.a_regen, self.a_set_master, self.a_save_layout, self.a_img,
+                self.a_text, self.a_emoji, self.a_export, self.a_quick_export, self.zoom_combo_action,
+                self.export_btn_action]
+        return acts + list(self.tool_actions.values()) + [m.menuAction() for m in self.gfx_menus]
+
+    def _ensure_video(self):
+        if self.video is None:
+            from studio_hd.ui.video.workspace import VideoWorkspace
+            self.video = VideoWorkspace(self.lib, self.settings, self)
+            self.video.status.connect(lambda m: self.statusBar().showMessage(m, 4000))
+            self.video.active_stack_changed.connect(
+                lambda st: self.undo_group.setActiveStack(st) if self.mode == "video" else None)
+            self.video.dirty_changed.connect(self._update_title)
+            self.video.sequences_changed.connect(self._update_title)
+            self.video.fill_menu(self.video_menu)
+            self.video.frame_to_graphics.connect(self._frame_to_graphics)
+            vexp = QToolButton()
+            vexp.setDefaultAction(self.video.actions_by_id["export"])
+            vexp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            vexp.setText(tr("Eksportuj wideo"))
+            vexp.setStyleSheet(EXPORT_BTN_CSS)
+            set_tip(vexp, "Eksportuj wideo…")
+            self.video_export_btn_action = self.top_bar.insertWidget(self.export_btn_action, vexp)
+            self.video_export_btn_action.setVisible(self.mode == "video")
+            self.center_stack.addWidget(self.video)
+            if self.project is not None:
+                self.video.set_project(self.project, self.undo_group)
+        return self.video
+
+    def _frame_to_graphics(self, aid: int) -> None:
+        """Klatka z filmu jako tło miniatury: przejście do trybu Grafika i wstawienie obrazu."""
+        self.set_mode("graphics")
+        if self.scene is not None:
+            self.insert_asset(aid)
+            self.statusBar().showMessage(tr("Klatka wstawiona do miniatury – jest też w bibliotece."), 5000)
+
+    def set_mode(self, mode: str) -> None:
+        """Przełącza tryb Grafika / Wideo (ten sam projekt .shd)."""
+        if mode == self.mode:
+            return
+        video = mode == "video"
+        if video:
+            self.props.flush()
+            self.filters.flush()
+            if self.view.crop_item is not None:
+                self.view.exit_crop()
+            ws = self._ensure_video()
+            self._dock_state = {d: d.isVisible() for d in (self.dock_props, self.dock_layers)}
+            for d in self._dock_state:
+                d.hide()
+        else:
+            ws = self.video
+            if ws is not None and ws.player is not None:
+                ws.player.pause()
+            for d, vis in getattr(self, "_dock_state", {}).items():
+                d.setVisible(vis)
+        self.mode = mode
+        for a in self._gfx_actions():
+            a.setVisible(not video)
+        self.opts_bar.setVisible(not video)
+        self.tools_bar.setVisible(not video)
+        self.zoom_label.setVisible(not video)
+        self.pos_label.setVisible(not video)
+        self.video_menu.menuAction().setVisible(video)
+        if getattr(self, "video_export_btn_action", None) is not None:
+            self.video_export_btn_action.setVisible(video)
+        self.center_stack.setCurrentIndex(1 if video else 0)
+        (self.a_mode_video if video else self.a_mode_gfx).setChecked(True)
+        if video:
+            self.undo_group.setActiveStack(ws.doc.undo_stack if ws.doc else None)
+            self.size_label.setText(f"{ws.seq.width} × {ws.seq.height}" if ws.seq else "")
+            ws.timeline.setFocus()
+        elif self.scene is not None:
+            self.undo_group.setActiveStack(self.scene.undo_stack)
+            self.size_label.setText(f"{self.scene.aw} × {self.scene.ah}")
 
     def _wire_scene(self, sc: ArtboardScene):
         self.undo_group.addStack(sc.undo_stack)
@@ -700,7 +821,19 @@ class MainWindow(QMainWindow):
             pr.set_label(tr("Przygotowuję artboardy…"))
             self.set_project(p)
         self._push_recent(path)
+        if p.media.missing():
+            self.relink_project_media()
         self.settings.setValue("last_dir", str(Path(path).parent))
+
+    def relink_project_media(self) -> None:
+        """Okno odszukiwania plików wideo/audio projektu, których nie ma pod zapisaną ścieżką."""
+        if not self.project or not self.project.media.missing():
+            return
+        from studio_hd.ui.relink_dialog import RelinkDialog
+        dlg = RelinkDialog(self.project.media, self)
+        dlg.exec()
+        if dlg.changed:
+            self.project.mark_structure_dirty()
 
     def save(self) -> bool:
         if not self.project:
@@ -751,6 +884,8 @@ class MainWindow(QMainWindow):
             return
         if self.project:
             self.project.clear_autosave()
+        if self.video is not None:
+            self.video.close()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("window_state", self.saveState())
         e.accept()
@@ -841,8 +976,18 @@ class MainWindow(QMainWindow):
 
     def insert_asset(self, aid: int, at: QPointF | None = None, as_background: bool = False):
         a = self.lib.get(aid)
+        if a is not None and self.mode == "video" and a.kind not in ("palette", "font"):
+            # w trybie Wideo obrazy, elementy i style tekstu trafiają na oś czasu jako klipy nakładek
+            self.video.insert_asset(aid)
+            return
         if a is not None and a.kind == "element":
             self.insert_element(aid, at)
+            return
+        if a is not None and a.is_media:
+            # wideo i audio trafiają na oś czasu trybu Wideo (w miejscu głowicy)
+            if self.mode != "video":
+                self.set_mode("video")
+            self.video.insert_asset(aid)
             return
         if not a or not a.path:
             return
@@ -859,6 +1004,9 @@ class MainWindow(QMainWindow):
                 self._add_palette((a.json or {}).get("colors", []))
             elif a.kind == "textstyle":
                 self.apply_text_style_dict(a.json or {})
+            elif a.is_media:            # upuszczone na płótno grafiki – wideo trafia tylko na oś czasu
+                self.statusBar().showMessage(
+                    tr("Wideo i audio są w bibliotece – na oś czasu wstawisz je w trybie Wideo.") + f" ({a.name})", 5000)
             elif a.kind != "font":
                 self.insert_asset(aid, at + QPointF(n * 30, n * 30))
 
@@ -1821,22 +1969,27 @@ class MainWindow(QMainWindow):
             from studio_hd.ui.theme import apply_theme
             apply_theme(QApplication.instance(), self.settings.value("accent", "#7c5cff"))
             self._apply_settings()
+            if self.video is not None:                  # pliki podglądowe: tryb i limit cache (etap 10)
+                self.video.apply_video_settings()
             if self.settings.value("language", "pl") != old_lang:
                 QMessageBox.information(self, tr("Język"), tr("Zmiana języka zostanie zastosowana po ponownym uruchomieniu."))
 
-    def show_shortcuts(self):
-        rows = "".join(f"<tr><td style='padding:3px 14px 3px 0'><b>{k}</b></td><td>{tr(v)}</td></tr>" for k, v in SHORTCUTS_HELP)
-        QMessageBox.information(self, tr("Skróty klawiszowe"), f"<table>{rows}</table>")
+    def show_shortcuts(self, page: str | None = None):
+        """F1: pomoc – skróty trybu Grafika i Trybu Wideo (Filmora / Camtasia), pierwsze kroki w Trybie Wideo."""
+        from studio_hd.ui.help_dialog import HelpDialog
+        from studio_hd.ui.video.keymap import DEFAULT_SCHEME
+        scheme = self.video.scheme if self.video is not None else str(
+            self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
+        page = page or ("video" if self.mode == "video" else "graphics")
+        HelpDialog(SHORTCUTS_HELP, scheme, page, self).exec()
 
     def open_logs_folder(self):
         from studio_hd.diagnostics import logs_dir, open_folder
         open_folder(logs_dir())
 
     def about(self):
-        QMessageBox.about(self, tr("O programie"),
-                          f"<h3>Studio-HD {__version__}</h3><p>{tr('Desktopowe studio miniatur i grafik social media.')}</p>"
-                          f"<p>{tr('Dane biblioteki')}: {self.lib.root}</p>"
-                          f"<p>{tr('Logi')}: {_logs_path()}</p>")
+        from studio_hd.ui.help_dialog import AboutDialog
+        AboutDialog(str(self.lib.root), _logs_path(), self).exec()
 
 
 def _logs_path() -> str:

@@ -1,0 +1,192 @@
+"""Pomoc (F1): skróty trybu Grafika, skróty Trybu Wideo (Filmora / Camtasia), „Pierwsze kroki w Trybie Wideo”;
+okno „O programie” z licencją, linkiem do kodu źródłowego i listą bibliotek (etap 11)."""
+from __future__ import annotations
+
+import html
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton,
+                               QTabWidget, QTextBrowser, QVBoxLayout)
+
+from studio_hd import APP_NAME, SOURCE_URL, __version__
+from studio_hd.i18n import tr
+from studio_hd.ui.tips import set_tip
+from studio_hd.ui.video.keymap import KEYS, SCHEMES, keys_for
+
+# Pierwsze kroki: (tytuł, treść) – treść może zawierać {skrót:id} zamieniane na klawisz bieżącego schematu
+FIRST_STEPS = [
+    ("Tryb Wideo", "Przełącz tryb przyciskiem „Tryb Wideo” na pasku u góry. Projekt .shd jest wspólny: miniatury "
+                   "i filmy zapisują się w jednym pliku, a nagrania są tylko linkowane (nie kopiowane)."),
+    ("Nagranie na osi czasu", "Zaimportuj nagranie z OBS do biblioteki („Importuj do biblioteki”) i przeciągnij je na "
+                              "oś czasu. Pierwsze nagranie ustawia rozmiar i liczbę klatek sekwencji. Każda ścieżka "
+                              "dźwięku z OBS (gra, mikrofon, Discord) trafia na osobną ścieżkę audio."),
+    ("Odtwarzanie", "{play} – odtwórz / pauza, J / K / L – do tyłu / stop / do przodu (kolejne L przyspiesza), "
+                    "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę."),
+    ("Cięcie", "{split} dzieli klip w miejscu głowicy, {delete} usuwa klip, {ripple_delete} usuwa i zamyka lukę. "
+               "Krawędzie klipu przeciągnij myszą, aby go przyciąć; {snapping} włącza przyciąganie."),
+    ("Napisy, przejścia, efekty", "Zakładka „Tytuły” – napis z animacją jednym kliknięciem. Zakładki „Przejścia” i "
+                                  "„Efekty” – przeciągnij kafelek na cięcie albo na klip. Ustawienia zaznaczonego "
+                                  "klipu są w panelu „Właściwości”."),
+    ("Dźwięk", "W nagłówku ścieżki oznacz ścieżkę jako głos albo muzykę – muzyka ścisza się pod głosem. Głośność, "
+               "wyciszenia, odszumianie i normalizacja są w grupie „Dźwięk” we Właściwościach."),
+    ("Highlighty i Shortsy", "{highlight} zaznacza początek i koniec highlightu. W panelu „Znaczniki” utworzysz z "
+                             "highlightów Shortsy 9:16 i wyeksportujesz je wszystkie naraz („Eksportuj Shortsy…”)."),
+    ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
+                "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
+    ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "
+                         "Ustawieniach → „Tryb Wideo – podgląd i sprzęt”. Eksport zawsze używa oryginałów."),
+    ("Skróty jak w Filmorze lub Camtasii", "Menu Wideo → „Schemat skrótów”. Pełna lista jest w zakładce obok."),
+]
+
+
+def _step_text(text: str, scheme: str) -> str:
+    keys = {aid: " / ".join(keys_for(aid, scheme)) or "—" for aid in KEYS}
+    return tr(text).format(**{k: f"<b>{html.escape(v)}</b>" for k, v in keys.items()})
+
+
+def first_steps_html(scheme: str) -> str:
+    items = "".join(f"<li><b>{html.escape(tr(t))}</b><br>{_step_text(body, scheme)}</li>" for t, body in FIRST_STEPS)
+    return f"<h3>{tr('Pierwsze kroki w Trybie Wideo')}</h3><ol style='margin-left:-20px'>{items}</ol>"
+
+
+def video_keys_html(scheme: str) -> str:
+    """Tabela akcji Trybu Wideo ze skrótami obu schematów (bieżący wyróżniony)."""
+    head = "".join(f"<th align='left' style='padding:3px 14px 3px 0'>{'▶ ' if k == scheme else ''}{v}</th>"
+                   for k, v in SCHEMES.items())
+    rows = []
+    for aid, (label, *_rest) in KEYS.items():
+        cells = []
+        for k in SCHEMES:
+            keys = " / ".join(keys_for(aid, k))
+            txt = html.escape(keys) if keys else "<span style='color:#888'>—</span>"
+            cells.append(f"<td style='padding:3px 14px 3px 0'>{'<b>' + txt + '</b>' if k == scheme else txt}</td>")
+        rows.append(f"<tr><td style='padding:3px 14px 3px 0'>{html.escape(tr(label))}</td>{''.join(cells)}</tr>")
+    return (f"<p>{tr('Schemat skrótów zmienisz w menu Wideo → „Schemat skrótów”.')}</p>"
+            f"<table><tr><th align='left' style='padding:3px 14px 3px 0'>{tr('Akcja')}</th>{head}</tr>"
+            f"{''.join(rows)}</table>")
+
+
+def graphics_keys_html(rows: list[tuple[str, str]]) -> str:
+    body = "".join(f"<tr><td style='padding:3px 14px 3px 0'><b>{html.escape(k)}</b></td><td>{html.escape(tr(v))}</td>"
+                   f"</tr>" for k, v in rows)
+    return f"<table>{body}</table>"
+
+
+class HelpDialog(QDialog):
+    """F1: zakładki Grafika / Tryb Wideo – skróty / Pierwsze kroki. ``page`` – zakładka startowa."""
+
+    PAGES = ("graphics", "video", "start")
+
+    def __init__(self, graphics_rows: list[tuple[str, str]], scheme: str, page: str = "graphics", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Pomoc"))
+        self.resize(640, 620)
+        lay = QVBoxLayout(self)
+        self.tabs = QTabWidget()
+        for title, body in ((tr("Skróty – Grafika"), graphics_keys_html(graphics_rows)),
+                            (tr("Skróty – Tryb Wideo"), video_keys_html(scheme)),
+                            (tr("Pierwsze kroki w Trybie Wideo"), first_steps_html(scheme))):
+            view = QTextBrowser()
+            view.setOpenExternalLinks(True)
+            view.setHtml(body)
+            self.tabs.addTab(view, title)
+        self.tabs.setCurrentIndex(self.PAGES.index(page) if page in self.PAGES else 0)
+        lay.addWidget(self.tabs, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+
+# ---------------------------------------------------------------- O programie
+def license_path(name: str) -> Path | None:
+    """``LICENSE`` / ``THIRD-PARTY-LICENSES.md``: folder instalacji, paczka PyInstallera albo katalog źródeł."""
+    dirs = []
+    if getattr(sys, "frozen", False):
+        dirs.append(Path(sys.executable).resolve().parent)
+        if hasattr(sys, "_MEIPASS"):
+            dirs.append(Path(sys._MEIPASS))
+    dirs.append(Path(__file__).resolve().parents[2])
+    for d in dirs:
+        for n in (name, name + ".txt"):
+            if (d / n).is_file():
+                return d / n
+    return None
+
+
+def library_versions() -> list[tuple[str, str]]:
+    """(biblioteka, wersja) – do okna „O programie”."""
+    out = [("Python", sys.version.split()[0])]
+    try:
+        import PySide6
+        from PySide6 import QtCore
+        out.append(("Qt / PySide6", f"{QtCore.qVersion()} / {PySide6.__version__}"))
+    except Exception:  # noqa: BLE001
+        pass
+    for mod, label in (("av", "PyAV"), ("numpy", "NumPy"), ("PIL", "Pillow")):
+        try:
+            m = __import__(mod)
+            out.append((label, getattr(m, "__version__", "?")))
+            if mod == "av":
+                out.append(("FFmpeg", str(getattr(m, "ffmpeg_version_info", "?"))))
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+class TextFileDialog(QDialog):
+    def __init__(self, title: str, path: Path | None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(760, 640)
+        lay = QVBoxLayout(self)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setPlainText(path.read_text(encoding="utf-8", errors="replace") if path else
+                          tr("Nie znaleziono pliku licencji.") + f"\n{SOURCE_URL}")
+        lay.addWidget(view, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+
+class AboutDialog(QDialog):
+    def __init__(self, data_dir: str, logs_dir: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("O programie"))
+        self.resize(560, 520)
+        lay = QVBoxLayout(self)
+        libs = "".join(f"<tr><td style='padding:1px 14px 1px 0'>{html.escape(n)}</td><td>{html.escape(v)}</td></tr>"
+                       for n, v in library_versions())
+        third = tr("Licencje bibliotek (m.in. Qt – LGPL, FFmpeg z x264/x265 – GPL) są w pliku THIRD-PARTY-LICENSES.md.")
+        text = (f"<h2>{APP_NAME} {__version__}</h2>"
+                f"<p>{tr('Desktopowe studio miniatur, grafik social media i montażu nagrań z gier.')}</p>"
+                f"<p>{tr('Licencja: GNU GPL v3 lub nowsza. Program jest dostarczany bez żadnej gwarancji.')}<br>"
+                f"{tr('Kod źródłowy')}: <a href='{SOURCE_URL}' style='color:#a48cff'>{SOURCE_URL}</a></p>"
+                f"<p><b>{tr('Biblioteki')}</b></p><table>{libs}</table>"
+                f"<p>{third}</p>"
+                f"<p>{tr('Dane biblioteki')}: {html.escape(data_dir)}<br>{tr('Logi')}: {html.escape(logs_dir)}</p>")
+        self.label = QLabel(text)
+        self.label.setWordWrap(True)
+        self.label.setTextFormat(Qt.TextFormat.RichText)
+        self.label.setOpenExternalLinks(True)
+        self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.label, 1)
+        row = QHBoxLayout()
+        self.license_btn = QPushButton(tr("Licencja GPL…"))
+        set_tip(self.license_btn, "Licencja GPL…")
+        self.license_btn.clicked.connect(lambda: TextFileDialog(tr("Licencja GPL"), license_path("LICENSE"),
+                                                                self).exec())
+        self.third_btn = QPushButton(tr("Licencje bibliotek…"))
+        set_tip(self.third_btn, "Licencje bibliotek…")
+        self.third_btn.clicked.connect(lambda: TextFileDialog(tr("Licencje bibliotek"),
+                                                              license_path("THIRD-PARTY-LICENSES.md"), self).exec())
+        row.addWidget(self.license_btn)
+        row.addWidget(self.third_btn)
+        row.addStretch(1)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        bb.rejected.connect(self.reject)
+        row.addWidget(bb)
+        lay.addLayout(row)

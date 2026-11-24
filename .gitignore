@@ -18,3 +18,4 @@ desktop.ini
 
 # Ustawienia lokalne Claude Code
 .claude/settings.local.json
+spikes/**/out/

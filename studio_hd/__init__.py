@@ -1,4 +1,5 @@
 """Studio-HD - studio miniatur i grafik social media."""
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 APP_NAME = "Studio-HD"
+SOURCE_URL = "https://github.com/develoakment/studio-hd"   # kod źródłowy (GPL-3.0-or-later)

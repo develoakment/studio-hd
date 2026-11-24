@@ -9,7 +9,7 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QFontDatabase, QIcon
 from PySide6.QtWidgets import QApplication
 
-from studio_hd import APP_NAME
+from studio_hd import APP_NAME, __version__
 from studio_hd.i18n import set_language
 from studio_hd.paths import RESOURCES_DIR
 
@@ -57,8 +57,12 @@ def create_app(argv=None) -> QApplication:
     return app
 
 
-def selftest(out_dir: str) -> int:
-    """Szybki test wersji spakowanej: layout -> wariant -> eksport -> zapis projektu."""
+def selftest(out_dir: str, video: bool = True, encoders: list[str] | None = None) -> int:
+    """Szybki test wersji spakowanej: grafika (layout → wariant → eksport → zapis projektu) i Tryb Wideo
+    (próbka → sekwencja z napisem i przejściem → eksport 2 s → liczba klatek → zapis/odczyt). Wynik w
+    ``selftest.txt``; kod 0 = wszystko działa, 1 = błąd (opis w pliku)."""
+    import json
+    import traceback
     from pathlib import Path
     from studio_hd.core.export import export_scene
     from studio_hd.core.layouts import builtin_layouts, layout_to_artboard
@@ -67,19 +71,34 @@ def selftest(out_dir: str) -> int:
     from studio_hd.i18n import tr, set_language
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    p = Project("selftest", [layout_to_artboard(builtin_layouts()[0])])
-    p.add_scene(reformat_artboard(p.master.snapshot(), "ig_reel"))
-    sizes = [export_scene(sc, str(out / f"selftest_{i}.png"), "png").size for i, sc in enumerate(p.scenes)]
-    p.save(str(out / "selftest.shd"))
-    set_language("en")
-    (out / "selftest.txt").write_text(f"OK {sizes} {tr('Biblioteka')}", encoding="utf-8")
-    return 0
+    lines = [f"Studio-HD {__version__}"]
+    rc = 0
+    try:
+        p = Project("selftest", [layout_to_artboard(builtin_layouts()[0])])
+        p.add_scene(reformat_artboard(p.master.snapshot(), "ig_reel"))
+        sizes = [export_scene(sc, str(out / f"selftest_{i}.png"), "png").size for i, sc in enumerate(p.scenes)]
+        p.save(str(out / "selftest.shd"))
+        set_language("en")
+        lines.append(f"OK grafika {sizes} {tr('Biblioteka')}")
+        if video:
+            from studio_hd.video import selftest as VS
+            rep = VS.run(out / "video", encoders)
+            lines.append("OK wideo " + json.dumps(rep, ensure_ascii=False))
+    except Exception:  # noqa: BLE001 - raport do pliku, kod wyjścia 1
+        rc = 1
+        lines.append("BŁĄD\n" + traceback.format_exc())
+    (out / "selftest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return rc
 
 
-def selftest_main(out_dir: str) -> int:
+def selftest_main(out_dir: str, encoders: str = "") -> int:
+    """``--selftest DIR [koder,koder]`` – dane programu (stan koderów itd.) w ``DIR/data``, nie w bibliotece
+    użytkownika. ``koder`` = nazwa z ``video.export.ENCODERS`` albo ``auto``."""
+    os.environ.setdefault("STUDIOHD_DATA", os.path.join(os.path.abspath(out_dir), "data"))
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     create_app([sys.argv[0]])
-    return selftest(out_dir)
+    names = [None if n == "auto" else n for n in encoders.split(",") if n] or None
+    return selftest(out_dir, encoders=names)
 
 
 def main() -> None:
@@ -105,6 +124,8 @@ def run_app(supervised: bool) -> int:
             from studio_hd.core.assets_db import AssetLibrary
             lib = AssetLibrary()
             lib.cleanup_orphans()
+            from studio_hd.paths import RESOURCES_DIR
+            lib.seed_sfx_pack(RESOURCES_DIR / "sfx")   # wbudowane efekty dźwiękowe (CC0) – raz na wersję
             lib.close()
         except Exception:
             log.exception("Sprzątanie plików usuniętych assetów nie powiodło się")

@@ -27,7 +27,7 @@ TIPS: dict[str, str] = {
     "Zapisz jako": "Zapisuje projekt pod nową nazwą lub w innym miejscu.",
     "Eksportuj": "Eksportuje artboardy do PNG, JPG lub WebP – kilka wariantów naraz, z limitem rozmiaru pliku.",
     "Szybki eksport PNG bieżącego": "Od razu zapisuje bieżący artboard jako plik PNG.",
-    "Importuj do biblioteki": "Dodaje obrazy i czcionki z dysku do biblioteki assetów.",
+    "Importuj do biblioteki": "Dodaje obrazy, czcionki, wideo i audio z dysku do biblioteki assetów.",
     "Importuj czcionki": "Dodaje czcionki z plików TTF, OTF, TTC, OTC lub WOFF – od razu pojawiają się na liście czcionek.",
     "Importuj czcionkę": "Dodaje czcionkę z pliku (TTF, OTF, TTC, OTC, WOFF) i od razu ustawia ją w zaznaczonym tekście.",
     "Zakończ": "Zamyka program (zapyta o niezapisane zmiany).",
@@ -119,12 +119,20 @@ TIPS: dict[str, str] = {
     "Wyciągnij paletę z obrazu": "Dodaje najważniejsze kolory zaznaczonego obrazu do palety projektu.",
     "Ustawienia": "Język, kolor akcentu, autozapis i inne ustawienia programu.",
     "Konwerter / kompresja obrazów": "Zmienia rozmiar i format oraz kompresuje wiele obrazów naraz.",
-    "Skróty klawiszowe": "Pokazuje listę skrótów klawiszowych.",
-    "O programie": "Informacje o wersji Studio-HD.",
+    "Skróty klawiszowe": "Pomoc: skróty trybu Grafika i Trybu Wideo (schemat Filmora i Camtasia) oraz pierwsze kroki "
+                         "w Trybie Wideo.",
+    "O programie": "Wersja Studio-HD, licencja GPL, link do kodu źródłowego i wersje użytych bibliotek.",
+    "Pierwsze kroki w Trybie Wideo": "Krótki przewodnik: od nagrania z OBS na osi czasu do eksportu filmu i Shortsów.",
+    "Licencja GPL…": "Pokazuje pełny tekst licencji GNU GPL v3, na której jest udostępniany Studio-HD.",
+    "Licencje bibliotek…": "Pokazuje licencje bibliotek dołączonych do programu (Qt, PyAV, FFmpeg, kodeki, NumPy, Pillow).",
     # --- biblioteka
-    "Importuj pliki do biblioteki": "Dodaje do biblioteki obrazy, czcionki, cały folder albo nową paletę kolorów.",
-    "Importuj pliki": "Wybierz obrazy lub czcionki z dysku i dodaj je do biblioteki.",
-    "Importuj cały folder": "Dodaje wszystkie obrazy i czcionki z folderu (z podfolderami), opcjonalnie do kolekcji.",
+    "Importuj pliki do biblioteki": "Dodaje do biblioteki obrazy, czcionki, wideo, audio, cały folder albo nową paletę kolorów.",
+    "Importuj pliki": "Wybierz obrazy, czcionki, wideo lub audio z dysku i dodaj je do biblioteki. Wideo jest tylko połączone (nie kopiowane).",
+    "Importuj cały folder": "Dodaje wszystkie obrazy, czcionki, wideo i audio z folderu (z podfolderami), opcjonalnie do kolekcji.",
+    "Odszukaj brakujące pliki": "Pokazuje pliki wideo/audio projektu, których nie ma pod zapisaną ścieżką, i pozwala je odnaleźć.",
+    "Szukaj w folderze": "Przeszukuje folder (z podfolderami) i odnajduje brakujące pliki po nazwie i zawartości.",
+    "Wskaż plik": "Wybierz ręcznie nowe położenie zaznaczonego pliku. Inne brakujące pliki z tego folderu odnajdą się same.",
+    "Pomiń brakujące pliki": "Zamyka okno. Brakujące pliki zostaną w projekcie i możesz je odszukać później (Plik → Odszukaj brakujące pliki).",
     "Nowa paleta kolorów": "Zapisuje zestaw kolorów HEX jako paletę w bibliotece.",
     "Szukaj w bibliotece": "Wpisz nazwę, kolekcję albo #tag – wyniki filtrują się na bieżąco.",
     "Wyczyść wyszukiwanie": "Czyści wpisany tekst i pokazuje znowu wszystkie assety.",
@@ -173,10 +181,271 @@ TIPS: dict[str, str] = {
     "Dodaj pliki": "Dodaje obrazy do listy do przetworzenia.",
     "Wyczyść": "Czyści listę plików.",
     "Przetwórz": "Przetwarza wszystkie pliki z listy i zapisuje je w folderze wyjściowym.",
+    # --- tryb wideo
+    "Tryb Grafika": "Projektowanie miniatur i grafik na artboardach.",
+    "Tryb Wideo": "Montaż filmów: podgląd, oś czasu, cięcie i znaczniki. Projekt zawiera grafiki i sekwencje wideo.",
+    "Odtwórz / pauza": "Odtwarza sekwencję od głowicy albo zatrzymuje odtwarzanie.",
+    "Podziel w miejscu głowicy": "Tnie zaznaczone klipy (albo wszystkie pod głowicą) na dwie części w miejscu głowicy.",
+    "Usuń klip": "Usuwa zaznaczone klipy i zostawia w ich miejscu lukę.",
+    "Usuń i zamknij lukę": "Usuwa zaznaczone klipy, a kolejne klipy przesuwają się w lewo, zamykając lukę.",
+    "Dodaj znacznik": "Zaznacza bieżący moment (działa w trakcie odtwarzania) – np. ciekawy moment do highlightów.",
+    "Następny znacznik": "Przenosi głowicę do następnego znacznika.",
+    "Poprzedni znacznik": "Przenosi głowicę do poprzedniego znacznika.",
+    "Początek zakresu": "Ustawia początek zakresu (np. fragment do eksportu) w miejscu głowicy.",
+    "Koniec zakresu": "Ustawia koniec zakresu w miejscu głowicy.",
+    "Wyczyść zakres": "Usuwa zaznaczony zakres początek–koniec.",
+    "Odtwarzaj do tyłu (J)": "Odtwarza wstecz; kolejne naciśnięcia przyspieszają (2×, 4×, 8×).",
+    "Zatrzymaj (K)": "Zatrzymuje odtwarzanie.",
+    "Odtwarzaj / przyspiesz (L)": "Odtwarza do przodu; kolejne naciśnięcia przyspieszają (2×, 4×, 8×).",
+    "Poprzednia klatka": "Cofa głowicę o jedną klatkę.",
+    "Następna klatka": "Przesuwa głowicę o jedną klatkę do przodu.",
+    "Poprzednie cięcie": "Przenosi głowicę do poprzedniego początku lub końca klipu.",
+    "Następne cięcie": "Przenosi głowicę do następnego początku lub końca klipu.",
+    "Na początek": "Przenosi głowicę na początek sekwencji.",
+    "Na koniec": "Przenosi głowicę na koniec sekwencji.",
+    "Przybliż oś czasu": "Powiększa oś czasu (także Ctrl + kółko myszy).",
+    "Oddal oś czasu": "Pomniejsza oś czasu (także Ctrl + kółko myszy).",
+    "Cała oś czasu": "Dopasowuje powiększenie tak, aby widać było całą sekwencję.",
+    "Przytnij początek do głowicy": "Obcina początek klipu pod głowicą (albo zaznaczonego) do miejsca głowicy.",
+    "Przytnij koniec do głowicy": "Obcina koniec klipu pod głowicą (albo zaznaczonego) do miejsca głowicy.",
+    "Przyciąganie": "Krawędzie klipów, głowica i znaczniki przyciągają przeciągane klipy.",
+    "Łączenie obrazu i dźwięku": "Obraz i dźwięk z jednego pliku są zaznaczane, przesuwane i cięte razem.",
+    "Odłącz dźwięk od obrazu": "Rozdziela zaznaczone klipy – dźwięk i obraz można potem przesuwać osobno.",
+    "Włącz / wyłącz klip": "Wyłączony klip zostaje na osi, ale nie jest widoczny ani słyszalny.",
+    "Zaznacz wszystkie klipy": "Zaznacza wszystkie klipy w sekwencji.",
+    "Pełny ekran": "Podgląd na cały ekran (Esc – powrót). Skróty odtwarzania działają dalej.",
+    "Jakość podglądu": "Niższa jakość podglądu odciąża komputer. Eksport zawsze jest w pełnej jakości.",
+    "Usuń znacznik": "Usuwa zaznaczone znaczniki.",
+    # --- highlighty i Shortsy seryjnie (etap 8)
+    "Początek / koniec highlightu": "Pierwsze naciśnięcie zaznacza początek ciekawego momentu, drugie – koniec. "
+                                    "Działa w trakcie odtwarzania, bez pauzy. Highlight trafia na listę Znaczniki.",
+    "Zapisz zakres I/O jako highlight": "Zakres ustawiony klawiszami I i O zapisuje jako highlight – do precyzyjnego "
+                                        "zaznaczenia początku i końca.",
+    "Utwórz Shorta z highlightu…": "Z zaznaczonych highlightów (albo tego pod głowicą) tworzy sekwencje 9:16 według "
+                                   "szablonu. Znacznik punktowy daje Shorta od 20 s przed do 10 s po.",
+    "Eksportuj Shortsy…": "Eksportuje wiele sekwencji pionowych naraz do jednego folderu – po kolei, z postępem "
+                          "i raportem na końcu.",
+    "Tylko zakresy": "Pokazuje na liście tylko highlighty (zakresy), bez znaczników punktowych.",
+    "Napis u góry = nazwa highlightu": "Każdy Short dostaje u góry napis z nazwą swojego highlightu.",
+    "Początek zakresu Shorta": "Początek fragmentu filmu, z którego powstanie Short (sekundy).",
+    "Koniec zakresu Shorta": "Koniec fragmentu filmu, z którego powstanie Short (sekundy).",
+    "Utwórz dla wszystkich zaznaczonych": "Tworzy Shorta z każdego zaznaczonego highlightu – ten sam szablon i styl, "
+                                          "każdy z własnym zakresem i nazwą.",
+    "Zaznacz wszystkie sekwencje": "Zaznacza wszystkie sekwencje pionowe do eksportu.",
+    "Odznacz wszystkie sekwencje": "Odznacza wszystkie sekwencje pionowe.",
+    "Folder Shortsów": "Folder, do którego trafią wszystkie wyeksportowane Shortsy.",
+    "Wybierz folder": "Wybór folderu na dysku.",
+    "Wzorzec nazwy pliku": "Nazwa pliku każdego Shorta: {sekwencja} – film źródłowy, {highlight} – nazwa highlightu, "
+                           "{nazwa} – nazwa sekwencji pionowej, {projekt} – nazwa projektu.",
+    "Pomiń bieżący plik": "Przerywa eksport bieżącego Shorta (niedokończony plik jest usuwany) i przechodzi do "
+                          "następnego.",
+    "Eksportuj Shortsy": "Eksportuje zaznaczone sekwencje po kolei do MP4 we wspólnym folderze.",
+    "Anuluj eksport seryjny": "Zamyka okno; w trakcie eksportu przerywa całą serię – gotowe pliki zostają.",
+    "Sekwencja": "Wybór sekwencji (filmu) w projekcie – np. odcinek 16:9 i short 9:16 z tego samego nagrania.",
+    "Nowa sekwencja": "Dodaje do projektu nową sekwencję (np. Shorts 9:16) z wybraną rozdzielczością i klatkażem.",
+    "Ustawienia sekwencji": "Zmienia nazwę, rozdzielczość i liczbę klatek na sekundę bieżącej sekwencji.",
+    "Format sekwencji": "Gotowe formaty (YouTube, Shorts, kwadrat) albo własna rozdzielczość.",
+    "Ukryj ścieżkę": "Ukrywa obraz ścieżki w podglądzie i eksporcie.",
+    "Zablokuj ścieżkę": "Blokuje ścieżkę – jej klipów nie można przesuwać ani przycinać.",
+    "Wycisz ścieżkę": "Wycisza dźwięk ścieżki.",
+    "Ścieżka z głosem": "Oznacza ścieżkę z głosem (mikrofon) – do napisów i eksportu głosu do tłumaczenia.",
+    "Solo ścieżki": "Słychać tylko ścieżki z włączonym solo (S). Wyciszenie ścieżki ma pierwszeństwo przed solo.",
+    "Ścieżka z muzyką": "Muzyka jest automatycznie ściszana o 12 dB, gdy na ścieżce z głosem ktoś mówi (i wraca po 0,6 s ciszy).",
+    "Głośność klipu": "Głośność dźwięku klipu w dB (−∞ = cisza). Gdy klip ma punkty głośności (◆), zmienia punkt w miejscu głowicy. Na osi czasu: przeciągnij linię głośności w pionie.",
+    "Panorama": "Przesuwa dźwięk w lewo (−100) albo w prawo (100) prawem równej mocy; 0 = bez zmian.",
+    "Wejście dźwięku": "Płynne narastanie głośności na początku klipu (w sekundach). Można też przeciągnąć uchwyt w lewym górnym rogu klipu na osi czasu.",
+    "Wyjście dźwięku": "Płynne wyciszenie na końcu klipu (w sekundach). Można też przeciągnąć uchwyt w prawym górnym rogu klipu na osi czasu.",
+    "Odszumianie": "Usuwa stały szum mikrofonu (szum tła, wentylator, brum). Profil szumu jest brany z najcichszego fragmentu nagrania; pierwsze liczenie trwa chwilę w tle.",
+    "Normalizuj klip": "Mierzy głośność klipu (LUFS) i ustawia stałą korektę do −14 LUFS – poziomu YouTube.",
+    "Normalizuj głośność klipu": "Mierzy głośność zaznaczonego klipu (LUFS) i ustawia stałą korektę do −14 LUFS – poziomu YouTube.",
+    "Usuń korektę głośności": "Usuwa korektę głośności z normalizacji klipu.",
+    "Normalizuj głośność (−14 LUFS)": "Przed zapisem mierzy głośność całego filmu i ustawia ją na −14 LUFS (jak YouTube); ogranicznik pilnuje, by szczyty nie przekroczyły −1 dBTP.",
+    "Połącz obraz i dźwięk": "Łączy zaznaczone klipy (np. obraz i osobno nagrany dźwięk) – znów zaznaczają się i przesuwają razem.",
+    # --- eksport wideo
+    "Eksportuj wideo": "Zapisuje sekwencję (albo zakres początek–koniec) jako film MP4 gotowy na YouTube.",
+    "Eksportuj głos (WAV / MP3)": "Zapisuje same ścieżki oznaczone jako głos do pliku WAV albo MP3 (192 kb/s) – "
+                                  "np. do tłumaczenia albo przygotowania napisów w innym programie.",
+    "Zapisz klatkę jako PNG": "Zapisuje bieżącą klatkę w pełnej rozdzielczości do pliku PNG.",
+    "Wyślij klatkę do miniatury": "Dodaje bieżącą klatkę do biblioteki i wstawia ją jako tło miniatury w trybie Grafika.",
+    "Wybierz plik wideo": "Wybierz folder i nazwę pliku MP4.",
+    "Zakres eksportu": "Cała sekwencja albo tylko zakres zaznaczony klawiszami I i O.",
+    "Rozdzielczość pliku": "Rozdzielczość filmu – jak sekwencja albo mniejsza (np. 720p na szybki podgląd).",
+    "Jakość eksportu": "Wysoka – najlepszy obraz; Standardowa – mniejszy plik; Mała – do szybkiego wysłania.",
+    "Koder wideo": "Automatycznie wybiera najszybszy działający koder: karta graficzna (NVENC, AMF, Quick Sync), "
+                   "potem procesor (x264) i Windows Media Foundation. Gdy koder zawiedzie, eksport sam zaczyna się "
+                   "od nowa na następnym z listy.",
+    # --- pliki podglądowe i ocena sprzętu (etap 10)
+    "Pliki podglądowe": "Lżejsze kopie nagrań (960×540) tylko do podglądu – płynniejsze przewijanie. Eksport zawsze "
+                        "używa oryginału. Automatycznie: dla nagrań 4K, HEVC/AV1 10-bit, z rzadkimi klatkami "
+                        "kluczowymi albo gdy komputer jest słaby.",
+    "Limit cache plików podglądowych": "Ile miejsca na dysku mogą zająć pliki podglądowe. Po przekroczeniu "
+                                       "usuwane są najdawniej używane.",
+    "Wyczyść cache plików podglądowych": "Usuwa wszystkie pliki podglądowe. Nagrania i projekty zostają – proxy "
+                                         "powstaną od nowa, gdy będą potrzebne.",
+    "Oceń sprzęt ponownie": "Krótki pomiar (kilka sekund): dekodowanie i składanie klatek 1080p60, kodery. Na jego "
+                            "podstawie program dobiera jakość podglądu i pliki podglądowe.",
+    "Limit rozmiaru pliku wideo": "Film zmieści się w podanym rozmiarze (np. limit Discorda) – jakość "
+                                  "dopasowuje się do długości filmu.",
+    "Odtwórz film": "Otwiera gotowy film w domyślnym odtwarzaczu.",
+    "Anuluj eksport": "Przerywa eksport (niedokończony plik jest usuwany) albo zamyka okno.",
+    "Pokaż w folderze": "Otwiera folder z plikiem i zaznacza go.",
+    # --- nakładki i szablony pionowe
+    "Dodaj napis": "Wstawia napis w miejscu głowicy na ścieżkę nakładek (5 s). Tekst i styl zmienisz w panelu "
+                   "Właściwości, położenie – przeciągając na podglądzie.",
+    "Dodaj kształt": "Wstawia kształt (strzałka, gwiazda, dymek…) jako klip nakładki w miejscu głowicy.",
+    "Szablon pionowy (Shorts)": "Tworzy sekwencję 9:16 z bieżącej: kamerka u góry i gra na dole albo napis u góry, "
+                                "gra na środku i napis na dole.",
+    "Synchronizuj po dźwięku": "Zaznacz klipy z dwóch nagrań (np. gry i osobnej kamerki) – drugie przesunie się tak, "
+                               "by dźwięk się pokrył.",
+    "Przesuń klip o klatkę w lewo": "Przesuwa zaznaczone klipy o jedną klatkę wcześniej (ręczna korekta synchronizacji).",
+    "Przesuń klip o klatkę w prawo": "Przesuwa zaznaczone klipy o jedną klatkę później (ręczna korekta synchronizacji).",
+    "Przesuń klip o 10 klatek w lewo": "Przesuwa zaznaczone klipy o 10 klatek wcześniej.",
+    "Przesuń klip o 10 klatek w prawo": "Przesuwa zaznaczone klipy o 10 klatek później.",
+    "Treść napisu": "Tekst napisu. [Słowa w nawiasach] dostają kolor wyróżnienia stylu.",
+    "Styl napisu": "Gotowy styl (obrysy, cień, kolory) – ten sam co w trybie Grafika, także Twoje zapisane style.",
+    "Kolor napisu": "Kolor wypełnienia liter.",
+    "Środek klipu w poziomie": "Położenie środka klipu w kadrze (piksele sekwencji). Klip przesuniesz też myszą "
+                               "na podglądzie.",
+    "Środek klipu w pionie": "Położenie środka klipu w kadrze (piksele sekwencji).",
+    "Skala klipu": "Rozmiar względem oryginału (100% = piksel w piksel). Narożniki na podglądzie robią to samo.",
+    "Obrót klipu": "Obrót wokół środka. Na podglądzie: kółko nad ramką (Shift – co 15°).",
+    "Krycie klipu": "Przezroczystość klipu – 0% to klip niewidoczny.",
+    "Dopasuj do kadru": "Cały obraz w kadrze, z zachowaniem proporcji (mogą być pasy).",
+    "Wypełnij kadr": "Obraz pokrywa cały kadr bez pasów – nadmiar jest przycinany.",
+    "Wyśrodkuj klip": "Ustawia klip na środku kadru.",
+    "Resetuj położenie": "Usuwa przesunięcie, skalę, obrót i kadrowanie klipu.",
+    "Kadr z lewej": "Odcina część obrazu z lewej strony (np. żeby wyciąć kamerkę z nagrania).",
+    "Kadr od góry": "Odcina część obrazu od góry.",
+    "Kadr z prawej": "Odcina część obrazu z prawej strony.",
+    "Kadr od dołu": "Odcina część obrazu od dołu.",
+    "Zaznacz kamerkę w nagraniu": "Wskaż prostokąt kamerki na klatce nagrania – szablon pionowy wytnie ją "
+                                  "z tego miejsca. Ustawiasz raz dla nagrania.",
+    "Kształt klipu": "Prostokąt, zaokrąglone rogi albo koło (np. okrągła kamerka).",
+    "Zaokrąglenie rogów": "Promień rogów przy masce „Zaokrąglona”.",
+    "Grubość obrysu": "Ramka wokół klipu (0 = bez ramki).",
+    "Kolor obrysu": "Kolor ramki wokół klipu.",
+    "Cień klipu": "Rozmyty cień pod klipem – oddziela kamerkę od tła.",
+    "Rozmycie cienia": "Jak bardzo rozmyty jest cień.",
+    "Krycie cienia": "Jak ciemny jest cień.",
+    "Szablon pionowy": "Układ sekwencji 9:16.",
+    "Wysokość kamerki": "Jaką część wysokości pionowego kadru zajmuje kamerka (reszta to gra).",
+    "Napis u góry": "Tytuł nad grą (np. o czym jest Short).",
+    "Napis na dole": "Napis pod grą (np. zachęta do subskrypcji).",
+    "Styl napisów": "Styl obu napisów szablonu.",
+    # --- wideo: animacje, klatki kluczowe, prędkość (etap 5)
+    "Klatka kluczowa": "Dodaje klatkę kluczową tej właściwości w miejscu głowicy (albo usuwa istniejącą – wtedy "
+                       "przycisk świeci). Gdy właściwość ma klatki, każda zmiana w panelu i na podglądzie zapisuje "
+                       "się jako klatka w głowicy, a klip płynnie przechodzi między klatkami.",
+    "Poprzednia klatka kluczowa": "Przenosi głowicę do poprzedniej klatki kluczowej tej właściwości.",
+    "Następna klatka kluczowa": "Przenosi głowicę do następnej klatki kluczowej tej właściwości.",
+    "Zoom na fragment": "Przybliża wybrany fragment nagrania (jak Zoom-n-Pan w Camtasii): zaznacz prostokąt na "
+                        "podglądzie i kliknij „Gotowe”. Powstają klatki kadru: 0,5 s wjazdu, 2 s trzymania, "
+                        "0,5 s powrotu (od miejsca głowicy).",
+    "Animacja wejścia": "Gotowa animacja na początku klipu (np. wyskok, wjazd z boku, maszyna do pisania). "
+                        "Dopasowuje się sama do długości klipu.",
+    "Czas animacji wejścia": "Jak długo trwa animacja wejścia (sekundy).",
+    "Animacja wyjścia": "Gotowa animacja na końcu klipu – ta sama co wejście, odtworzona od końca.",
+    "Czas animacji wyjścia": "Jak długo trwa animacja wyjścia (sekundy).",
+    "Animacja w trakcie": "Animacja przez cały czas trwania klipu: potrząśnięcie albo migotanie neonu.",
+    "Prędkość klipu": "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek "
+                      "zostaje w miejscu, zmienia się długość klipu na osi.",
+    "Dowolna prędkość": "Własna prędkość klipu od 0,25× do 4×.",
+    "Odwróć klip": "Odtwarza klip od końca (obraz i dźwięk). Przy długich klipach podgląd jest wolniejszy.",
+    "Wycisz dźwięk klipu": "Wycisza dźwięk połączony z tym klipem (np. przy przyspieszeniu, gdy dźwięk brzmi "
+                           "jak przyspieszona taśma).",
+    "Stopklatka": "Zatrzymuje obraz w miejscu głowicy na 2 s: klip jest dzielony, a reszta ścieżki i dźwięku "
+                  "przesuwa się dalej (w stopklatce cisza).",
+    "Zatwierdź zoom": "Dodaje zoom na zaznaczony fragment (Enter albo dwuklik w prostokąt).",
+    "Anuluj zoom": "Zamyka zaznaczanie fragmentu bez zmian (Esc).",
+    "Pop (wyskok)": "Napis wyskakuje z lekkim przeskalowaniem i wraca do rozmiaru.",
+    "Wjazd z boku": "Napis wjeżdża zza lewej krawędzi kadru.",
+    "Maszyna do pisania": "Litery pojawiają się po kolei, jak na maszynie do pisania.",
+    "Słowo po słowie": "Słowa pojawiają się kolejno.",
+    "Podskok": "Napis podskakuje od dołu na swoje miejsce.",
+    "Potrząśnięcie": "Napis drga przez cały czas trwania (np. przy wybuchu albo krzyku).",
+    "Zanikanie z rozmyciem": "Napis pojawia się z rozmycia i przezroczystości.",
+    "Zoom z obrotem": "Napis rośnie od zera z obrotem.",
+    "Neon (migotanie)": "Napis świeci jak neon i co jakiś czas przygasa.",
+    "Odbicie": "Napis spada z góry kadru i odbija się kilka razy.",
 }
 for _label in ("Prostokąt", "Elipsa", "Trójkąt", "Linia", "Strzałka", "Strzałka podwójna", "Gwiazda", "Wielokąt",
                "Dymek", "Odznaka / wybuch", "Serce", "Ptaszek", "Krzyżyk"):
     TIPS[_label] = _SHAPE
+
+# Tryb Wideo, etap 7: przejścia, efekty, kolor
+TIPS.update({
+    "Przejście – Przenikanie": "Obraz jednego klipu płynnie przechodzi w drugi. Przeciągnij na cięcie albo kliknij.",
+    "Przejście – Przez czerń": "Pierwszy klip gaśnie do czerni, drugi się z niej wyłania. Przeciągnij na cięcie.",
+    "Przejście – Przez biel": "Przejście przez biały błysk – dobre na zmianę sceny. Przeciągnij na cięcie.",
+    "Przejście – Przesunięcie": "Drugi klip wsuwa się i wypycha pierwszy w wybranym kierunku. Przeciągnij na cięcie.",
+    "Przejście – Wipe": "Twarda krawędź odsłania drugi klip w wybranym kierunku. Przeciągnij na cięcie.",
+    "Przejście – Zoom": "Najazd na pierwszy klip i odjazd z drugiego z przenikaniem. Przeciągnij na cięcie.",
+    "Przejście – Rozmycie": "Pierwszy klip rozmywa się, a drugi wyostrza z rozmycia. Przeciągnij na cięcie.",
+    "Przejście – Whip": "Szybki obrót kamery z rozmyciem ruchu (whip pan). Przeciągnij na cięcie.",
+    "Domyślna długość przejścia": "Długość nowych przejść (z kafelka, przeciągania i skrótu Ctrl+Shift+T).",
+    "Rodzaj przejścia": "Zmień rodzaj zaznaczonego przejścia.",
+    "Kierunek przejścia": "Kierunek ruchu przejścia (przesunięcie, wipe, whip).",
+    "Długość przejścia": "Czas trwania przejścia. Możesz też ciągnąć krawędź bloku przejścia na osi czasu.",
+    "Usuń przejście": "Usuwa zaznaczone przejście – zostaje zwykłe cięcie (Delete).",
+    "Dodaj domyślne przejście": "Przenikanie na cięciach zaznaczonego klipu, a bez zaznaczenia – na cięciu najbliższym "
+                                "głowicy.",
+    "Efekt – Potrząśnięcie": "Drgania kamery (np. przy wybuchu). Przeciągnij na klip albo kliknij.",
+    "Efekt – Błysk": "Krótki błysk koloru w wybranym momencie, opcjonalnie powtarzany. Przeciągnij na klip.",
+    "Efekt – Glitch": "Zakłócenia cyfrowe: rozjechane kanały i przesunięte pasy obrazu. Przeciągnij na klip.",
+    "Efekt – Rozmycie": "Rozmycie całego klipu; siłę można animować klatkami kluczowymi. Przeciągnij na klip.",
+    "Dodaj efekt": "Dodaje efekt do klipu. Efekty działają po kolei od góry listy.",
+    "Efekt wyżej": "Przesuwa zaznaczony efekt wyżej na liście (wcześniej w kolejności).",
+    "Efekt niżej": "Przesuwa zaznaczony efekt niżej na liście (później w kolejności).",
+    "Usuń efekt": "Usuwa zaznaczony efekt z klipu.",
+    "Kolor efektu": "Kolor błysku.",
+    "Parametr efektu": "Ustawienie zaznaczonego efektu – zmiana widoczna od razu w podglądzie.",
+    "Kolor – Ciepły": "Cieplejsze, złote barwy. Przeciągnij na klip wideo albo kliknij.",
+    "Kolor – Chłodny": "Chłodniejsze, niebieskawe barwy. Przeciągnij na klip wideo albo kliknij.",
+    "Kolor – Kino": "Kinowy wygląd: mocniejszy kontrast, przygaszone kolory i winieta.",
+    "Kolor – Wyblakły": "Spłaszczony kontrast i mniej nasycone barwy, jak stara fotografia.",
+    "Kolor – Żywy": "Mocniejsze nasycenie i kontrast – kolory gry wyskakują z ekranu.",
+    "Kolor – Noc": "Ciemniej i chłodniej, jak scena nocna.",
+    "Kolor – Retro": "Ciepła sepia z winietą, klimat starego filmu.",
+    "Kolor – Czarno-biały kontrast": "Czarno-biały obraz z mocnym kontrastem.",
+    "Preset kolorystyczny": "Gotowy zestaw ustawień koloru; suwaki poniżej możesz potem dostroić.",
+    "Resetuj kolor": "Usuwa wszystkie korekty koloru klipu.",
+    "Jasność klipu": "Rozjaśnia albo przyciemnia obraz klipu.",
+    "Kontrast klipu": "Zwiększa albo zmniejsza różnicę między jasnymi a ciemnymi partiami.",
+    "Nasycenie klipu": "Intensywność kolorów: w lewo do szarości, w prawo – mocniejsze barwy.",
+    "Ekspozycja klipu": "Jak przysłona w aparacie: mnoży jasność całego obrazu.",
+    "Temperatura barw klipu": "W lewo – chłodniej (niebiesko), w prawo – cieplej (pomarańczowo).",
+    "Odcień klipu": "Obraca wszystkie barwy po kole kolorów.",
+    "Czarno-biały klip": "Odbarwia obraz – częściowo albo całkiem.",
+    "Sepia klipu": "Nadaje brązowawy ton starej fotografii.",
+    "Winieta klipu": "Przyciemnia brzegi kadru i kieruje wzrok na środek.",
+    "Rozmiar winiety": "Jak daleko od brzegów sięga przyciemnienie winiety.",
+    "Wyostrzenie klipu": "Wyostrza krawędzie obrazu.",
+    "Rozmycie klipu (filtr)": "Stałe rozmycie obrazu klipu (do animacji użyj efektu Rozmycie).",
+    "Przyciemnienie klipu": "Przyciemnia klip, np. tło pod napisami albo rozmyte tło w pionie.",
+    "Rozmyte tło pod klipem": "Dodaje pod klipem jego rozmytą, powiększoną kopię zamiast czarnych pasów.",
+    "Rozmyte tło zamiast czarnych pasów": "Wolne miejsce w kadrze pionowym wypełnia rozmyta, przyciemniona kopia gry.",
+})
+
+# Tryb Wideo, etap 9: długie filmy – sekwencje zagnieżdżone i rozdziały YouTube
+TIPS.update({
+    "Dodaj rozdział": "Dodaje w miejscu głowicy znacznik-rozdział YouTube (niebieska chorągiewka). Nazwę zmienisz "
+                      "dwuklikiem. Na istniejącym znaczniku – oznacza go jako rozdział.",
+    "Rozdziały YouTube…": "Lista rozdziałów do opisu filmu na YouTube (0:00 Intro, …) z oznaczonych rozdziałów – "
+                          "a gdy ich brak, ze wszystkich znaczników. Sprawdza zasady YouTube; kopiuj albo zapisz .txt.",
+    "Zagnieźdź zaznaczone": "Przenosi zaznaczone klipy (z połączonym dźwiękiem) do nowej sekwencji i wstawia ją w ich "
+                            "miejsce jako jeden klip – np. intro albo powtarzalny segment. Dwuklik otwiera ją do edycji.",
+    "Rozbij sekwencję zagnieżdżoną": "Zastępuje klip sekwencji kopiami jej klipów z użytego fragmentu. Sekwencja "
+                                     "zostaje w projekcie.",
+    "Otwórz sekwencję zagnieżdżoną": "Otwiera sekwencję z zaznaczonego klipu do edycji (jak dwuklik). Zmiany widać "
+                                     "wszędzie, gdzie jest użyta.",
+    "Wróć do sekwencji nadrzędnej": "Wraca do sekwencji, z której otwarto zagnieżdżoną.",
+    "Rozdziały z zakresu I/O": "Tylko znaczniki z zakresu I/O, czasy liczone od jego początku – jak w eksporcie "
+                               "zakresu.",
+    "Kopiuj rozdziały": "Kopiuje listę rozdziałów do schowka – wklej ją w opis filmu na YouTube.",
+    "Zapisz rozdziały do pliku": "Zapisuje listę rozdziałów do pliku tekstowego (UTF-8).",
+    "Zapisz rozdziały obok filmu": "Po eksporcie zapisuje obok pliku MP4 tekst z rozdziałami YouTube (czasy względem "
+                                   "początku eksportowanego zakresu).",
+})
 
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości
 GENERIC = {

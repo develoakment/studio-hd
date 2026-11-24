@@ -4,7 +4,7 @@ Tryby:
   ``Studio-HD.exe [plik.shd]``        – nadzorca uruchamia program jako proces potomny i zgłasza awarie,
   ``Studio-HD.exe --child …``         – właściwy program (uruchamiany przez nadzorcę),
   ``Studio-HD.exe --no-supervisor …`` – program bez nadzorcy (także ``STUDIOHD_NO_SUPERVISOR=1``),
-  ``Studio-HD.exe --selftest DIR``    – test wersji spakowanej.
+  ``Studio-HD.exe --selftest DIR [koder,…]`` – test wersji spakowanej (grafika + wideo, wynik w DIR).
 """
 from __future__ import annotations
 
@@ -17,17 +17,33 @@ def main() -> None:
     args = sys.argv[1:]
     if len(args) > 1 and args[0] == "--selftest":
         from studio_hd.app import selftest_main
-        sys.exit(selftest_main(args[1]))
+        _exit(selftest_main(args[1], args[2] if len(args) > 2 else ""))
     if args and args[0] == "--child":
         sys.argv = [sys.argv[0], *args[1:]]
-        sys.exit(_run(supervised=True))
+        _exit(_run(supervised=True))
     if "--no-supervisor" in args or os.environ.get("STUDIOHD_NO_SUPERVISOR"):
         sys.argv = [a for a in sys.argv if a != "--no-supervisor"]
-        sys.exit(_run(supervised=False))
+        _exit(_run(supervised=False))
     from studio_hd import supervisor
     rc = supervisor.run(args)
     if rc is None:  # nie udało się uruchomić procesu potomnego – działamy bez nadzorcy
         rc = _run(supervised=False)
+    sys.exit(rc)
+
+
+def _exit(rc: int) -> None:
+    """Koniec procesu z Qt. W wersji spakowanej bez sprzątania interpretera: po użyciu Media Foundation
+    (koder h264_mf) zwalnianie Pythona przez PyInstaller kończyło się naruszeniem pamięci (0xC0000005), a nadzorca
+    pokazywał wtedy okno awarii mimo poprawnego zamknięcia. Logi są już zamknięte (``RunContext.finish``)."""
+    if getattr(sys, "frozen", False):
+        import logging
+        logging.shutdown()
+        for f in (sys.stdout, sys.stderr):
+            try:
+                f.flush()
+            except Exception:  # noqa: BLE001 - brak konsoli w programie okienkowym
+                pass
+        os._exit(rc if isinstance(rc, int) else 1)
     sys.exit(rc)
 
 

@@ -13,8 +13,24 @@ if not os.environ.get("STUDIOHD_TEST_VISIBLE"):
     if _fonts.is_dir():
         os.environ.setdefault("QT_QPA_FONTDIR", str(_fonts))
 
+# odtwarzanie w testach bez urządzenia audio (zegar ścienny) – testy nie grają dźwięku
+os.environ.setdefault("STUDIOHD_NO_AUDIO", "1")
+# ocena sprzętu i automatyczne proxy nie startują same w testach (osobne testy je włączają)
+os.environ.setdefault("STUDIOHD_NO_HWCHECK", "1")
+os.environ.setdefault("STUDIOHD_NO_PROXY", "1")
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+
+def pytest_collection_modifyitems(config, items):
+    """Testy ``@pytest.mark.slow`` (wydajność) tylko z ``STUDIOHD_SLOW=1``."""
+    if os.environ.get("STUDIOHD_SLOW") == "1":
+        return
+    skip = pytest.mark.skip(reason="test wydajności – uruchom z STUDIOHD_SLOW=1")
+    for it in items:
+        if "slow" in it.keywords:
+            it.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)
