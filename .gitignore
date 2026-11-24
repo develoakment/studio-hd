@@ -19,3 +19,6 @@ desktop.ini
 # Ustawienia lokalne Claude Code
 .claude/settings.local.json
 spikes/**/out/
+
+# Opisy etapów dla osobnych czatów – tylko lokalnie
+docs/etapy/
