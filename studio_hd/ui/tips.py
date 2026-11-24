@@ -212,6 +212,31 @@ TIPS: dict[str, str] = {
     "Pełny ekran": "Podgląd na cały ekran (Esc – powrót). Skróty odtwarzania działają dalej.",
     "Jakość podglądu": "Niższa jakość podglądu odciąża komputer. Eksport zawsze jest w pełnej jakości.",
     "Usuń znacznik": "Usuwa zaznaczone znaczniki.",
+    # --- highlighty i Shortsy seryjnie (etap 8)
+    "Początek / koniec highlightu": "Pierwsze naciśnięcie zaznacza początek ciekawego momentu, drugie – koniec. "
+                                    "Działa w trakcie odtwarzania, bez pauzy. Highlight trafia na listę Znaczniki.",
+    "Zapisz zakres I/O jako highlight": "Zakres ustawiony klawiszami I i O zapisuje jako highlight – do precyzyjnego "
+                                        "zaznaczenia początku i końca.",
+    "Utwórz Shorta z highlightu…": "Z zaznaczonych highlightów (albo tego pod głowicą) tworzy sekwencje 9:16 według "
+                                   "szablonu. Znacznik punktowy daje Shorta od 20 s przed do 10 s po.",
+    "Eksportuj Shortsy…": "Eksportuje wiele sekwencji pionowych naraz do jednego folderu – po kolei, z postępem "
+                          "i raportem na końcu.",
+    "Tylko zakresy": "Pokazuje na liście tylko highlighty (zakresy), bez znaczników punktowych.",
+    "Napis u góry = nazwa highlightu": "Każdy Short dostaje u góry napis z nazwą swojego highlightu.",
+    "Początek zakresu Shorta": "Początek fragmentu filmu, z którego powstanie Short (sekundy).",
+    "Koniec zakresu Shorta": "Koniec fragmentu filmu, z którego powstanie Short (sekundy).",
+    "Utwórz dla wszystkich zaznaczonych": "Tworzy Shorta z każdego zaznaczonego highlightu – ten sam szablon i styl, "
+                                          "każdy z własnym zakresem i nazwą.",
+    "Zaznacz wszystkie sekwencje": "Zaznacza wszystkie sekwencje pionowe do eksportu.",
+    "Odznacz wszystkie sekwencje": "Odznacza wszystkie sekwencje pionowe.",
+    "Folder Shortsów": "Folder, do którego trafią wszystkie wyeksportowane Shortsy.",
+    "Wybierz folder": "Wybór folderu na dysku.",
+    "Wzorzec nazwy pliku": "Nazwa pliku każdego Shorta: {sekwencja} – film źródłowy, {highlight} – nazwa highlightu, "
+                           "{nazwa} – nazwa sekwencji pionowej, {projekt} – nazwa projektu.",
+    "Pomiń bieżący plik": "Przerywa eksport bieżącego Shorta (niedokończony plik jest usuwany) i przechodzi do "
+                          "następnego.",
+    "Eksportuj Shortsy": "Eksportuje zaznaczone sekwencje po kolei do MP4 we wspólnym folderze.",
+    "Anuluj eksport seryjny": "Zamyka okno; w trakcie eksportu przerywa całą serię – gotowe pliki zostają.",
     "Sekwencja": "Wybór sekwencji (filmu) w projekcie – np. odcinek 16:9 i short 9:16 z tego samego nagrania.",
     "Nowa sekwencja": "Dodaje do projektu nową sekwencję (np. Shorts 9:16) z wybraną rozdzielczością i klatkażem.",
     "Ustawienia sekwencji": "Zmienia nazwę, rozdzielczość i liczbę klatek na sekundę bieżącej sekwencji.",

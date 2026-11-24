@@ -217,6 +217,7 @@ class VideoWorkspace(QWidget):
         self.ask_match = True
         self._fullscreen: FullscreenPreview | None = None
         self._resume_after_scrub = False
+        self._hl_start: int | None = None        # początek highlightu po pierwszym H
         self.scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
         self.actions_by_id: dict[str, QAction] = {}
         self.denoise = DenoiseJobs(self)
@@ -257,6 +258,11 @@ class VideoWorkspace(QWidget):
         self.side.addTab(self.inspector, icon("settings"), tr("Właściwości"))
         self.markers = MarkersPanel()
         self.markers.seek_requested.connect(self.seek)
+        self.markers.range_activated.connect(self.activate_marker)
+        self.markers.short_requested.connect(lambda uids: self.short_from_highlights(uids))
+        self.markers.export_requested.connect(self.export_marker_range)
+        self.markers.io_requested.connect(self.io_from_marker)
+        self.markers.short_name = self._sequence_name
         self.side.addTab(self.markers, icon("flag"), tr("Znaczniki"))
         from studio_hd.ui.video.titles_panel import TitlesPanel
         self.titles = TitlesPanel()
@@ -335,6 +341,10 @@ class VideoWorkspace(QWidget):
         V("delete", lambda: self.delete_clips(False), "trash")
         V("ripple_delete", lambda: self.delete_clips(True))
         V("marker", self.add_marker, "flag")
+        V("highlight", self.toggle_highlight, "star")
+        V("save_highlight", self.save_io_highlight)
+        V("short_from_range", lambda: self.short_from_highlights(), "phone")
+        V("batch_export", self.batch_export, "export")
         V("next_marker", lambda: self.jump_marker(1))
         V("prev_marker", lambda: self.jump_marker(-1))
         V("mark_in", lambda: self.set_range_point(0), "in_point")
@@ -410,7 +420,8 @@ class VideoWorkspace(QWidget):
         tb.addWidget(b)
         tb.addSeparator()
         A = self.actions_by_id
-        for aid in ("split", "delete", "unlink", None, "marker", "mark_in", "mark_out", None, "snapping", "linking",
+        for aid in ("split", "delete", "unlink", None, "marker", "highlight", "mark_in", "mark_out", None, "snapping",
+                    "linking",
                     None, "add_text"):
             tb.addSeparator() if aid is None else tb.addAction(A[aid])
         self.shape_btn = QToolButton()
@@ -434,10 +445,10 @@ class VideoWorkspace(QWidget):
     def fill_menu(self, m: QMenu) -> None:
         """Menu „Wideo” w głównym oknie."""
         A = self.actions_by_id
-        for aid in ("export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
+        for aid in ("export", "batch_export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addMenu(self._shape_menu())
-        for aid in ("vertical", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
+        for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
                     "nudge_left", "nudge_right"):
             m.addAction(A[aid])
         m.addSeparator()
@@ -449,8 +460,8 @@ class VideoWorkspace(QWidget):
         m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
         m.addSeparator()
         for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", None, "split", "delete", "ripple_delete",
-                    "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "next_marker",
-                    "prev_marker", "mark_in", "mark_out", "clear_range", None, "prev_edit", "next_edit",
+                    "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "highlight",
+                    "save_highlight", "next_marker", "prev_marker", "mark_in", "mark_out", "clear_range", None, "prev_edit", "next_edit",
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addSeparator()
@@ -526,6 +537,8 @@ class VideoWorkspace(QWidget):
             return
         seq = self.project.sequences[i]
         self.doc = self.docs[seq.uid]
+        self._hl_start = None
+        self.timeline.set_hl_pending(None)
         self.timeline.set_document(self.doc)
         self.markers.set_document(self.doc)
         self.inspector.refresh()
@@ -1163,6 +1176,12 @@ class VideoWorkspace(QWidget):
             m.addAction(icon("trash"), tr("Usuń przejście"), lambda: self.remove_transition(uid))
         elif isinstance(t, tuple) and t[0] == "marker":
             uid = t[1]
+            mk = edit.find_marker(self.seq, uid)
+            m.addAction(icon("phone"), tr("Utwórz Shorta…"), lambda: self.short_from_highlights([uid]))
+            if mk is not None and edit.is_range(mk):
+                m.addAction(icon("export"), tr("Eksportuj zakres…"), lambda: self.export_marker_range(uid))
+                m.addAction(icon("in_point"), tr("Ustaw I/O z zakresu"), lambda: self.io_from_marker(uid))
+            m.addSeparator()
             m.addAction(tr("Zmień nazwę…"), lambda: self.rename_marker(uid))
             m.addAction(icon("trash"), tr("Usuń znacznik"),
                         lambda: self.doc.edit(tr("Usuń znacznik"), lambda: edit.remove_marker(self.seq, uid)))
@@ -1296,6 +1315,184 @@ class VideoWorkspace(QWidget):
         self.set_current(len(self.project.sequences) - 1)
         self.sequences_changed.emit()
         self.status.emit(tr("Utworzono sekwencję pionową: {name}").format(name=seq.name))
+
+    # ================================================================ highlighty i Shortsy seryjnie (etap 8)
+    def _sequence_name(self, uid: str) -> str | None:
+        s = next((x for x in self.project.sequences if x.uid == uid), None) if self.project else None
+        return s.name if s is not None else None
+
+    def toggle_highlight(self) -> None:
+        """H – początek highlightu, drugie H – koniec (w trakcie odtwarzania, bez pauzy)."""
+        if not self.doc:
+            return
+        t = self._t()
+        if self._hl_start is None:
+            self._hl_start = t
+            self.timeline.set_hl_pending(t)
+            self.status.emit(tr("Początek highlightu – naciśnij H jeszcze raz na końcu."))
+            return
+        a, self._hl_start = self._hl_start, None
+        self.timeline.set_hl_pending(None)
+        self.add_highlight(a, t)
+
+    def add_highlight(self, a: int, b: int, name: str = "") -> dict | None:
+        if not self.doc:
+            return None
+        n = sum(1 for m in self.seq.markers if edit.is_range(m)) + 1
+        name = name or tr("Highlight {n}").format(n=n)
+        m = self.doc.edit(tr("Dodaj highlight"), lambda: edit.add_range(self.seq, a, b, name))
+        if m is None:
+            self.status.emit(tr("Highlight musi trwać co najmniej jedną klatkę."))
+        else:
+            s0, s1 = edit.marker_span(m)
+            self.status.emit(tr("Highlight dodany: {name} ({s} s)").format(
+                name=m["name"], s=f"{ticks_to_s(s1 - s0):.1f}".replace(".", ",")))
+        return m
+
+    def save_io_highlight(self) -> dict | None:
+        """Ctrl+H – zakres I/O (precyzyjnie ustawione I i O) jako highlight."""
+        if not self.seq:
+            return None
+        if self.seq.in_point is None and self.seq.out_point is None:
+            self.status.emit(tr("Najpierw ustaw zakres klawiszami I i O."))
+            return None
+        a = self.seq.in_point or 0
+        b = self.seq.out_point if self.seq.out_point is not None else self.seq.duration
+        return self.add_highlight(a, b)
+
+    def _marker(self, uid: str) -> dict | None:
+        return edit.find_marker(self.seq, uid) if self.seq else None
+
+    def activate_marker(self, uid: str) -> None:
+        """Dwuklik na liście: skok głowicy na początek, zakres highlightu jako I/O."""
+        m = self._marker(uid)
+        if m is None:
+            return
+        if edit.is_range(m):
+            self._store_range(*edit.marker_span(m))
+        self.seek(int(m["time"]))
+
+    def io_from_marker(self, uid: str) -> None:
+        m = self._marker(uid)
+        if m is not None and edit.is_range(m):
+            self._store_range(*edit.marker_span(m))
+
+    def export_marker_range(self, uid: str) -> None:
+        m = self._marker(uid)
+        if m is None or not edit.is_range(m):
+            return
+        self._store_range(*edit.marker_span(m))
+        self.export_video()
+
+    def _highlight_targets(self, uids) -> list[str]:
+        """Highlighty do Shorta: podane / zaznaczone na liście, a bez zaznaczenia – zakres pod głowicą."""
+        uids = [u for u in (uids if uids is not None else self.markers.selected_uids()) if self._marker(u)]
+        if not uids and self.seq:
+            t = self._t()
+            uids = [m["uid"] for m in self.seq.markers if edit.is_range(m) and
+                    edit.marker_span(m)[0] <= t < edit.marker_span(m)[1]][:1]
+        return uids
+
+    def short_from_highlights(self, uids: list[str] | None = None) -> list:
+        """„Utwórz Shorta z highlightu”: okno szablonu z zakresem do korekty, jeden albo wszystkie zaznaczone."""
+        if not self.doc or not self.project:
+            return []
+        self._pause()
+        src = self.seq
+        uids = self._highlight_targets(uids)
+        if not uids:
+            QMessageBox.information(self, tr("Utwórz Shorta z highlightu"), tr(
+                "Zaznacz highlight na liście Znaczniki albo ustaw głowicę w jego zakresie. Highlight zaznaczysz "
+                "w trakcie oglądania: H na początku i H na końcu ciekawego momentu."))
+            return []
+        if src.height > src.width:
+            QMessageBox.information(self, tr("Szablon pionowy (Shorts)"),
+                                    tr("Ta sekwencja jest już pionowa. Szablon tworzy wersję 9:16 z sekwencji 16:9."))
+            return []
+        from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
+        from studio_hd.ui.video.layout_dialog import VerticalDialog
+        ranges = []
+        for u in uids:
+            m = self._marker(u)
+            a, b = edit.short_span(src, m)
+            ranges.append({"uid": u, "name": m.get("name") or tr("Short"), "start": ticks_to_s(a),
+                           "end": ticks_to_s(b)})
+        main = self._main_media()
+        dlg = VerticalDialog(src.name, list(BUILTIN_TEXT_STYLES), self, bool(main and main.facecam), ranges=ranges,
+                             duration_s=ticks_to_s(src.duration), warn_s=edit.SHORT_WARN_S)
+        dlg.facecam_requested.connect(lambda: dlg.set_facecam_state(self.edit_facecam() or bool(
+            main and main.facecam)))
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return []
+        kw = dict(facecam_share=dlg.share.value() / 100, bottom_text=dlg.bottom.text().strip(),
+                  title_style=BUILTIN_TEXT_STYLES.get(dlg.style.currentText()), blur_bg=dlg.blur_bg.isChecked(),
+                  top_text=None if dlg.top_from_name.isChecked() else dlg.top.text().strip())
+        if dlg.all_selected:
+            return self.create_shorts(uids, dlg.template.currentData(), **kw)
+        a, b = dlg.span()
+        return self.create_shorts([uids[0]], dlg.template.currentData(), spans=[(s_to_ticks(a), s_to_ticks(b))],
+                                  names=[dlg.name.text().strip()], **kw)
+
+    def create_shorts(self, uids: list[str], template: str, spans: list | None = None, names: list | None = None,
+                      **kw) -> list:
+        """Shortsy 9:16 z highlightów bieżącej sekwencji (kopie klipów); highlight zapamiętuje swojego Shorta."""
+        from studio_hd.video.subseq import short_from_marker
+        src = self.seq
+        created = []
+        for i, u in enumerate(uids):
+            m = self._marker(u)
+            if m is None:
+                continue
+            span = spans[i] if spans else None
+            name = names[i] if names else ""
+            sh = short_from_marker(src, self.project.media, m, template, span, name=name, **kw)
+            if sh.duration <= 0:
+                continue
+            created.append((u, sh))
+        if not created:
+            self.status.emit(tr("Zakres highlightu jest pusty – nie ma z czego zrobić Shorta."))
+            return []
+        for _u, sh in created:
+            self.project.sequences.append(sh)
+            self._add_doc(sh)
+        self.doc.edit(tr("Utwórz Shorta z highlightu"),
+                      lambda: [edit.update_marker(src, u, short=sh.uid) for u, sh in created])
+        self.project.mark_structure_dirty()
+        if len(created) == 1:
+            self.set_current(len(self.project.sequences) - 1)
+            self.status.emit(tr("Utworzono Shorta: {name}").format(name=created[0][1].name))
+        else:
+            self._fill_combo()
+            self.status.emit(tr("Utworzono Shortsy: {n}. Wyeksportujesz je naraz: Wideo → Eksportuj Shortsy…").format(
+                n=len(created)))
+        self.sequences_changed.emit()
+        self.dirty_changed.emit()
+        return [sh for _u, sh in created]
+
+    def batch_export(self, checked: set[str] | None = None, run: bool = True):
+        """„Eksportuj Shortsy…” – sekwencje pionowe projektu naraz."""
+        if not self.project:
+            return None
+        self._pause()
+        from studio_hd.ui.video.batch_export_dialog import BatchExportDialog, vertical_sequences
+        if not vertical_sequences(self.project.sequences):
+            QMessageBox.information(self, tr("Eksportuj Shortsy"), tr(
+                "W projekcie nie ma sekwencji pionowych. Zaznacz highlighty (H … H), a potem użyj „Utwórz Shorta "
+                "z highlightu” albo „Szablon pionowy (Shorts)”."))
+            return None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            dlg = BatchExportDialog(self.project.sequences, self.project.media, self.project.name, self.settings, self,
+                                    checked)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not run:
+            return dlg
+        dlg.exec()
+        if dlg.result is not None:
+            self.status.emit(tr("Wyeksportowano Shortsy: {ok} z {n}.").format(
+                ok=len(dlg.result.of("ok")), n=len(dlg.result.items)))
+        return dlg
 
     def sync_audio(self) -> None:
         """Zaznaczone dwa nagrania (np. gra i osobna kamerka): drugie przesuwa się tak, by dźwięk się pokrył."""

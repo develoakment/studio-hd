@@ -107,6 +107,7 @@ def vertical_sequence(src: Sequence, pool: MediaPool, template: str, name: str =
     for t in src.tracks_of("audio"):
         a = out.add_track("audio", t.name)
         a.muted, a.voice, a.locked = t.muted, t.voice, False
+        a.music, a.solo, a.volume = t.music, t.solo, t.volume
         a.clips = [_copy_clip(c, links) for c in t.sorted_clips()]
     if not out.tracks_of("audio"):
         out.add_track("audio")

@@ -49,7 +49,7 @@ class SequenceDocument(QObject):
     def restore(self, state: dict) -> None:
         """Przywraca stan w tym samym obiekcie Sequence (widoki trzymają do niego referencję)."""
         fresh = Sequence.from_dict(state)
-        for k in ("name", "width", "height", "fps_num", "fps_den", "sample_rate", "markers"):
+        for k in ("name", "width", "height", "fps_num", "fps_den", "sample_rate", "markers", "origin"):
             setattr(self.seq, k, getattr(fresh, k))
         self.seq.tracks[:] = fresh.tracks
         self.changed.emit()

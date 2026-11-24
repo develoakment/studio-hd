@@ -163,7 +163,8 @@ class TimelineCanvas(QWidget):
         self._drop_t: int | None = None
         self._header_hits: list[tuple[QRectF, str, str, str]] = []
         self._missing: dict[str, bool] = {}
-        self._marker_hits: list[tuple[QRectF, str]] = []
+        self._marker_hits: list[tuple[QRectF, str, str]] = []   # (obszar, uid, część: point/start/end/body)
+        self.hl_pending: int | None = None                      # początek highlightu po pierwszym H (etap 8)
         self._kf_hits: list[tuple[QRectF, str, int]] = []       # (obszar, uid klipu, t względem klipu)
         self.kf_sel: tuple[str, int] | None = None             # zaznaczona klatka kluczowa (uid, t)
         self._vol_hits: list[tuple[QRectF, str]] = []           # suwaki głośności ścieżek (obszar, uid ścieżki)
@@ -491,10 +492,19 @@ class TimelineCanvas(QWidget):
         m.exec(gpos)
 
     def _marker_at(self, pos: QPointF) -> str | None:
-        for r, uid in self._marker_hits:
+        hit = self._marker_part(pos)
+        return hit[0] if hit else None
+
+    def _marker_part(self, pos: QPointF) -> tuple[str, str] | None:
+        """Znacznik pod kursorem i część: ``point`` (znacznik), ``start`` / ``end`` (krawędź zakresu), ``body``."""
+        for r, uid, part in reversed(self._marker_hits):         # krawędzie dopisane po pasku – mają pierwszeństwo
             if r.contains(pos):
-                return uid
+                return uid, part
         return None
+
+    def set_hl_pending(self, t: int | None) -> None:
+        self.hl_pending = t
+        self.update(0, 0, self.width(), RULER_H)
 
     def _targets(self, exclude) -> list[int]:
         pts = edit.snap_targets(self.seq, exclude, self.playhead)
@@ -514,10 +524,13 @@ class TimelineCanvas(QWidget):
         self.setFocus()
         left = e.button() == Qt.MouseButton.LeftButton
         if pos.y() < RULER_H and pos.x() >= HEADER_W:
-            mk = self._marker_at(pos)
+            hit = self._marker_part(pos)
+            mk = hit[0] if hit else None
             if mk and left:
+                m = edit.find_marker(self.seq, mk)
                 self.doc.begin()
-                self._drag = {"mode": "marker", "uid": mk, "x0": pos.x(), "moved": False}
+                self._drag = {"mode": "marker", "uid": mk, "part": hit[1], "x0": pos.x(), "moved": False,
+                              "off": self.x_to_t(pos.x()) - int(m["time"]) if hit[1] == "body" else 0}
                 return
             if mk and e.button() == Qt.MouseButton.RightButton:
                 self.context_requested.emit(e.globalPosition().toPoint(), None, None, ("marker", mk))
@@ -734,9 +747,12 @@ class TimelineCanvas(QWidget):
             if abs(pos.x() - d["x0"]) < 3 and not d["moved"]:
                 return
             d["moved"] = True
-            t, hit = self._snap(self.x_to_t(pos.x()), ())
+            t, hit = self._snap(self.x_to_t(pos.x()) - d["off"], ())
             self._snap_line = hit
-            self.doc.preview(lambda: edit.update_marker(self.seq, d["uid"], time=snap_to_frame(t, self.seq.fps)))
+            if d["part"] in ("start", "end"):
+                self.doc.preview(lambda: edit.set_marker_edge(self.seq, d["uid"], d["part"], t))
+            else:
+                self.doc.preview(lambda: edit.move_marker(self.seq, d["uid"], t))
         elif mode == "kf":
             if abs(pos.x() - d["x0"]) < 3 and not d["moved"]:
                 return
@@ -835,7 +851,8 @@ class TimelineCanvas(QWidget):
                 self.doc.commit(tr(names[d["kind"]]))
         elif mode == "marker":
             if d["moved"]:
-                self.doc.commit(tr("Przesuń znacznik"))
+                self.doc.commit(tr("Zmień zakres highlightu") if d["part"] in ("start", "end") else
+                                tr("Przesuń znacznik"))
             else:
                 self.doc.cancel()
                 m = next((m for m in self.seq.markers if m["uid"] == d["uid"]), None)
@@ -1557,7 +1574,43 @@ class TimelineCanvas(QWidget):
             if major and t >= 0:
                 p.drawText(QPointF(x + 3, 12), format_ruler(t, fps, frames))
             k += 1
+        for m in self.seq.markers:                       # highlighty (zakresy): pasek z uchwytami na krawędziach
+            if not edit.is_range(m):
+                continue
+            a, b = edit.marker_span(m)
+            x0, x1 = self.t_to_x(a), self.t_to_x(b)
+            if x1 < HEADER_W - 8 or x0 > w + 8:
+                continue
+            col = QColor(m.get("color") or edit.MARKER_COLORS[1])
+            bar = QRectF(x0, RULER_H - 13, max(2.0, x1 - x0), 9)
+            fill = QColor(col)
+            fill.setAlpha(110 if not m.get("done") else 55)
+            p.setPen(QPen(col, 1))
+            p.setBrush(fill)
+            p.drawRoundedRect(bar, 2, 2)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(col)
+            for gx in (x0, x1):
+                p.drawRect(QRectF(gx - 1.5, RULER_H - 16, 3, 15))
+            if x1 - x0 > 40 and m.get("name"):
+                p.setPen(QColor("#101014"))
+                p.drawText(bar.adjusted(4, -2, -4, 2), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                           p.fontMetrics().elidedText(m["name"], Qt.TextElideMode.ElideRight, int(x1 - x0 - 8)))
+            g = min(5.0, max(2.0, (x1 - x0) / 3))
+            self._marker_hits.append((QRectF(x0, RULER_H - 16, x1 - x0, 16), m["uid"], "body"))
+            self._marker_hits.append((QRectF(x0 - 5, RULER_H - 16, 5 + g, 16), m["uid"], "start"))
+            self._marker_hits.append((QRectF(x1 - g, RULER_H - 16, 5 + g, 16), m["uid"], "end"))
+        if self.hl_pending is not None:                  # H naciśnięte raz – highlight w trakcie zaznaczania
+            x0, x1 = sorted((self.t_to_x(self.hl_pending), self.t_to_x(self.playhead)))
+            col = QColor(edit.MARKER_COLORS[1])
+            p.setPen(QPen(col, 1, Qt.PenStyle.DashLine))
+            fill = QColor(col)
+            fill.setAlpha(60)
+            p.setBrush(fill)
+            p.drawRect(QRectF(x0, RULER_H - 13, max(2.0, x1 - x0), 9))
         for m in self.seq.markers:
+            if edit.is_range(m):
+                continue
             x = self.t_to_x(int(m["time"]))
             if x < HEADER_W - 8 or x > w + 8:
                 continue
@@ -1567,7 +1620,7 @@ class TimelineCanvas(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(col)
             p.drawPolygon(poly)
-            self._marker_hits.append((QRectF(x - 6, RULER_H - 16, 12, 16), m["uid"]))
+            self._marker_hits.append((QRectF(x - 6, RULER_H - 16, 12, 16), m["uid"], "point"))
         p.restore()
 
     def _ruler_step(self, fps: float) -> tuple[float, bool]:

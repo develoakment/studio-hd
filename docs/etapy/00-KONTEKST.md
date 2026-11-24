@@ -4,7 +4,8 @@ Ten plik czyta **każdy nowy czat** przed rozpoczęciem etapu. Razem z plikiem e
 zastępuje historię poprzednich rozmów. Plan ogólny i decyzje: `docs/PLAN-montaz-wideo.md`
 (tabela „Ustalenia” w sekcji 1 jest wiążąca).
 
-Stan na 2026-11-24: etapy 0–7 zrobione (commit etapu 7: „Tryb Wideo, etap 7: przejścia, efekty i kolor”), 212 testów przechodzi.
+Stan na 2026-11-24: etapy 0–8 zrobione (commit etapu 8: „Tryb Wideo, etap 8: highlighty i Shortsy seryjnie”), 229 testów
+przechodzi.
 
 ---
 
@@ -34,13 +35,15 @@ Stan na 2026-11-24: etapy 0–7 zrobione (commit etapu 7: „Tryb Wideo, etap 7:
 - Każdy etap kończy się aktualizacją jego sekcji w `docs/PLAN-montaz-wideo.md` (✅ + co zrobiono +
   liczba testów), tak jak etapy 0–4.
 
-## 3. Architektura (stan po etapie 7)
+## 3. Architektura (stan po etapie 8)
 
 ```
 studio_hd/video/                    (logika, bez widżetów)
   media.py      probe() → MediaInfo (fps, VFR, ścieżki audio z nazwami, obrót, kolor), cache miniatur/fal
   timeline.py   MediaRef/MediaPool, Clip, Track, Sequence; ticki; insert_media/insert_element
-  edit.py       operacje: split, delete (ripple), move, trim, close_gap, znaczniki, snap, remove_track
+  edit.py       operacje: split, delete (ripple), move, trim, close_gap, znaczniki i zakresy (highlighty), snap,
+                remove_track
+  subseq.py     extract_range (fragment sekwencji → nowa sekwencja od 0), short_from_marker (highlight → Short 9:16)
   document.py   SequenceDocument: cofanie przez migawki (edit / edit_merge / begin-preview-commit)
   decoder.py    VideoReader (seek + dekodowanie do przodu, cache klatek), AudioReader, ReaderPool
   compositor.py Compositor.render(seq, t, scale|size) → QImage; direct_frame (szybki eksport); AudioMixer
@@ -64,6 +67,7 @@ studio_hd/video/                    (logika, bez widżetów)
                 ogranicznik, NormalizedSource, odszumianie (Denoiser, build_denoised → FLAC w cache)
   playback.py   Player: RenderWorker (QThread), AudioWorker (QAudioSink), zegar = dźwięk
   export.py     export_sequence (H.264+AAC, wątki, kodery z listy, normalizacja 2-przebiegowa),
+                export_many (kolejka – pomiń bieżący / anuluj wszystko, raport, unique_path „ (2)”),
                 export_audio (WAV / MP3 po rozszerzeniu), prepare_denoise, measure_mix
 studio_hd/ui/video/
   workspace.py      VideoWorkspace – cały tryb: akcje, menu, pasek, panele boczne, wstawianie
@@ -74,7 +78,10 @@ studio_hd/ui/video/
   titles_panel.py   zakładka „Tytuły” – napis z animacją jednym kliknięciem
   fx_browser.py     zakładki „Przejścia” i „Efekty” – kafelki z miniaturą, przeciąganie (FX_MIME) i klik
   fx_inspector.py   grupy Właściwości: Przejście, Efekty (lista + parametry), Kolor (preset + 12 suwaków)
-  export_dialog.py, layout_dialog.py, markers_panel.py, keymap.py (skróty Filmora/Camtasia), visuals.py
+  export_dialog.py  VideoExportDialog + ExportSettings (wspólny widżet ustawień jakości), ExportRunner
+  batch_export_dialog.py  „Eksportuj Shortsy…” – wiele sekwencji pionowych, wzorzec nazwy, postęp, raport
+  markers_panel.py  Znaczniki i highlighty: kolumny, filtr zakresów, menu (Short, eksport zakresu, I/O, gotowe)
+  layout_dialog.py, keymap.py (skróty Filmora/Camtasia), visuals.py
 ```
 
 Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd/ui/*.py`.
@@ -110,6 +117,12 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
   Kolejność `seq.tracks`: rysowanie od dołu do góry według `visible_at`.
 - `Sequence`: rozmiar, fps (`fps_num/fps_den`), `sample_rate`, ścieżki, `markers` (lista dictów
   `{"uid","time","name","color","note"}`), `in_point/out_point`.
+- Etap 8: znacznik z `"end"` = **highlight** (zakres [time, end); brak = punkt), `"short"` = uid sekwencji Shorta,
+  `"done"` = opublikowany. Odczyt przez `edit.is_range / marker_span / find_marker`, zmiany `edit.add_range /
+  update_marker(end=None → punkt) / set_marker_edge / move_marker`. Ripple delete i „Zamknij lukę” na
+  `edit.main_track(seq)` przesuwają znaczniki. `Sequence.origin = {"seq", "seq_name", "marker", "name", "start",
+  "end"}` – Short z highlightu (nazwy plików przy eksporcie seryjnym). Short = **kopia** klipów
+  (`subseq.extract_range` tnie przez `edit.split`), nie sekwencja zagnieżdżona.
 - Etap 7: `trans_in = {"kind", "dur", "dir"}` na **prawym** klipie cięcia (dwa przylegające klipy jednej
   ścieżki); okno `[cut − dur/2, cut − dur/2 + dur)`, długość ≤ krótszy klip. Brak materiału za cięciem =
   stopklatka (`timemap.src_time(c, t, extend=True)`), długość filmu się nie zmienia. Operacje w `edit.py`
@@ -129,6 +142,8 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - `Clip.to_dict/from_dict` robią **deepcopy props** (od etapu 4) – zmiany w miejscu są bezpieczne.
 - `restore()` podmienia `seq.tracks[:]` w tym samym obiekcie (widoki trzymają referencję) – nowe pola
   `Sequence` dopisz do listy w `restore()`.
+- Od etapu 8 `Sequence.to_dict/from_dict` robią **deepcopy znaczników** (wcześniej zmiana znacznika w miejscu nie
+  trafiała do historii). Zakres I/O nie jest w historii cofania (jak w Filmorze).
 
 ### 3.4 Kompozytor, podgląd, eksport
 - `Compositor.render` skaluje malarza i rysuje w pikselach sekwencji; dla każdej ścieżki **jeden** (najwyższy)
@@ -176,11 +191,16 @@ Tryb Grafika (stary kod) jest w `studio_hd/canvas`, `studio_hd/core`, `studio_hd
 - Etap 7: zaznaczone przejście na osi – `timeline.trans_sel` (uid prawego klipu); Właściwości pokazują wtedy tylko
   grupę *Przejście*, Delete usuwa przejście. Upuszczenie kafelka (`FX_MIME`) → `timeline.fx_dropped` →
   `ws._on_fx_drop`. W testach nie zamykaj okna `w.close()` po zmianach – otwiera pytanie o zapis i test wisi.
+- Etap 8: skróty **H** (`highlight` – początek/koniec, stan `ws._hl_start`, pasek `timeline.hl_pending`),
+  **Ctrl+H** (`save_highlight` – I/O jako highlight). Shortsy: `ws.short_from_highlights(uids)` (okno) →
+  `ws.create_shorts(uids, template, spans, names, **kw)` (bez okna – do testów); `ws.batch_export(run=False)`
+  zwraca okno bez `exec`. Trafienia znaczników na linijce: `timeline._marker_part(pos)` → (uid, point/start/end/body).
+  Okno eksportu i eksport seryjny dzielą `export_dialog.ExportSettings` – nowe ustawienie jakości dodawaj tam.
 - Styl kodu: komentarze i docstringi po polsku, krótkie; `from __future__ import annotations`.
 
 ## 4. Testy i sprawdzanie
 
-- `python -m pytest -q` (ok. 5–13 min, 212 testów po etapie 7). Pełny zestaw uruchamiaj w tle i zapisuj log do
+- `python -m pytest -q` (ok. 5–13 min, 229 testów po etapie 8). Pełny zestaw uruchamiaj w tle i zapisuj log do
   pliku: `python -m pytest -q -p no:cacheprovider > log 2>&1`.
 - `tests/conftest.py` ustawia tymczasowe `STUDIOHD_DATA` i `STUDIOHD_NO_AUDIO=1`.
   **Nigdy nie dotykaj prawdziwej biblioteki użytkownika** – skrypty poza testami też ustawiają

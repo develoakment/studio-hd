@@ -93,6 +93,119 @@ class ExportRunner(QObject):
             self.thread.join(wait)
 
 
+class ExportSettings(QWidget):
+    """Wspólne ustawienia eksportu (okno jednego filmu i eksport seryjny): rozdzielczość, jakość, koder, limit
+    rozmiaru, normalizacja głośności i szacowany rozmiar."""
+
+    changed = Signal()
+
+    def __init__(self, size: tuple[int, int], fps, settings: QSettings, parent=None):
+        super().__init__(parent)
+        self.size_wh, self.fps = (int(size[0]), int(size[1])), fps
+        form = QFormLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.form = form
+        self.res = QComboBox()
+        w0, h0 = self.size_wh
+        self.res.addItem(tr("Jak sekwencja") + f" – {w0}×{h0}", None)
+        for hh in (2160, 1440, 1080, 720):
+            if hh < min(w0, h0):
+                w, h = self._size_for(hh)
+                self.res.addItem(f"{w}×{h}", hh)
+        set_tip(self.res, "Rozdzielczość pliku")
+        form.addRow(tr("Rozdzielczość"), self.res)
+        from studio_hd.ui.video.workspace import fps_label
+        form.addRow(tr("Klatki na sekundę"), QLabel(f"{fps_label(fps)} " + tr("(jak sekwencja)")))
+
+        self.quality = QComboBox()
+        for q in E.QUALITIES:
+            self.quality.addItem(tr(E.QUALITY_LABELS[q]), q)
+        self.quality.setCurrentIndex(max(0, self.quality.findData(settings.value("video/quality", "high"))))
+        set_tip(self.quality, "Jakość eksportu")
+        form.addRow(tr("Jakość"), self.quality)
+
+        self.encoder = QComboBox()
+        self.names = E.available_encoders()
+        best = self.names[0] if self.names else None
+        self.encoder.addItem(tr("Automatycznie") + (f" – {E.ENCODER_BY_NAME[best].label}" if best else ""), None)
+        for n in self.names:
+            self.encoder.addItem(tr(E.ENCODER_BY_NAME[n].label), n)
+        set_tip(self.encoder, "Koder wideo")
+        form.addRow(tr("Koder"), self.encoder)
+
+        lim_row = QHBoxLayout()
+        self.limit_on = QCheckBox(tr("Limit rozmiaru pliku"))
+        set_tip(self.limit_on, "Limit rozmiaru pliku wideo")
+        self.limit = QDoubleSpinBox()
+        self.limit.setRange(1, 100_000)
+        self.limit.setDecimals(0)
+        self.limit.setSuffix(" MB")
+        lim = float(settings.value("video/limit_mb", 0) or 0)
+        self.limit.setValue(lim or 500)
+        self.limit_on.setChecked(lim > 0)
+        self.limit.setEnabled(lim > 0)
+        self.limit_on.toggled.connect(self.limit.setEnabled)
+        lim_row.addWidget(self.limit_on)
+        lim_row.addWidget(self.limit)
+        lim_row.addStretch(1)
+        form.addRow("", lim_row)
+        self.estimate = QLabel()
+        self.estimate.setStyleSheet("color:#9a9aab;")
+        self.estimate.setWordWrap(True)
+        form.addRow(tr("Szacowany rozmiar"), self.estimate)
+        form.addRow(tr("Dźwięk"), QLabel("AAC 192 kb/s, 48 kHz " + tr("stereo")))
+        self.normalize = QCheckBox(tr("Normalizuj głośność (−14 LUFS)"))
+        set_tip(self.normalize, "Normalizuj głośność (−14 LUFS)")
+        self.normalize.setChecked(str(settings.value("video/normalize", "1")) not in ("0", "false", "False"))
+        form.addRow("", self.normalize)
+        for w in (self.res, self.quality):
+            w.currentIndexChanged.connect(self.changed)
+        self.limit_on.toggled.connect(self.changed)
+        self.limit.valueChanged.connect(self.changed)
+        self.widgets = [self.res, self.quality, self.encoder, self.limit_on, self.limit, self.normalize]
+        if not self.names:
+            self.estimate.setText(tr("Nie znaleziono działającego kodera H.264."))
+
+    def _size_for(self, height: int | None) -> tuple[int, int]:
+        return E.output_size(Sequence("", "", self.size_wh[0], self.size_wh[1]), height)
+
+    def output_size(self) -> tuple[int, int]:
+        return self._size_for(self.res.currentData())
+
+    def limit_mb(self) -> float:
+        return self.limit.value() if self.limit_on.isChecked() else 0.0
+
+    def apply(self, job: E.ExportJob) -> E.ExportJob:
+        """Ustawienia z okna → zadanie eksportu."""
+        job.height, job.quality, job.encoder = self.res.currentData(), self.quality.currentData(), \
+            self.encoder.currentData()
+        job.limit_mb, job.normalize = self.limit_mb(), self.normalize.isChecked()
+        return job
+
+    def update_estimate(self, seconds: float, files: int = 1) -> None:
+        """Szacowany rozmiar dla ``seconds`` filmu (z limitem – limit × liczba plików)."""
+        if not self.names:
+            return
+        w, h = self.output_size()
+        lim = self.limit_mb()
+        est = int(lim * 1_000_000 * files) if lim else \
+            E.estimate_bytes(w, h, float(self.fps), seconds, self.quality.currentData())
+        txt = ("≤ " if lim else "≈ ") + _fmt_size(est) + f"  ·  {format_duration(seconds)}"
+        if not lim:
+            txt += "  ·  " + tr("przybliżony – zależy od treści")
+        self.estimate.setText(txt)
+
+    def remember(self, settings: QSettings) -> None:
+        settings.setValue("video/quality", self.quality.currentData())
+        settings.setValue("video/normalize", "1" if self.normalize.isChecked() else "0")
+
+    def set_enabled(self, on: bool) -> None:
+        for w in self.widgets:
+            w.setEnabled(on)
+        if on:
+            self.limit.setEnabled(self.limit_on.isChecked())
+
+
 class VideoExportDialog(QDialog):
     def __init__(self, seq: Sequence, pool: MediaPool, project_name: str, settings: QSettings, parent=None):
         super().__init__(parent)
@@ -132,64 +245,15 @@ class VideoExportDialog(QDialog):
             self.range.setCurrentIndex(1)
         set_tip(self.range, "Zakres eksportu")
         form.addRow(tr("Zakres"), self.range)
-
-        self.res = QComboBox()
-        short = min(seq.width, seq.height)
-        self.res.addItem(tr("Jak sekwencja") + f" – {seq.width}×{seq.height}", None)
-        for hh in (2160, 1440, 1080, 720):
-            if hh < short:
-                w, h = E.output_size(seq, hh)
-                self.res.addItem(f"{w}×{h}", hh)
-        set_tip(self.res, "Rozdzielczość pliku")
-        form.addRow(tr("Rozdzielczość"), self.res)
-        from studio_hd.ui.video.workspace import fps_label
-        form.addRow(tr("Klatki na sekundę"), QLabel(f"{fps_label(seq.fps)} " + tr("(jak sekwencja)")))
-
-        self.quality = QComboBox()
-        for q in E.QUALITIES:
-            self.quality.addItem(tr(E.QUALITY_LABELS[q]), q)
-        self.quality.setCurrentIndex(max(0, self.quality.findData(settings.value("video/quality", "high"))))
-        set_tip(self.quality, "Jakość eksportu")
-        form.addRow(tr("Jakość"), self.quality)
-
-        self.encoder = QComboBox()
-        names = E.available_encoders()
-        best = names[0] if names else None
-        self.encoder.addItem(tr("Automatycznie") + (f" – {E.ENCODER_BY_NAME[best].label}" if best else ""), None)
-        for n in names:
-            self.encoder.addItem(tr(E.ENCODER_BY_NAME[n].label), n)
-        set_tip(self.encoder, "Koder wideo")
-        form.addRow(tr("Koder"), self.encoder)
-
-        lim_row = QHBoxLayout()
-        self.limit_on = QCheckBox(tr("Limit rozmiaru pliku"))
-        set_tip(self.limit_on, "Limit rozmiaru pliku wideo")
-        self.limit = QDoubleSpinBox()
-        self.limit.setRange(1, 100_000)
-        self.limit.setDecimals(0)
-        self.limit.setSuffix(" MB")
-        lim = float(settings.value("video/limit_mb", 0) or 0)
-        self.limit.setValue(lim or 500)
-        self.limit_on.setChecked(lim > 0)
-        self.limit.setEnabled(lim > 0)
-        self.limit_on.toggled.connect(self.limit.setEnabled)
-        lim_row.addWidget(self.limit_on)
-        lim_row.addWidget(self.limit)
-        lim_row.addStretch(1)
-        form.addRow("", lim_row)
-        self.estimate = QLabel()
-        self.estimate.setStyleSheet("color:#9a9aab;")
-        form.addRow(tr("Szacowany rozmiar"), self.estimate)
-        form.addRow(tr("Dźwięk"), QLabel("AAC 192 kb/s, 48 kHz " + tr("stereo")))
-        self.normalize = QCheckBox(tr("Normalizuj głośność (−14 LUFS)"))
-        set_tip(self.normalize, "Normalizuj głośność (−14 LUFS)")
-        self.normalize.setChecked(str(settings.value("video/normalize", "1")) not in ("0", "false", "False"))
-        form.addRow("", self.normalize)
         lay.addLayout(form)
-        for w in (self.range, self.res, self.quality):
-            w.currentIndexChanged.connect(self._update_estimate)
-        self.limit_on.toggled.connect(self._update_estimate)
-        self.limit.valueChanged.connect(self._update_estimate)
+        self.opts = ExportSettings((seq.width, seq.height), seq.fps, settings)
+        self.res, self.quality, self.encoder = self.opts.res, self.opts.quality, self.opts.encoder
+        self.limit_on, self.limit, self.estimate = self.opts.limit_on, self.opts.limit, self.opts.estimate
+        self.normalize = self.opts.normalize
+        names = self.opts.names
+        lay.addWidget(self.opts)
+        self.range.currentIndexChanged.connect(self._update_estimate)
+        self.opts.changed.connect(self._update_estimate)
 
         self.progress_box = QWidget()
         pl = QVBoxLayout(self.progress_box)
@@ -224,8 +288,7 @@ class VideoExportDialog(QDialog):
         btns.addWidget(self.b_export)
         btns.addWidget(self.b_close)
         lay.addLayout(btns)
-        self._form_widgets = [self.path, self.range, self.res, self.quality, self.encoder, self.limit_on, self.limit, self.b_browse,
-                              self.normalize]
+        self._form_widgets = [self.path, self.range, self.b_browse]
         self._update_estimate()
         if not names:
             self.b_export.setEnabled(False)
@@ -242,21 +305,11 @@ class VideoExportDialog(QDialog):
 
     def job(self) -> E.ExportJob:
         a, b = self.span()
-        return E.ExportJob(self.seq, self.pool, self.path.text().strip(), a, b, self.res.currentData(),
-                           self.quality.currentData(), self.encoder.currentData(),
-                           self.limit.value() if self.limit_on.isChecked() else 0.0,
-                           normalize=self.normalize.isChecked())
+        return self.opts.apply(E.ExportJob(self.seq, self.pool, self.path.text().strip(), a, b))
 
     def _update_estimate(self, *_a) -> None:
         a, b = self.span()
-        secs = ticks_to_s(b - a)
-        w, h = E.output_size(self.seq, self.res.currentData())
-        lim = self.limit.value() if self.limit_on.isChecked() else 0
-        est = E.estimate_bytes(w, h, float(self.seq.fps), secs, self.quality.currentData(), lim)
-        txt = ("≤ " if lim else "≈ ") + _fmt_size(est) + f"  ·  {format_duration(secs)}"
-        if not lim:
-            txt += "  ·  " + tr("przybliżony – zależy od treści")
-        self.estimate.setText(txt)
+        self.opts.update_estimate(ticks_to_s(b - a))
 
     def _browse(self) -> None:
         p, _ = QFileDialog.getSaveFileName(self, tr("Eksport wideo"), self.path.text(), "MP4 (*.mp4)")
@@ -277,10 +330,10 @@ class VideoExportDialog(QDialog):
                 self, tr("Eksport wideo"), tr("Plik już istnieje. Zastąpić go?")) != QMessageBox.StandardButton.Yes:
             return
         self.settings.setValue("video/export_dir", str(Path(path).parent))
-        self.settings.setValue("video/quality", self.quality.currentData())
-        self.settings.setValue("video/normalize", "1" if self.normalize.isChecked() else "0")
+        self.opts.remember(self.settings)
         for w in self._form_widgets:
             w.setEnabled(False)
+        self.opts.set_enabled(False)
         self.b_export.setEnabled(False)
         self.b_folder.setVisible(False)
         self.b_open.setVisible(False)
@@ -304,7 +357,7 @@ class VideoExportDialog(QDialog):
     def _finish_ui(self) -> None:
         for w in self._form_widgets:
             w.setEnabled(True)
-        self.limit.setEnabled(self.limit_on.isChecked())
+        self.opts.set_enabled(True)
         self.b_export.setEnabled(True)
         self.b_close.setText(tr("Zamknij"))
 

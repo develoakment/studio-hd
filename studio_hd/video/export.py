@@ -440,3 +440,95 @@ def export_audio_wav(seq: Sequence, pool: MediaPool, path: str, tracks: set[str]
                      progress=None) -> str:
     """Zgodność z etapem 3: eksport do WAV."""
     return export_audio(seq, pool, path, tracks, start, end, cancel, progress)
+
+
+# ---------------------------------------------------------------- eksport seryjny (etap 8)
+
+def unique_path(path: str | Path, taken: set[str] | None = None) -> str:
+    """Ścieżka bez nadpisywania: „nazwa.mp4”, „nazwa (2).mp4”, … (zajęte na dysku albo w ``taken``)."""
+    p = Path(path)
+    taken = {str(Path(t)).lower() for t in (taken or ())}
+    cand, n = p, 1
+    while cand.exists() or str(cand).lower() in taken:
+        n += 1
+        cand = p.with_name(f"{p.stem} ({n}){p.suffix}")
+    return str(cand)
+
+
+class _AnyEvent:
+    """``is_set`` prawdziwe, gdy ustawiono którekolwiek ze zdarzeń (anuluj bieżący / anuluj wszystko)."""
+
+    def __init__(self, *events):
+        self.events = [e for e in events if e is not None]
+
+    def is_set(self) -> bool:
+        return any(e.is_set() for e in self.events)
+
+
+@dataclass
+class BatchItem:
+    job: ExportJob
+    status: str = "pending"                 # pending | ok | failed | cancelled | skipped
+    result: ExportResult | None = None
+    error: str = ""
+
+    @property
+    def name(self) -> str:
+        return Path(self.job.path).name
+
+
+@dataclass
+class BatchResult:
+    items: list[BatchItem]
+    cancelled: bool = False                 # przerwane „Anuluj wszystko”
+    seconds: float = 0.0
+
+    def of(self, status: str) -> list[BatchItem]:
+        return [i for i in self.items if i.status == status]
+
+
+def export_many(jobs: list[ExportJob], progress=None, cancel: threading.Event | None = None,
+                skip: threading.Event | None = None, stage=None, started=None) -> BatchResult:
+    """Eksport wielu sekwencji po kolei (koder sprzętowy i tak jest jeden).
+
+    ``progress(i, n, klatka, wszystkie, eta_s, kl/s)`` i ``stage(i, n, tekst, ułamek)`` – postęp bieżącego pliku,
+    ``started(i, n, ścieżka)`` – początek pliku. ``skip`` – anuluje bieżący plik i przechodzi do następnego,
+    ``cancel`` – przerywa całość (pozostałe dostają status „skipped”). Pliki nie są nadpisywane – kolizja nazwy
+    (na dysku albo w kolejce) dopisuje „ (2)”. Niedokończony plik jest usuwany. Błąd jednego pliku nie przerywa
+    pozostałych – powód trafia do raportu.
+    """
+    t0 = time.perf_counter()
+    items = [BatchItem(j) for j in jobs]
+    out = BatchResult(items)
+    taken: set[str] = set()
+    n = len(items)
+    for i, it in enumerate(items):
+        if cancel is not None and cancel.is_set():
+            out.cancelled = True
+            for rest in items[i:]:
+                rest.status = "skipped"
+            break
+        if skip is not None:
+            skip.clear()
+        it.job.path = unique_path(it.job.path, taken)
+        taken.add(it.job.path)
+        if started is not None:
+            started(i, n, it.job.path)
+        prog = (lambda *a, i=i: progress(i, n, *a)) if progress is not None else None
+        stg = (lambda text, frac, i=i: stage(i, n, text, frac)) if stage is not None else None
+        try:
+            it.result = export_sequence(it.job, prog, _AnyEvent(cancel, skip), stg)
+            it.status = "ok"
+        except ExportCancelled:
+            it.status = "cancelled"
+            if cancel is not None and cancel.is_set():
+                out.cancelled = True
+                for rest in items[i + 1:]:
+                    rest.status = "skipped"
+                break
+        except ExportError as e:
+            it.status, it.error = "failed", str(e)
+        except Exception as e:  # noqa: BLE001 – raport zamiast przerwania serii
+            it.status, it.error = "failed", f"{type(e).__name__}: {e}"
+    out.seconds = time.perf_counter() - t0
+    return out

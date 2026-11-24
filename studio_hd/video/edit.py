@@ -114,6 +114,7 @@ def delete(seq: Sequence, uids, ripple: bool = False, linked: bool = True) -> in
     targets = with_linked(seq, uids, linked)
     removed = 0
     before = trans_pairs(seq)
+    ref = main_track(seq)
     for track in seq.tracks:
         if track.locked:
             continue
@@ -126,6 +127,8 @@ def delete(seq: Sequence, uids, ripple: bool = False, linked: bool = True) -> in
             for c in track.clips:
                 shift = sum(g.duration for g in gone if g.end <= c.start)
                 c.start -= shift
+            if track is ref:                     # znaczniki idą za materiałem głównej ścieżki (etap 8)
+                _ripple_markers(seq, [(g.start, g.end) for g in gone])
     fix_transitions(seq, before)
     return removed
 
@@ -143,6 +146,8 @@ def close_gap(seq: Sequence, track_uid: str, t: int) -> int:
     if nxt is None:
         return 0
     gap = nxt.start - prev_end
+    if track is main_track(seq):
+        _ripple_markers(seq, [(prev_end, nxt.start)])
     for c in clips:
         if c.start >= nxt.start:
             c.start -= gap
@@ -334,6 +339,7 @@ def snap_targets(seq: Sequence, exclude=(), playhead: int | None = None) -> list
     if playhead is not None:
         pts.add(playhead)
     pts.update(int(m["time"]) for m in seq.markers)
+    pts.update(int(m["end"]) for m in seq.markers if is_range(m))
     return sorted(pts)
 
 
@@ -348,13 +354,63 @@ def snap(value: int, targets: list[int], tolerance: int) -> tuple[int, int | Non
 
 # ---------------------------------------------------------------- znaczniki
 
-def add_marker(seq: Sequence, t: int, name: str = "", color: str | None = None) -> dict:
+MARKER_FIELDS = ("time", "end", "name", "color", "note", "short", "done")
+POINT_BEFORE_S, POINT_AFTER_S = 20.0, 10.0      # Short ze znacznika punktowego: 20 s przed, 10 s po
+SHORT_WARN_S = 60.0                             # dłuższy zakres – ostrzeżenie (klasyczny Short ≤ 60 s)
+
+
+def add_marker(seq: Sequence, t: int, name: str = "", color: str | None = None, end: int | None = None,
+               note: str = "") -> dict:
+    """Znacznik punktowy albo – z ``end`` – zakres (highlight) [t, end)."""
     t = snap_to_frame(max(0, t), seq.fps)
     m = {"uid": new_uid(), "time": t, "name": name or f"Znacznik {len(seq.markers) + 1}",
-         "color": color or MARKER_COLORS[0], "note": ""}
+         "color": color or MARKER_COLORS[0], "note": note}
+    if end is not None:
+        end = snap_to_frame(int(end), seq.fps)
+        if end - t >= _min_len(seq):
+            m["end"] = end
     seq.markers.append(m)
     seq.markers.sort(key=lambda x: x["time"])
     return m
+
+
+def add_range(seq: Sequence, start: int, end: int, name: str = "", color: str | None = None,
+              note: str = "") -> dict | None:
+    """Highlight [start, end) (kolejność dowolna); krótszy niż klatka – None."""
+    a, b = sorted((int(start), int(end)))
+    a = snap_to_frame(max(0, a), seq.fps)
+    b = snap_to_frame(b, seq.fps)
+    if b - a < _min_len(seq):
+        return None
+    n = sum(1 for m in seq.markers if is_range(m)) + 1
+    return add_marker(seq, a, name or f"Highlight {n}", color or MARKER_COLORS[1], b, note)
+
+
+def is_range(m: dict) -> bool:
+    return m.get("end") is not None and int(m["end"]) > int(m["time"])
+
+
+def marker_span(m: dict) -> tuple[int, int]:
+    """(początek, koniec) zakresu; dla punktu – (czas, czas)."""
+    t = int(m["time"])
+    return (t, int(m["end"])) if is_range(m) else (t, t)
+
+
+def find_marker(seq: Sequence, uid: str) -> dict | None:
+    return next((m for m in seq.markers if m["uid"] == uid), None)
+
+
+def short_span(seq: Sequence, m: dict, before: float = POINT_BEFORE_S, after: float = POINT_AFTER_S) -> tuple[int, int]:
+    """Zakres Shorta dla znacznika: zakres jak jest, punkt – ``before`` s przed i ``after`` s po (w granicach filmu)."""
+    if is_range(m):
+        a, b = marker_span(m)
+    else:
+        t = int(m["time"])
+        a, b = t - s_to_ticks(before), t + s_to_ticks(after)
+    dur = seq.duration
+    a = snap_to_frame(max(0, a), seq.fps)
+    b = snap_to_frame(min(b, dur) if dur > 0 else b, seq.fps)
+    return a, max(a, b)
 
 
 def remove_marker(seq: Sequence, uid: str) -> None:
@@ -362,10 +418,81 @@ def remove_marker(seq: Sequence, uid: str) -> None:
 
 
 def update_marker(seq: Sequence, uid: str, **fields) -> None:
+    """Zmiana pól znacznika. ``end=None`` zamienia zakres w punkt, ``short=None`` / ``done=False`` usuwa pole."""
     for m in seq.markers:
-        if m["uid"] == uid:
-            m.update({k: v for k, v in fields.items() if k in ("time", "name", "color", "note")})
+        if m["uid"] != uid:
+            continue
+        for k, v in fields.items():
+            if k not in MARKER_FIELDS:
+                continue
+            if k in ("end", "short") and v is None or k == "done" and not v:
+                m.pop(k, None)
+            elif k == "done":
+                m[k] = True
+            else:
+                m[k] = int(v) if k in ("time", "end") else v
+        if "end" in m and int(m["end"]) - int(m["time"]) < _min_len(seq):
+            m.pop("end", None)
     seq.markers.sort(key=lambda x: x["time"])
+
+
+def set_marker_edge(seq: Sequence, uid: str, edge: str, t: int) -> None:
+    """Przeciąganie krawędzi zakresu (``edge`` = "start" | "end"); zakres ma co najmniej jedną klatkę."""
+    m = find_marker(seq, uid)
+    if m is None or not is_range(m):
+        return
+    a, b = marker_span(m)
+    t = snap_to_frame(max(0, int(t)), seq.fps)
+    ml = _min_len(seq)
+    if edge == "start":
+        m["time"] = min(t, b - ml)
+    else:
+        m["end"] = max(t, a + ml)
+    seq.markers.sort(key=lambda x: x["time"])
+
+
+def move_marker(seq: Sequence, uid: str, t: int) -> None:
+    """Przesuwa znacznik (zakres w całości – długość bez zmian) tak, by zaczynał się w ``t``."""
+    m = find_marker(seq, uid)
+    if m is None:
+        return
+    a, b = marker_span(m)
+    rng = is_range(m)
+    t = snap_to_frame(max(0, int(t)), seq.fps)
+    m["time"] = t
+    if rng:
+        m["end"] = t + (b - a)
+    seq.markers.sort(key=lambda x: x["time"])
+
+
+def _ripple_markers(seq: Sequence, spans: list[tuple[int, int]]) -> None:
+    """Po usunięciu fragmentów ``spans`` (z zamknięciem luki) znaczniki za nimi idą w lewo razem z materiałem;
+    znacznik w środku usuniętego fragmentu trafia na miejsce cięcia, zakres się skraca."""
+    spans = sorted(spans)
+    if not spans:
+        return
+
+    def mp(t: int) -> int:
+        shift = 0
+        for a, b in spans:
+            if t >= b:
+                shift += b - a
+            elif t > a:
+                return a - shift
+        return t - shift
+    for m in seq.markers:
+        a, b = marker_span(m)
+        m["time"] = mp(a)
+        if is_range(m):
+            m["end"] = mp(b)
+            if m["end"] - m["time"] < _min_len(seq):
+                m.pop("end", None)
+    seq.markers.sort(key=lambda x: x["time"])
+
+
+def main_track(seq: Sequence) -> Track | None:
+    """Ścieżka „materiału”, za którą idą znaczniki: pierwsza ścieżka wideo z klipami, inaczej pierwsza z klipami."""
+    return next((t for t in seq.tracks_of("video") if t.clips), None) or next((t for t in seq.tracks if t.clips), None)
 
 
 # ---------------------------------------------------------------- ścieżki

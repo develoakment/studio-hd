@@ -331,10 +331,39 @@ nasycenie, ekspozycja, temperatura, odcień, cz-b, sepia, winieta, wyostrzenie, 
   (np. macierz na YUV albo w wątkach), szybsze rozmyte tło w podglądzie, podgląd przejścia po najechaniu kafelka.
 - Testy: `test_video_fx.py` (28); cały zestaw 212.
 
-### Etap 8 – Highlighty i Shortsy seryjnie (≈1,5 tyg.)
-- Znaczniki z etapu 2 → **lista zakresów** (początek/koniec, nazwa, kolor, notatka).
-- „Utwórz Shorta z zakresu” – nowa sekwencja 9:16 z wybranym szablonem.
-- Eksport wielu Shortsów naraz.
+### Etap 8 – Highlighty i Shortsy seryjnie ✅ zrobiony 2026-11-24
+Ustalenia z początku etapu: **H** = początek highlightu, drugie **H** = koniec (w trakcie odtwarzania, bez pauzy),
+**Ctrl+H** = zakres I/O jako highlight, M zostaje znacznikiem punktowym; Short ze znacznika punktowego = 20 s przed
+i 10 s po, ostrzeżenie powyżej 60 s (bez blokowania); pliki `<sekwencja> – <highlight>.mp4` we wspólnym folderze,
+bez nadpisywania; Short to **kopia** klipów w chwili utworzenia (bez odświeżania po zmianie źródła).
+- ✅ **Zakresy znaczników**: `"end"` w znaczniku (brak = punkt, stare projekty bez zmian), `"short"` (uid sekwencji
+  z Shorta), `"done"`. `edit.add_range / set_marker_edge / move_marker / short_span / marker_span`. Ripple delete
+  i „Zamknij lukę” na głównej ścieżce obrazu przesuwają znaczniki razem z materiałem (w usuniętym fragmencie – na
+  miejsce cięcia, zakres się skraca).
+- ✅ **Wycinanie** (`video/subseq.py`): `extract_range` – kopia sekwencji cięta w granicach zakresu operacją
+  `edit.split` (czas źródła, prędkość, klatki kluczowe, animacje, przejścia w jednym miejscu), nowe uid i klucze
+  połączeń, znaczniki z zakresu przesunięte. `short_from_marker` → `vertical_sequence`, nazwa i napis u góry =
+  nazwa highlightu, `Sequence.origin` pamięta źródło i highlight.
+- ✅ **Panel Znaczniki**: kolumny kolor / nazwa / początek / długość / notatka / Short, filtr „Tylko zakresy”,
+  wielokrotne zaznaczenie, menu (Utwórz Shorta, Eksportuj zakres, Ustaw I/O z zakresu, kolor, Gotowe, usuń),
+  dwuklik = skok + I/O. Na linijce osi highlight to kolorowy pasek z nazwą; krawędzie przeciągane, środek przesuwa
+  cały zakres; po pierwszym H widać rosnący pasek.
+- ✅ **Okno szablonu** z polami zakresu (korekta, ostrzeżenie > 60 s), „Napis u góry = nazwa highlightu” i przyciskiem
+  „Utwórz dla wszystkich zaznaczonych”.
+- ✅ **Eksport seryjny**: `export.export_many` (po kolei, „Pomiń bieżący” i „Anuluj wszystko”, raport ok / błąd /
+  pominięty, `unique_path` dopisuje „ (2)”), okno `ui/video/batch_export_dialog.py` (lista sekwencji pionowych,
+  folder, wzorzec nazwy, wspólny widżet ustawień `ExportSettings` wydzielony z okna eksportu).
+- Poprawka przy okazji: `Sequence.to_dict` kopiował znaczniki płytko – zmiana znacznika w miejscu (nazwa, kolor)
+  nie trafiała do historii cofania. Teraz głęboka kopia.
+- Sprawdzone na nagraniu 1080p60 (24,6 min): 5 highlightów (15–40 s, jeden przez cięcie z przejściem), Shortsy
+  z obu szablonów (napisy + rozmyte tło, kamerka), eksport seryjny NVENC z normalizacją – 5 plików 1080×1920,
+  6,8–14,3 MB, liczba klatek zgodna co do klatki; pierwsze i ostatnie klatki obejrzane (napis = nazwa highlightu,
+  czarna ostatnia klatka „Boss” = ściemnienie w samym nagraniu). Szybkość bez obciążenia: Short z rozmytym tłem
+  ~39 kl/s (30 s filmu w 47 s), bez tła / z kamerką ~52–54 kl/s (render 8–16 ms/kl.; reszta to konwersja,
+  koder i pomiar głośności).
+- Na później: szybszy eksport rozmytego tła (rozmycie w mniejszej rozdzielczości), odświeżanie Shorta po zmianie
+  źródła (sekwencje zagnieżdżone – etap 9), podgląd miniatur highlightów na liście.
+- Testy: `test_video_highlights.py` (17); cały zestaw 229.
 
 ### Etap 9 – Długie filmy YouTube (≈2 tyg.)
 - Wydajność przy 2-godzinnym materiale i ~20-minutowym filmie z setkami cięć, zagnieżdżone sekwencje,

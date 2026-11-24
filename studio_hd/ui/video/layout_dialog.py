@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
-                               QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from studio_hd.i18n import tr
 from studio_hd.ui.tips import set_tip
@@ -123,15 +123,29 @@ class FacecamDialog(QDialog):
 
 
 class VerticalDialog(QDialog):
-    """Wybór szablonu pionowego dla nowej sekwencji 9:16 utworzonej z bieżącej."""
+    """Wybór szablonu pionowego dla nowej sekwencji 9:16 utworzonej z bieżącej – całej albo z highlightu.
+
+    ``ranges`` (etap 8): highlighty [{"uid", "name", "start", "end"}] w sekundach; pierwszy można poprawić
+    w polach „Zakres”, przycisk „Utwórz dla wszystkich zaznaczonych” robi Shorta z każdego (jeden szablon).
+    """
 
     facecam_requested = Signal()
 
-    def __init__(self, source_name: str, styles: list[str], parent=None, has_facecam: bool = False):
+    def __init__(self, source_name: str, styles: list[str], parent=None, has_facecam: bool = False,
+                 ranges: list[dict] | None = None, duration_s: float = 0.0, warn_s: float = 60.0):
         super().__init__(parent)
         self.setWindowTitle(tr("Szablon pionowy (Shorts)"))
+        self.ranges = list(ranges or [])
+        self.all_selected = False
+        self.warn_s = warn_s
         form = QFormLayout(self)
-        form.addRow(QLabel(tr("Nowa sekwencja 1080×1920 z sekwencji „{name}”.").format(name=source_name)))
+        if self.ranges:
+            r0 = self.ranges[0]
+            head = tr("Short 1080×1920 z highlightu „{name}”.").format(name=r0["name"]) if len(self.ranges) == 1 else                 tr("Shortsy 1080×1920 z {n} zaznaczonych highlightów (np. „{name}”).").format(
+                    n=len(self.ranges), name=r0["name"])
+            form.addRow(QLabel(head))
+        else:
+            form.addRow(QLabel(tr("Nowa sekwencja 1080×1920 z sekwencji „{name}”.").format(name=source_name)))
         self.template = QComboBox()
         for k, label in TEMPLATES.items():
             self.template.addItem(tr(label), k)
@@ -165,16 +179,68 @@ class VerticalDialog(QDialog):
         self.blur_bg.setChecked(True)
         set_tip(self.blur_bg, "Rozmyte tło zamiast czarnych pasów")
         form.addRow(self.blur_bg)
-        self.name = QLineEdit(tr("{name} – Shorts").format(name=source_name))
+        self.top_from_name = QCheckBox(tr("Napis u góry = nazwa highlightu"))
+        set_tip(self.top_from_name, "Napis u góry = nazwa highlightu")
+        self.top_from_name.toggled.connect(lambda on: self.top.setEnabled(not on))
+        self.range_start = QDoubleSpinBox()
+        self.range_end = QDoubleSpinBox()
+        for sp, key in ((self.range_start, "Początek zakresu Shorta"), (self.range_end, "Koniec zakresu Shorta")):
+            sp.setDecimals(2)
+            sp.setSingleStep(0.5)
+            sp.setRange(0.0, max(0.01, duration_s))
+            sp.setSuffix(" s")
+            set_tip(sp, key)
+            sp.valueChanged.connect(self._range_info)
+        self.range_len = QLabel()
+        if self.ranges:
+            form.addRow(self.top_from_name)
+            self.top_from_name.setChecked(True)
+            self.top.setText(self.ranges[0]["name"])
+            self.range_start.setValue(self.ranges[0]["start"])
+            self.range_end.setValue(self.ranges[0]["end"])
+            row = QHBoxLayout()
+            row.addWidget(self.range_start)
+            row.addWidget(QLabel("–"))
+            row.addWidget(self.range_end)
+            row.addWidget(self.range_len, 1)
+            form.addRow(tr("Zakres"), row)
+            self._range_info()
+        self.name = QLineEdit(self.ranges[0]["name"] if self.ranges else
+                              tr("{name} – Shorts").format(name=source_name))
         form.addRow(tr("Nazwa"), self.name)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Utwórz"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
+        self.b_all = None
+        if len(self.ranges) > 1:
+            self.b_all = QPushButton(tr("Utwórz dla wszystkich zaznaczonych ({n})").format(n=len(self.ranges)))
+            set_tip(self.b_all, "Utwórz dla wszystkich zaznaczonych")
+            self.b_all.clicked.connect(self._accept_all)
+            form.addRow(self.b_all)
         form.addRow(bb)
         self._rows = form
         self.template.currentIndexChanged.connect(self._sync)
         self._sync()
+
+    def _accept_all(self) -> None:
+        self.all_selected = True
+        self.accept()
+
+    def span(self) -> tuple[float, float]:
+        """Poprawiony zakres pierwszego highlightu (sekundy)."""
+        a, b = self.range_start.value(), self.range_end.value()
+        return (a, b) if b > a else (b, a)
+
+    def _range_info(self, *_a) -> None:
+        a, b = self.span()
+        txt = f"{b - a:.1f} s".replace(".", ",")
+        if b - a > self.warn_s:
+            self.range_len.setText(txt + "  ·  " + tr("ponad 60 s – za długi na klasycznego Shorta"))
+            self.range_len.setStyleSheet("color:#ffb020;")
+        else:
+            self.range_len.setText(txt)
+            self.range_len.setStyleSheet("color:#9a9aab;")
 
     def set_facecam_state(self, ok: bool) -> None:
         self.cam_state.setText(tr("ustawiona") if ok else tr("domyślnie: prawy górny róg"))
@@ -187,6 +253,7 @@ class VerticalDialog(QDialog):
             if lab is not None:
                 lab.setVisible(cam)
         self.blur_bg.setVisible(not cam)
+        self.top_from_name.setVisible(not cam and bool(self.ranges))
         for w in (self.top, self.bottom, self.style):
             w.setVisible(not cam)
             lab = self._rows.labelForField(w)
