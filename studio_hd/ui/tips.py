@@ -20,7 +20,8 @@ _SHAPE = "Kształt do rysowania: przeciągnij na płótnie (Shift = zachowaj pro
 
 TIPS: dict[str, str] = {
     # --- plik
-    "Nowy projekt": "Tworzy nowy projekt: wybierasz format (YouTube, rolka, post…) albo gotowy layout.",
+    "Nowy projekt": "Tworzy nowy projekt: najpierw wybierasz tryb (Grafika albo Wideo), potem format – miniatury, "
+                    "posty i layouty albo format sekwencji filmu.",
     "Otwórz": "Otwiera zapisany projekt Studio-HD (.shd).",
     "Otwórz projekt": "Otwiera zapisany projekt Studio-HD (.shd).",
     "Zapisz": "Zapisuje projekt do pliku .shd razem z użytymi obrazami.",
@@ -178,6 +179,13 @@ TIPS: dict[str, str] = {
     "Przywróć": "Przywraca projekt z autozapisu (np. po awarii programu).",
     "Odrzuć": "Usuwa ten autozapis.",
     "Utwórz": "Tworzy nowy projekt o podanym własnym rozmiarze.",
+    # --- okno startowe (etap 13)
+    "Wstecz": "Wraca do wyboru trybu (Grafika / Wideo). Klawisz Esc działa tak samo.",
+    "Dopasuj do nagrania": "Sekwencja przyjmie rozmiar i liczbę klatek pierwszego nagrania, które wstawisz na oś "
+                           "czasu – najprostszy wybór dla nagrań z OBS.",
+    "Sekwencja w tym formacie": "Tworzy projekt Trybu Wideo z sekwencją w tym formacie. Rozmiar i liczbę klatek "
+                                "zmienisz później w ustawieniach sekwencji.",
+    "Utwórz sekwencję": "Tworzy projekt Trybu Wideo z sekwencją o podanym rozmiarze i liczbie klatek na sekundę.",
     "Dodaj pliki": "Dodaje obrazy do listy do przetworzenia.",
     "Wyczyść": "Czyści listę plików.",
     "Przetwórz": "Przetwarza wszystkie pliki z listy i zapisuje je w folderze wyjściowym.",
@@ -563,7 +571,8 @@ class _TipFilter(QObject):
                     QToolTip.showText(ev.globalPos(), text, obj, obj.actionGeometry(a))
                     return True
                 return False
-            if isinstance(obj, QWidget) and (isinstance(obj, QAbstractButton) or obj.property("format_key")):
+            if isinstance(obj, QWidget) and (isinstance(obj, QAbstractButton) or obj.property("format_key")
+                                            or obj.property("start_card")):
                 text = describe(obj)
                 if text:
                     QToolTip.showText(ev.globalPos(), text, obj)

@@ -1,77 +1,184 @@
 """Okna dialogowe: ekran startowy, eksport, warianty, podgląd w feedzie, ustawienia, narzędzia."""
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSpinBox,
+                               QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from studio_hd.core.formats import FORMATS, get_format
-from studio_hd.core.project import read_preview
+from studio_hd.core.project import read_mode
 from studio_hd.i18n import LANGUAGES, tr
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.ui.layouts_gallery import LayoutsGallery
 from studio_hd.ui.theme import ACCENTS
+from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import SliderSpin, hint
 
 
 # ---------------------------------------------------------------- start screen
-class _FormatCard(QFrame):
+def _shape_pixmap(w: int, h: int, size: int = 70) -> QPixmap:
+    """Prostokąt w proporcjach formatu (karty formatów Grafiki i sekwencji)."""
+    s = (size - 10) / max(1, w, h)
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QColor("#7c5cff"))
+    p.setBrush(QColor(124, 92, 255, 50))
+    rw, rh = w * s, h * s
+    p.drawRoundedRect(QRectF((size - rw) / 2, (size - rh) / 2, rw, rh), 4, 4)
+    p.end()
+    return pm
+
+
+def _is_activate_key(e) -> bool:
+    return e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
+
+
+class _SizeCard(QFrame):
+    """Karta formatu: kształt proporcji (albo ikona), nazwa i rozmiar. Klik / Enter → ``clicked(key)``."""
     clicked = Signal(str)
 
-    def __init__(self, key: str):
+    def __init__(self, key: str, title: str, detail: str, w: int = 0, h: int = 0, icon_name: str = ""):
         super().__init__()
         self.key = key
-        f = FORMATS[key]
         self.setObjectName("Card")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFixedSize(150, 150)
-        self.setProperty("format_key", key)
         lay = QVBoxLayout(self)
         lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
         shape = QLabel()
-        s = 60 / max(f.w, f.h)
-        pm = QPixmap(70, 70)
-        pm.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QColor("#7c5cff"))
-        p.setBrush(QColor(124, 92, 255, 50))
-        w, h = f.w * s, f.h * s
-        p.drawRoundedRect(QRectF((70 - w) / 2, (70 - h) / 2, w, h), 4, 4)
-        p.end()
-        shape.setPixmap(pm)
+        shape.setPixmap(pixmap(icon_name, "#7c5cff", 44) if icon_name else _shape_pixmap(w, h))
         shape.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        shape.setMinimumHeight(70)
+        shape.setStyleSheet("background:transparent;")
         lay.addWidget(shape)
-        n = QLabel(tr(f.name))
+        n = QLabel(title)
         n.setWordWrap(True)
         n.setAlignment(Qt.AlignmentFlag.AlignCenter)
         n.setStyleSheet("font-weight:600;background:transparent;")
         lay.addWidget(n)
-        d = QLabel(f"{f.w} × {f.h}")
+        d = QLabel(detail)
         d.setObjectName("Hint")
+        d.setWordWrap(True)
         d.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        d.setStyleSheet("background:transparent;")
         lay.addWidget(d)
 
     def mousePressEvent(self, e):
         self.clicked.emit(self.key)
 
+    def keyPressEvent(self, e):
+        if _is_activate_key(e):
+            self.clicked.emit(self.key)
+            return
+        super().keyPressEvent(e)
+
+
+class _FormatCard(_SizeCard):
+    """Format Grafiki (``core/formats.FORMATS``)."""
+
+    def __init__(self, key: str):
+        f = FORMATS[key]
+        super().__init__(key, tr(f.name), f"{f.w} × {f.h}", f.w, f.h)
+        self.setProperty("format_key", key)
+
+
+class _ModeCard(QFrame):
+    """Duża karta trybu w pierwszym kroku okna startowego."""
+    clicked = Signal(str)
+
+    def __init__(self, mode: str, icon_name: str, title: str, sub: str, tip: str):
+        super().__init__()
+        self.mode = mode
+        self.setObjectName("ModeCard")
+        self.setProperty("start_card", True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFixedSize(290, 190)
+        set_tip(self, tip)
+        lay = QVBoxLayout(self)
+        lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.setSpacing(6)
+        ic = QLabel()
+        ic.setPixmap(pixmap(icon_name, "#7c5cff", 56))
+        ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ic.setStyleSheet("background:transparent;")
+        lay.addWidget(ic)
+        t = QLabel(title)
+        t.setObjectName("Heading")
+        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        t.setStyleSheet("background:transparent;")
+        lay.addWidget(t)
+        s = QLabel(sub)
+        s.setObjectName("Hint")
+        s.setWordWrap(True)
+        s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        s.setStyleSheet("background:transparent;")
+        lay.addWidget(s)
+
+    def mousePressEvent(self, e):
+        self.clicked.emit(self.mode)
+
+    def keyPressEvent(self, e):
+        if _is_activate_key(e):
+            self.clicked.emit(self.mode)
+            return
+        super().keyPressEvent(e)
+
+
+def _video_preset_title(label: str) -> str:
+    """„YouTube 16:9 – 1080p 60 kl/s” → „YouTube 16:9” (rozmiar i kl/s są w drugim wierszu karty)."""
+    return tr(label).split(" – ")[0]
+
 
 class StartDialog(QDialog):
-    """Zwraca wynik w atrybutach: action ('new'|'layout'|'open'|'recover'), payload."""
+    """Okno startowe w dwóch krokach: tryb (Grafika / Wideo) → format.
 
-    def __init__(self, recent: list[str], autosaves: list[dict], parent=None):
+    Wynik w atrybutach ``action`` ('new' | 'layout' | 'open' | 'recover' | 'discard_recover') i ``payload``.
+    Dla 'new': ``{"mode": "graphics", "format": k, "w"?, "h"?}`` albo
+    ``{"mode": "video", "seq": {"w", "h", "fps": "60/1", "name"} | None (= dopasuj do nagrania), "name"}``.
+    """
+
+    SIZES = {"mode": (760, 500), "graphics": (1080, 720), "video": (600, 560)}
+    RECENT_COUNT = 5
+
+    def __init__(self, recent: list[str], autosaves: list[dict], parent=None, settings=None,
+                 modes: dict[str, str] | None = None):
         super().__init__(parent)
         self.setWindowTitle("Studio-HD")
-        self.resize(1080, 720)
         self.action = None
         self.payload = None
+        self.settings = settings if settings is not None else getattr(parent, "settings", None)
+        self.modes = modes or {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(26, 22, 26, 18)
+        self.stack = QStackedWidget()
+        lay.addWidget(self.stack, 1)
+        self.pages = {"mode": self._mode_page(recent, autosaves), "graphics": self._graphics_page(),
+                      "video": self._video_page()}
+        for pg in self.pages.values():
+            self.stack.addWidget(pg)
+        self.step = "mode"
+        self._fit_pages("mode")
+        self.resize(*self.SIZES["mode"])
+        last = str(self.settings.value("start/mode", "graphics")) if self.settings is not None else "graphics"
+        self._focus = self.mode_cards.get(last, self.mode_cards["graphics"])
+        self._focus.setFocus()
+
+    # ------------------------------------------------------------ krok 1 – tryb
+    def _mode_page(self, recent, autosaves) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
         head = QHBoxLayout()
         logo = QLabel()
         logo.setPixmap(pixmap("sparkles", "#7c5cff", 34))
@@ -79,7 +186,7 @@ class StartDialog(QDialog):
         t = QLabel("Studio-HD")
         t.setObjectName("Heading")
         head.addWidget(t)
-        sub = QLabel(tr("Miniatury i grafiki social media"))
+        sub = QLabel(tr("Miniatury, grafiki i montaż wideo"))
         sub.setObjectName("Hint")
         head.addWidget(sub)
         head.addStretch(1)
@@ -102,16 +209,74 @@ class StartDialog(QDialog):
             db.clicked.connect(lambda: self._done("discard_recover", a))
             hb.addWidget(db)
             lay.addWidget(bar)
+        lay.addWidget(self._title(tr("Co chcesz zrobić?")))
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        row.addStretch(1)
+        self.mode_cards: dict[str, _ModeCard] = {}
+        for mode, ic, title, sub_, tip in (
+                ("graphics", "image", tr("Grafika"), tr("Miniatury YouTube, posty, banery"), "Tryb Grafika"),
+                ("video", "film", tr("Wideo"), tr("Montaż nagrań z gier, filmy i Shortsy"), "Tryb Wideo")):
+            c = _ModeCard(mode, ic, title, sub_, tip)
+            c.clicked.connect(self.choose_mode)
+            self.mode_cards[mode] = c
+            row.addWidget(c)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.recent_list = QListWidget()
+        self.recent_list.setIconSize(QSize(18, 18))
+        for path in [p for p in recent if Path(p).exists()][:self.RECENT_COUNT]:
+            mode = self.modes.get(path) or read_mode(path) or "graphics"
+            when = datetime.fromtimestamp(Path(path).stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+            li = QListWidgetItem(icon("film" if mode == "video" else "image"), f"{Path(path).stem}    ·    {when}")
+            li.setData(Qt.ItemDataRole.UserRole, path)
+            li.setData(Qt.ItemDataRole.UserRole + 1, mode)
+            li.setToolTip(path + "\n" + (tr("Tryb Wideo") if mode == "video" else tr("Tryb Grafika")))
+            self.recent_list.addItem(li)
+        self.recent_list.itemActivated.connect(lambda li: self._done("open", li.data(Qt.ItemDataRole.UserRole)))
+        rows = max(1, self.recent_list.count())
+        self.recent_list.setFixedHeight(min(rows, self.RECENT_COUNT) * 26 + 8)
+        rec_title = self._title(tr("Ostatnie projekty"))
+        lay.addWidget(rec_title)
+        lay.addWidget(self.recent_list)
+        rec_title.setVisible(self.recent_list.count() > 0)
+        self.recent_list.setVisible(self.recent_list.count() > 0)
+        lay.addStretch(1)
+        return page
+
+    # ------------------------------------------------------------ krok 2 – Grafika
+    def _step_head(self, title: str, sub: str) -> QHBoxLayout:
+        head = QHBoxLayout()
+        back = QPushButton("← " + tr("Wstecz"))
+        set_tip(back, "Wstecz")
+        back.clicked.connect(self.back)
+        head.addWidget(back)
+        head.addSpacing(10)
+        t = QLabel(title)
+        t.setObjectName("Heading")
+        head.addWidget(t)
+        s = QLabel(sub)
+        s.setObjectName("Hint")
+        head.addWidget(s)
+        head.addStretch(1)
+        return head
+
+    def _graphics_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(self._step_head(tr("Grafika"), tr("Wybierz format albo gotowy layout")))
         tabs = QTabWidget()
-        # --- nowy
         new = QWidget()
         nv = QVBoxLayout(new)
         nv.addWidget(self._title(tr("Wybierz format")))
         grid = QGridLayout()
         grid.setSpacing(12)
+        self.format_cards: dict[str, _FormatCard] = {}
         for n, key in enumerate(FORMATS):
             c = _FormatCard(key)
-            c.clicked.connect(lambda k: self._done("new", {"format": k}))
+            c.clicked.connect(lambda k: self._done("new", {"mode": "graphics", "format": k}))
+            self.format_cards[key] = c
             grid.addWidget(c, n // 5, n % 5)
         nv.addLayout(grid)
         cust = QHBoxLayout()
@@ -122,42 +287,156 @@ class StartDialog(QDialog):
             s.setValue(v)
             cust.addWidget(s)
         cb = QPushButton(tr("Utwórz"))
-        cb.clicked.connect(lambda: self._done("new", {"format": "custom", "w": self.cw.value(), "h": self.ch.value()}))
+        cb.clicked.connect(lambda: self._done("new", {"mode": "graphics", "format": "custom",
+                                                      "w": self.cw.value(), "h": self.ch.value()}))
         cust.addWidget(cb)
         cust.addStretch(1)
         nv.addLayout(cust)
         nv.addStretch(1)
-        tabs.addTab(new, icon("new"), tr("Nowy projekt"))
-        # --- layouty
+        tabs.addTab(new, icon("new"), tr("Format"))
         gal = LayoutsGallery(compact=False)
         gal.apply_requested.connect(lambda lt, _m: self._done("layout", lt))
         tabs.addTab(gal, icon("layout"), tr("Z layoutu"))
-        # --- ostatnie
-        rec = QListWidget()
-        rec.setViewMode(QListWidget.ViewMode.IconMode)
-        rec.setIconSize(QSize(240, 135))
-        rec.setGridSize(QSize(260, 180))
-        rec.setResizeMode(QListWidget.ResizeMode.Adjust)
-        rec.setMovement(QListWidget.Movement.Static)
-        for path in recent:
-            if not Path(path).exists():
-                continue
-            data = read_preview(path)
-            pm = QPixmap()
-            if data:
-                pm.loadFromData(data)
-            li = QListWidgetItem(Path(path).stem)
-            if not pm.isNull():
-                from PySide6.QtGui import QIcon
-                li.setIcon(QIcon(pm))
-            li.setData(Qt.ItemDataRole.UserRole, path)
-            li.setToolTip(path)
-            rec.addItem(li)
-        rec.itemDoubleClicked.connect(lambda li: self._done("open", li.data(Qt.ItemDataRole.UserRole)))
-        tabs.addTab(rec, icon("open"), tr("Ostatnie projekty"))
-        if recent and any(Path(p).exists() for p in recent):
-            tabs.setCurrentIndex(0)
         lay.addWidget(tabs, 1)
+        return page
+
+    # ------------------------------------------------------------ krok 2 – Wideo
+    def _video_page(self) -> QWidget:
+        from studio_hd.video.formats import FPS_CHOICES, SEQ_PRESETS, fps_label
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        lay.addLayout(self._step_head(tr("Wideo"), tr("Wybierz format sekwencji")))
+        lay.addWidget(self._title(tr("Format sekwencji")))
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        self.seq_cards: dict[str, _SizeCard] = {}
+        cards = [_SizeCard("match", tr("Dopasuj do nagrania"), tr("rozmiar i kl/s pierwszego wstawionego pliku"),
+                           icon_name="magic")]
+        set_tip(cards[0], "Dopasuj do nagrania")
+        for i, (label, w, h, fps) in enumerate(SEQ_PRESETS):
+            c = _SizeCard(str(i), _video_preset_title(label), f"{w}×{h} · {fps_label(fps)} " + tr("kl/s"), w, h)
+            set_tip(c, "Sekwencja w tym formacie")
+            cards.append(c)
+        for n, c in enumerate(cards):
+            c.setProperty("start_card", True)
+            c.clicked.connect(self._video_done)
+            self.seq_cards[c.key] = c
+            grid.addWidget(c, n // 3, n % 3)
+        gl = QHBoxLayout()
+        gl.addLayout(grid)
+        gl.addStretch(1)
+        lay.addLayout(gl)
+        form = QFormLayout()
+        self.seq_name = QLineEdit()
+        self.seq_name.setPlaceholderText(tr("Sekwencja 1"))
+        self.seq_name.setMaximumWidth(320)
+        form.addRow(tr("Nazwa sekwencji"), self.seq_name)
+        cust = QHBoxLayout()
+        self.vw, self.vh = QSpinBox(), QSpinBox()
+        for s, v in ((self.vw, 1920), (self.vh, 1080)):
+            s.setRange(16, 7680)
+            s.setSingleStep(2)
+            s.setValue(v)
+        cust.addWidget(self.vw)
+        cust.addWidget(QLabel("×"))
+        cust.addWidget(self.vh)
+        self.vfps = QComboBox()
+        for label, v in FPS_CHOICES:
+            self.vfps.addItem(label, v)
+        self.vfps.setCurrentIndex(self.vfps.count() - 1)          # 60
+        cust.addWidget(self.vfps)
+        cust.addWidget(QLabel(tr("kl/s")))
+        vb = QPushButton(tr("Utwórz"))
+        set_tip(vb, "Utwórz sekwencję")
+        vb.clicked.connect(lambda: self._video_done("custom"))
+        cust.addWidget(vb)
+        cust.addStretch(1)
+        form.addRow(tr("Własny rozmiar:"), cust)
+        lay.addLayout(form)
+        lay.addStretch(1)
+        return page
+
+    def _video_done(self, key: str) -> None:
+        from studio_hd.video.formats import SEQ_PRESETS, fps_text
+        name = self.seq_name.text().strip() or tr("Sekwencja 1")
+        if key == "match":
+            seq = None
+        else:
+            if key == "custom":
+                w, h, fps = self.vw.value(), self.vh.value(), self.vfps.currentData()
+            else:
+                _label, w, h, fps = SEQ_PRESETS[int(key)]
+            seq = {"w": int(w), "h": int(h), "fps": fps_text(fps), "name": name}
+        self._done("new", {"mode": "video", "seq": seq, "name": name})
+
+    # ------------------------------------------------------------ przejścia
+    def choose_mode(self, mode: str) -> None:
+        """Krok 1 → krok 2 wybranego trybu (zapamiętany na następny start)."""
+        if self.settings is not None:
+            self.settings.setValue("start/mode", mode)
+        self._go(mode)
+
+    def back(self) -> None:
+        self._go("mode")
+
+    def _go(self, step: str) -> None:
+        self.step = step
+        self.stack.setCurrentWidget(self.pages[step])
+        self._fit_pages(step)
+        self.resize(*self.SIZES[step])
+        self._recenter()
+        if step == "mode":
+            self._focus = self.mode_cards.get(self._last_mode(), self.mode_cards["graphics"])
+        elif step == "video":
+            self._focus = self.seq_cards["match"]
+        else:
+            self._focus = next(iter(self.format_cards.values()))
+        self._focus.setFocus()
+
+    def _fit_pages(self, step: str) -> None:
+        """Minimalny rozmiar okna liczony tylko z bieżącego kroku (ukryte strony stosu go nie powiększają)."""
+        for k, pg in self.pages.items():
+            pol = QSizePolicy.Policy.Preferred if k == step else QSizePolicy.Policy.Ignored
+            pg.setSizePolicy(pol, pol)
+        self.stack.updateGeometry()
+        self.layout().invalidate()
+        self.layout().activate()                  # nowe minimum od razu – inaczej resize() trzyma stare
+
+    def _last_mode(self) -> str:
+        return str(self.settings.value("start/mode", "graphics")) if self.settings is not None else "graphics"
+
+    def _recenter(self) -> None:
+        if not self.isVisible():
+            return
+        par = self.parentWidget()
+        if par is not None and par.isVisible():
+            center = par.window().frameGeometry().center()
+        else:
+            scr = self.screen()
+            if scr is None:
+                return
+            center = scr.availableGeometry().center()
+        fg = self.frameGeometry()
+        fg.moveCenter(center)
+        scr = self.screen()
+        if scr is not None:                       # nie wychodź poza ekran
+            ag = scr.availableGeometry()
+            fg.moveLeft(max(ag.left(), min(fg.left(), ag.right() - fg.width())))
+            fg.moveTop(max(ag.top(), min(fg.top(), ag.bottom() - fg.height())))
+        self.move(fg.topLeft())
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._focus.setFocus()
+
+    def keyPressEvent(self, e):
+        # Esc w kroku 2 wraca do wyboru trybu (w kroku 1 zamyka okno)
+        if e.key() == Qt.Key.Key_Escape and self.step != "mode":
+            self.back()
+            return
+        super().keyPressEvent(e)
 
     def _title(self, t: str) -> QLabel:
         lb = QLabel(t)

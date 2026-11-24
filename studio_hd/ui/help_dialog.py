@@ -17,8 +17,10 @@ from studio_hd.ui.video.keymap import KEYS, SCHEMES, keys_for
 
 # Pierwsze kroki: (tytuł, treść) – treść może zawierać {skrót:id} zamieniane na klawisz bieżącego schematu
 FIRST_STEPS = [
-    ("Tryb Wideo", "Przełącz tryb przyciskiem „Tryb Wideo” na pasku u góry. Projekt .shd jest wspólny: miniatury "
-                   "i filmy zapisują się w jednym pliku, a nagrania są tylko linkowane (nie kopiowane)."),
+    ("Tryb Wideo", "Po uruchomieniu wybierz „Wideo” w oknie powitalnym, a potem format sekwencji (najprościej "
+                   "„Dopasuj do nagrania”). W trakcie pracy tryb przełączysz przyciskiem „Tryb Wideo” na pasku "
+                   "u góry. Projekt .shd jest wspólny: miniatury i filmy zapisują się w jednym pliku, a nagrania "
+                   "są tylko linkowane (nie kopiowane)."),
     ("Nagranie na osi czasu", "Zaimportuj nagranie z OBS do biblioteki („Importuj do biblioteki”) i przeciągnij je na "
                               "oś czasu. Pierwsze nagranie ustawia rozmiar i liczbę klatek sekwencji. Każda ścieżka "
                               "dźwięku z OBS (gra, mikrofon, Discord) trafia na osobną ścieżkę audio."),

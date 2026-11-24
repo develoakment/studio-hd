@@ -136,15 +136,23 @@ def run_app(supervised: bool) -> int:
             raise RuntimeError("Testowy błąd uruchamiania (STUDIOHD_CRASH_TEST=startup)")
         win = MainWindow()
         crash_handler.set_main_window(win)
-        win.show()
         ctx.set_phase("running")
+        # raport poprzedniej awarii – przed oknem powitalnym (okno główne jeszcze ukryte → bez rodzica)
         crash_handler.report_previous_crash()
         if crash_test:
             _schedule_crash_test(crash_test)
         if len(sys.argv) > 1 and sys.argv[1].lower().endswith(".shd"):
-            win.open_path(sys.argv[1])
+            win.show()
+            if not win.open_path(sys.argv[1]) and win.project is None and not win.start():
+                win.hide()
+                ctx.finish(0)
+                return 0
+        elif not win.start():          # okno powitalne zamknięte bez wyboru = wyjście z programu (etap 13)
+            log.info("Okno powitalne zamknięte – koniec")
+            ctx.finish(0)
+            return 0
         else:
-            win.start()
+            win.show()                 # okno główne dopiero po wyborze trybu i formatu
     except Exception:
         crash_handler.startup_failed(*sys.exc_info())
         ctx.finish(EXIT_STARTUP_FAILED)

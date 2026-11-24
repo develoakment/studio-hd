@@ -121,7 +121,7 @@ def english(monkeypatch):
 def test_runtime_texts_have_english(qapp, tmp_path, english):
     """Teksty składane w locie (nazwy, etykiety z tabel) w działającym oknie: Grafika, Tryb Wideo z klipem,
     okna eksportu, rozdziałów, ustawień, pomocy i „O programie”."""
-    from studio_hd.ui.dialogs import SettingsDialog
+    from studio_hd.ui.dialogs import SettingsDialog, StartDialog
     from studio_hd.ui.help_dialog import AboutDialog, HelpDialog
     from studio_hd.ui.main_window import SHORTCUTS_HELP
     from studio_hd.ui.video.chapters_dialog import ChaptersDialog
@@ -143,6 +143,11 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     ws.timeline.grab()
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
                SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, "camtasia", "video", w), AboutDialog("x", "y", w)]
+    start = StartDialog([], [{"name": "x"}], w, settings=w.settings)   # okno startowe – oba kroki (etap 13)
+    for step in ("mode", "graphics", "video"):
+        start._go(step)
+        start.grab()
+    dialogs.append(start)
     for d in dialogs:
         if d is not None:
             d.grab()

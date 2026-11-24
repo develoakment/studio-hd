@@ -48,6 +48,9 @@ from studio_hd.ui.widgets import ColorButton, SliderSpin, push_recent_color
 log = logging.getLogger(__name__)
 
 ITEMS_MIME = "application/x-studiohd-items"
+# komunikat powitalny na pasku stanu – zależnie od trybu, w którym program wystartował (etap 13)
+WELCOME = {"graphics": "Witaj w Studio-HD! Przeciągnij zdjęcie na płótno albo wybierz layout po lewej.",
+           "video": "Przeciągnij nagranie na oś czasu albo zaimportuj je do biblioteki."}
 EXPORT_BTN_CSS = ("QToolButton{background:#7c5cff;color:white;font-weight:600;padding:5px 12px;}"
                   "QToolButton:hover{background:#8f74ff;}")
 
@@ -468,7 +471,6 @@ class MainWindow(QMainWindow):
         sb.addPermanentWidget(self.size_label)
         sb.addPermanentWidget(self.pos_label)
         sb.addPermanentWidget(self.zoom_label)
-        sb.showMessage(tr("Witaj w Studio-HD! Przeciągnij zdjęcie na płótno albo wybierz layout po lewej."), 8000)
 
     def _apply_settings(self):
         s = self.settings
@@ -592,34 +594,69 @@ class MainWindow(QMainWindow):
         self._build_options(tool)
 
     # ================================================================ project
-    def start(self):
-        recent = self._recent()
-        dlg = StartDialog(recent, pending_autosaves(), self)
-        ok = dlg.exec()
-        if not ok or dlg.action is None:
-            self.set_project(Project(tr("Bez tytułu"), [new_artboard_data("yt_thumb", master=True)]))
-            return
-        self._handle_start(dlg.action, dlg.payload)
+    def start(self) -> bool:
+        """Okno powitalne (tryb → format). False = zamknięte bez wyboru (przy uruchamianiu: wyjście z programu)."""
+        while True:
+            parent = self if self.isVisible() else None     # przed pokazaniem okna głównego – własne okno w pasku zadań
+            dlg = StartDialog(self._recent(), pending_autosaves(), parent, settings=self.settings,
+                              modes=self._recent_modes())
+            if not dlg.exec() or dlg.action is None:
+                return False
+            if self._handle_start(dlg.action, dlg.payload):
+                return True
+            # nie udało się otworzyć projektu albo odrzucono autozapis – okno powitalne jeszcze raz
 
-    def _handle_start(self, action, payload):
+    def _handle_start(self, action, payload) -> bool:
+        """Wykonuje wybór z okna startowego. True = jest nowy projekt."""
         if action == "new":
-            d = new_artboard_data(payload["format"], payload.get("w"), payload.get("h"), master=True)
-            self.set_project(Project(tr("Bez tytułu"), [d]))
-        elif action == "layout":
+            if payload.get("mode") == "video":
+                self._new_video_project(payload)
+            else:
+                d = new_artboard_data(payload["format"], payload.get("w"), payload.get("h"), master=True)
+                self.set_project(Project(tr("Bez tytułu"), [d]))
+                self.set_mode("graphics")
+            self._welcome()
+            return True
+        if action == "layout":
             self.set_project(Project(tr(payload["name"]), [layout_to_artboard(payload)]))
-        elif action == "open":
-            self.open_path(payload)
-        elif action in ("recover", "discard_recover"):
+            self.set_mode("graphics")
+            self._welcome()
+            return True
+        if action == "open":
+            return self.open_path(payload)
+        if action in ("recover", "discard_recover"):
             if action == "recover":
                 p = Project.load(payload["file"])
                 p.path = payload.get("original") or None
                 p.media.resolve(p.path)
                 self.set_project(p)
+                self.set_mode(p.mode)
                 p.mark_structure_dirty()
             Path(payload["file"]).unlink(missing_ok=True)
             Path(payload["meta"]).unlink(missing_ok=True)
-            if action == "discard_recover":
-                self.start()
+            return action == "recover"
+        return False
+
+    def _new_video_project(self, payload: dict) -> None:
+        """Nowy projekt Trybu Wideo: plansza miniatury (jak każdy projekt) + sekwencja w wybranym formacie albo
+        „Dopasuj do nagrania” (rozmiar i kl/s pierwszego wstawionego pliku)."""
+        from studio_hd.video.formats import parse_fps
+        from studio_hd.video.timeline import Sequence
+        p = Project(tr("Bez tytułu"), [new_artboard_data("yt_thumb", master=True)], mode="video")
+        s = payload.get("seq")
+        name = (s or {}).get("name") or payload.get("name") or tr("Sekwencja 1")
+        if s:
+            seq = Sequence.create(name, int(s["w"]), int(s["h"]), parse_fps(s.get("fps", "60/1")))
+        else:
+            seq = Sequence.create(name)
+        p.sequences.append(seq)
+        self.set_project(p)
+        self.set_mode("video")
+        if not s:
+            self.video.auto_match.add(seq.uid)
+
+    def _welcome(self) -> None:
+        self.statusBar().showMessage(tr(WELCOME.get(self.mode, WELCOME["graphics"])), 8000)
 
     def set_project(self, project: Project):
         if self.project:
@@ -783,7 +820,19 @@ class MainWindow(QMainWindow):
     def _push_recent(self, path: str):
         r = [p for p in self._recent() if p != path]
         r.insert(0, path)
-        self.settings.setValue("recent", json.dumps(r[:12]))
+        r = r[:12]
+        self.settings.setValue("recent", json.dumps(r))
+        modes = self._recent_modes()
+        modes[path] = self.mode
+        self.settings.setValue("recent_modes", json.dumps({k: v for k, v in modes.items() if k in r}))
+
+    def _recent_modes(self) -> dict[str, str]:
+        """Tryb, w którym zapisano / otwarto ostatnie projekty (ikonka na liście okna startowego)."""
+        try:
+            d = json.loads(self.settings.value("recent_modes", "{}") or "{}")
+        except ValueError:
+            return {}
+        return d if isinstance(d, dict) else {}
 
     def _fill_recent(self):
         self.recent_menu.clear()
@@ -807,7 +856,7 @@ class MainWindow(QMainWindow):
     def new_project_dialog(self):
         if not self._confirm_discard():
             return
-        dlg = StartDialog(self._recent(), [], self)
+        dlg = StartDialog(self._recent(), [], self, settings=self.settings, modes=self._recent_modes())
         if dlg.exec() and dlg.action:
             self._handle_start(dlg.action, dlg.payload)
 
@@ -818,7 +867,7 @@ class MainWindow(QMainWindow):
         if f:
             self.open_path(f)
 
-    def open_path(self, path: str):
+    def open_path(self, path: str) -> bool:
         with Progress(self, tr("Otwieranie projektu"), cancellable=False) as pr:
             pr.set_label(tr("Otwieram") + f": {Path(path).name}")
             try:
@@ -827,14 +876,16 @@ class MainWindow(QMainWindow):
                 log.exception("Nie udało się otworzyć projektu %s", path)
                 pr.close()
                 QMessageBox.critical(self, tr("Błąd"), tr("Nie udało się otworzyć projektu") + f":\n{e}")
-                return
-            log.info("Otwarto projekt %s (%d artboardów)", path, len(p.scenes))
+                return False
+            log.info("Otwarto projekt %s (%d artboardów, tryb %s)", path, len(p.scenes), p.mode)
             pr.set_label(tr("Przygotowuję artboardy…"))
             self.set_project(p)
+            self.set_mode(p.mode)                  # tryb, w którym projekt zapisano (etap 13)
         self._push_recent(path)
         if p.media.missing():
             self.relink_project_media()
         self.settings.setValue("last_dir", str(Path(path).parent))
+        return True
 
     def relink_project_media(self) -> None:
         """Okno odszukiwania plików wideo/audio projektu, których nie ma pod zapisaną ścieżką."""
@@ -853,6 +904,7 @@ class MainWindow(QMainWindow):
         self.filters.flush()
         if not self.project.path:
             return self.save_as()
+        self.project.mode = self.mode
         try:
             with Progress(self, tr("Zapisywanie projektu"), cancellable=False) as pr:
                 pr.set_label(tr("Zapisuję") + f": {Path(self.project.path).name}")
@@ -884,6 +936,7 @@ class MainWindow(QMainWindow):
     def _autosave(self):
         if self.project and self.project.is_dirty():
             try:
+                self.project.mode = self.mode
                 self.project.autosave()
                 self.statusBar().showMessage(tr("Autozapis wykonany"), 2000)
             except Exception:

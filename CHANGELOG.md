@@ -12,6 +12,16 @@ Poprawki po wydaniu 2.0.0.
 - Tryb Wideo: bez zakładki „Layouty” (szablony miniatur), bez przełączników paneli Grafiki w menu Widok i bez
   narzędzi płótna w menu Narzędzia (usuwanie tła zaznaczenia, lupa, paleta z obrazu). Biblioteka nie pokazuje palet
   i czcionek, a w menu kontekstowym jest „Wstaw na oś czasu” zamiast „Wstaw na płótno” i „Ustaw jako tło”.
+- Nowe okno powitalne: najpierw wybór trybu – **Grafika** (miniatury, posty, banery) albo **Wideo** (montaż nagrań) –
+  potem format. Grafika: siatka formatów, własny rozmiar i layouty. Wideo: „Dopasuj do nagrania” (rozmiar i kl/s
+  pierwszego wstawionego pliku), YouTube 1080p60 / 1440p60 / 1080p30, Shorts 9:16, kwadrat 1:1, własny rozmiar z
+  liczbą klatek i nazwa sekwencji. Program otwiera się od razu w wybranym trybie; okno główne pokazuje się dopiero
+  po wyborze, a zamknięcie okna powitalnego kończy program. Okno pamięta ostatnio wybrany tryb, a lista ostatnich
+  projektów ma ikonkę trybu. Plik → Nowy projekt (Ctrl+N) otwiera to samo okno („← Wstecz” albo Esc wraca do wyboru
+  trybu).
+- Projekt zapamiętuje tryb, w którym go zapisano, i otwiera się w nim (starsze projekty – w Grafice, chyba że mają
+  klipy na osi czasu i jedną pustą planszę).
+- Ustawienia sekwencji pokazują właściwy preset i liczbę klatek (wcześniej zawsze „Własne” i podwójna pozycja „60”).
 
 ## 2.0.0 – 2026-11-24
 

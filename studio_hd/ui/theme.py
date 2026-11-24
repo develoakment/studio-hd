@@ -91,7 +91,9 @@ QLabel#SubHeading {{ font-size: 14px; font-weight: 600; color: {TEXT_DIM}; }}
 QLabel#Hint {{ color: {TEXT_DIM}; }}
 QLabel#SectionTitle {{ color: {TEXT_DIM}; font-weight: 700; font-size: 11px; letter-spacing: 1px; padding: 8px 2px 2px 2px; }}
 QFrame#Card {{ background: {BG2}; border: 1px solid {BORDER}; border-radius: 10px; }}
-QFrame#Card:hover {{ border-color: {accent}; }}
+QFrame#Card:hover, QFrame#Card:focus {{ border-color: {accent}; }}
+QFrame#ModeCard {{ background: {BG2}; border: 2px solid {BORDER}; border-radius: 14px; }}
+QFrame#ModeCard:hover, QFrame#ModeCard:focus {{ border-color: {accent}; background: {soft}; }}
 QFrame#Sep {{ background: {BORDER}; max-height: 1px; }}
 QProgressBar {{ background: {BG}; border: 1px solid {BORDER}; border-radius: 6px; text-align: center; }}
 QProgressBar::chunk {{ background: {accent}; border-radius: 6px; }}
