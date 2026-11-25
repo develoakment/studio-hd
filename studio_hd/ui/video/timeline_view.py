@@ -12,6 +12,10 @@ Etap 6 (dźwięk): w nagłówku ścieżki audio solo (S), flaga „muzyka”, su
 i wskaźnik poziomu (RMS + szczyt). Na klipie audio uchwyty wejścia/wyjścia w górnych rogach (jak w Filmorze),
 linia głośności (przeciąganie w pionie – jak w Camtasii) i punkty obwiedni (Ctrl+klik na linii dodaje punkt).
 
+Etap 14: ścieżki obrazu to jeden stos (kolejność wierszy = kolejność warstw, ``Sequence.visual_stack``), numerowane
+jak w Filmorze. Klip przeciąga się na dowolną ścieżkę swojej grupy (obraz / dźwięk); nad najwyższą ścieżką obrazu (pas
+``TOP_PAD``) i pod najniższą dźwięku powstaje nowa ścieżka („duch” w podglądzie przeciągania, najwyżej jedna pusta).
+
 Etap 7: przejście jako półprzezroczysty blok na cięciu (klik zaznacza, przeciąganie krawędzi zmienia długość,
 Delete usuwa, dwuklik otwiera Właściwości), znaczek „fx” na klipach z efektami / kolorem, upuszczanie kafelków
 z zakładek Przejścia / Efekty (przejście – na podświetlone cięcie, efekt – na klip pod kursorem).
@@ -22,7 +26,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QApplication, QGridLayout, QMenu, QScrollBar, QToolTip, QWidget
 
@@ -42,12 +46,16 @@ from studio_hd.video import vfilters as VF
 from studio_hd.video import vfx as VFX
 from studio_hd.video.document import SequenceDocument
 from studio_hd.video.media import MEDIA_EXT, WAVE_RATE
-from studio_hd.video.timeline import Clip, Track, frame_ticks, s_to_ticks, snap_to_frame, ticks_to_s
+from studio_hd.video.timeline import Clip, Track, frame_ticks, new_uid, s_to_ticks, snap_to_frame, ticks_to_s
 
 RULER_H = 30
 HEADER_W = 172
-ROW_H = {"video": 66, "overlay": 46, "audio": 62}
+ROW_H = {"video": 66, "overlay": 66, "audio": 62}
 GAP_H = 8
+TOP_PAD = 22                # pas nad najwyższą ścieżką obrazu – upuszczenie tworzy nową ścieżkę (etap 14)
+BOTTOM_PAD = 30             # to samo pod najniższą ścieżką dźwięku
+AUTO_EDGE = 24              # autoprzewijanie przy przeciąganiu blisko krawędzi (px)
+NEW_VISUAL, NEW_AUDIO = "+visual", "+audio"     # „ścieżka” upuszczenia z biblioteki: nowa obrazu / dźwięku
 TITLE_H = 15
 EDGE_PX = 7
 SNAP_PX = 9
@@ -95,6 +103,14 @@ class Row:
     track: Track
     y: int          # w treści (bez linijki, przed przewinięciem)
     h: int
+
+
+def track_label(seq, track: Track) -> str:
+    """Nazwa w nagłówku: nadana ręcznie albo numer jak w Filmorze („Ścieżka 2” od dołu, „Audio 1” od góry)."""
+    if not edit.is_auto_name(track.name):
+        return track.name
+    n = edit.track_number(seq, track)
+    return tr("Audio {n}").format(n=n) if track.kind == "audio" else tr("Ścieżka {n}").format(n=n)
 
 
 def format_ruler(seconds: float, fps: float, with_frames: bool) -> str:
@@ -176,6 +192,14 @@ class TimelineCanvas(QWidget):
         self._trans_hits: list[tuple[QRectF, str, int]] = []    # (blok, uid klipu prawego, cięcie)
         self._drop_cut: tuple[str, int] | None = None           # przeciągane przejście: (uid ścieżki, cięcie)
         self._drop_clip: str | None = None                      # przeciągany efekt: klip pod kursorem
+        # etap 14: przeciąganie klipu między ścieżkami
+        self.ghost: str | None = None                           # uid ścieżki „Nowa ścieżka” (tylko w podglądzie)
+        self.drop_row: tuple[str, bool] | None = None           # podświetlony wiersz docelowy (uid, zablokowany)
+        self.drop_new: str | None = None                        # upuszczanie z biblioteki: NEW_VISUAL / NEW_AUDIO
+        self._last_pos: QPointF | None = None
+        self._auto = QTimer(self)                               # autoprzewijanie przy krawędzi w czasie przeciągania
+        self._auto.setInterval(30)
+        self._auto.timeout.connect(self._auto_scroll)
         self._pix: dict[tuple, object] = {}
         self._font = QFont(self.font())
         self._font.setPixelSize(11)
@@ -220,20 +244,19 @@ class TimelineCanvas(QWidget):
         out: list[Row] = []
         if self.seq is None:
             return out
-        y = 0
-        visual = list(reversed(self.seq.tracks_of("overlay"))) + list(reversed(self.seq.tracks_of("video")))
-        for t in visual:
+        y = TOP_PAD
+        for t in reversed(self.seq.visual_stack()):     # najwyższa warstwa na górze
             out.append(Row(t, y, ROW_H[t.kind]))
             y += ROW_H[t.kind]
         y += GAP_H
-        for t in self.seq.tracks_of("audio"):
+        for t in self.seq.audio_stack():
             out.append(Row(t, y, ROW_H["audio"]))
             y += ROW_H["audio"]
         return out
 
     def content_height(self) -> int:
         r = self.rows()
-        return (r[-1].y + r[-1].h) if r else 0
+        return (r[-1].y + r[-1].h + BOTTOM_PAD) if r else 0
 
     def viewport_w(self) -> int:
         return max(1, self.width() - HEADER_W)
@@ -554,8 +577,8 @@ class TimelineCanvas(QWidget):
                     self._drag_track_vol(pos)
                     return
             row = self.row_at(pos.y())
-            if row and e.button() == Qt.MouseButton.RightButton:
-                self.context_requested.emit(e.globalPosition().toPoint(), None, row.track.uid, None)
+            if e.button() == Qt.MouseButton.RightButton:         # puste pole nagłówków: menu dodawania ścieżek
+                self.context_requested.emit(e.globalPosition().toPoint(), None, row.track.uid if row else None, None)
             return
         ah = self.audio_hit(pos) if left else None
         if ah is not None:
@@ -647,13 +670,14 @@ class TimelineCanvas(QWidget):
             return
         if zone in ("start", "end"):
             self.doc.begin()
-            self._drag = {"mode": "trim", "uid": clip.uid, "edge": zone, "x0": pos.x(),
+            self._drag = {"mode": "trim", "uid": clip.uid, "edge": zone, "x0": pos.x(), "sx0": self.scroll_x,
                           "t0": clip.start if zone == "start" else clip.end, "ripple": shift,
                           "exclude": edit.with_linked(self.seq, [clip.uid], self.linked)}
         else:
             self.doc.begin()
-            self._drag = {"mode": "move", "uid": clip.uid, "x0": pos.x(), "track": track.uid, "kind": track.kind,
-                          "start0": clip.start, "end0": clip.end, "uids": set(self.selection), "moved": False,
+            self._drag = {"mode": "move", "uid": clip.uid, "x0": pos.x(), "sx0": self.scroll_x, "track": track.uid,
+                          "kind": track.kind, "start0": clip.start, "end0": clip.end, "uids": set(self.selection),
+                          "moved": False, "ghost_uid": new_uid(),
                           "exclude": edit.with_linked(self.seq, self.selection, self.linked)}
 
     def _drag_track_vol(self, pos: QPointF) -> None:
@@ -734,6 +758,45 @@ class TimelineCanvas(QWidget):
         if d is None:
             self._update_cursor(pos)
             return
+        self._last_pos = QPointF(pos)
+        if d["mode"] in ("move", "trim") and self._edge_speed(pos) != (0.0, 0.0):
+            if not self._auto.isActive():
+                self._auto.start()
+        else:
+            self._auto.stop()
+        self._drag_step(pos)
+
+    # --- autoprzewijanie (etap 14): kursor przy krawędzi osi w czasie przeciągania klipu / krawędzi
+    def _edge_speed(self, pos: QPointF) -> tuple[float, float]:
+        """Prędkość przewijania (px na krok) w poziomie i pionie – rośnie, im bliżej (i dalej za) krawędzią."""
+        def ramp(dist: float) -> float:
+            return min(40.0, 4.0 + (AUTO_EDGE - dist) * 0.8) if dist < AUTO_EDGE else 0.0
+        vx = vy = 0.0
+        if pos.x() < HEADER_W + AUTO_EDGE and self.scroll_x > 0:
+            vx = -ramp(pos.x() - HEADER_W)
+        elif pos.x() > self.width() - AUTO_EDGE and self.scroll_x < self.max_scroll_x():
+            vx = ramp(self.width() - pos.x())
+        if pos.y() < RULER_H + AUTO_EDGE // 2 and self.scroll_y > 0:
+            vy = -ramp((pos.y() - RULER_H) * 2)
+        elif pos.y() > self.height() - AUTO_EDGE // 2 and self.scroll_y < self.max_scroll_y():
+            vy = ramp((self.height() - pos.y()) * 2)
+        return vx, vy
+
+    def _auto_scroll(self) -> None:
+        d, pos = self._drag, self._last_pos
+        if d is None or pos is None or d["mode"] not in ("move", "trim"):
+            self._auto.stop()
+            return
+        vx, vy = self._edge_speed(pos)
+        if vx == 0 and vy == 0:
+            self._auto.stop()
+            return
+        self.set_scroll_x(self.scroll_x + vx)
+        self.set_scroll_y(int(self.scroll_y + vy))
+        self._drag_step(pos)
+
+    def _drag_step(self, pos: QPointF) -> None:
+        d = self._drag
         mode = d["mode"]
         if mode == "scrub":
             self.seek_requested.emit(self._scrub_time(pos.x()))
@@ -790,7 +853,7 @@ class TimelineCanvas(QWidget):
             d["moved"] = True
             self._drag_move(d, pos)
         elif mode == "trim":
-            t = d["t0"] + s_to_ticks((pos.x() - d["x0"]) / self.pps)
+            t = d["t0"] + s_to_ticks((pos.x() - d["x0"] + self.scroll_x - d["sx0"]) / self.pps)
             t, hit = self._snap(t, d["exclude"])
             self._snap_line = hit
             uid, edge, ripple = d["uid"], d["edge"], d["ripple"]
@@ -801,9 +864,30 @@ class TimelineCanvas(QWidget):
                 self.peek_requested.emit(c.start if edge == "start" else max(c.start, c.end - ft))
         self.update()
 
+    def move_target(self, d: dict, pos: QPointF) -> tuple[str, str | None]:
+        """Cel przeciąganego klipu w pionie: ("track", uid), ("locked", uid) albo ("new", None) – nowa ścieżka.
+
+        Grupa (obraz / dźwięk) z ``d["kind"]``; kursor w przerwie między grupami albo w drugiej grupie = najbliższa
+        ścieżka własnej grupy; nad najwyższą ścieżką obrazu / pod najniższą dźwięku (albo nad „duchem”) = nowa."""
+        audio = d["kind"] == "audio"
+        mine = [r for r in self.rows() if (r.track.kind == "audio") == audio]
+        if not mine:
+            return "new", None
+        ghost = self.ghost
+        y = pos.y()
+        row = self.row_at(y)
+        if row is None or (row.track.kind == "audio") != audio:
+            if not audio:
+                row = None if y < self.row_y(mine[0]) else mine[-1]
+            else:
+                row = None if y >= self.row_y(mine[-1]) + mine[-1].h else mine[0]
+        if row is None or row.track.uid == ghost:
+            return "new", None
+        return ("locked" if row.track.locked else "track"), row.track.uid
+
     def _drag_move(self, d: dict, pos: QPointF) -> None:
         seq = self.seq
-        dt = s_to_ticks((pos.x() - d["x0"]) / self.pps)
+        dt = s_to_ticks((pos.x() - d["x0"] + self.scroll_x - d["sx0"]) / self.pps)
         self._snap_line = None
         if self.snapping:
             targets = self._targets(d["exclude"])
@@ -814,27 +898,70 @@ class TimelineCanvas(QWidget):
                 dt, self._snap_line = ns - d["start0"], h1
             elif h2 is not None:
                 dt, self._snap_line = ne - d["end0"], h2
-        dtrack = 0
-        row = self.row_at(pos.y())
-        kind = d["kind"]
-        if row is not None and row.track.kind == kind:
-            uids = [t.uid for t in seq.tracks_of(kind)]
-            if d["track"] in uids:
-                dtrack = uids.index(row.track.uid) - uids.index(d["track"])
-        uids, linked = d["uids"], self.linked
+        mode, tuid = self.move_target(d, pos)
+        uids, linked, anchor = d["uids"], self.linked, d["uid"]
+        group = "audio" if d["kind"] == "audio" else "visual"
+        ghost_uid, exclude = d["ghost_uid"], d["exclude"]
 
-        def op():
-            if edit.move(seq, uids, dt, dtrack, linked, kind):
+        def place(dest):
+            if edit.move_to(seq, uids, dt, dest, linked, anchor):
                 return
             dt2 = edit.clamp_move(seq, uids, dt, linked)
-            if not edit.move(seq, uids, dt2, dtrack, linked, kind):
-                edit.move(seq, uids, dt2, 0, linked, kind)
-        self.doc.preview(op)
+            if not edit.move_to(seq, uids, dt2, dest, linked, anchor):
+                edit.move_to(seq, uids, dt2, None, linked)
+
+        def op():
+            created = None
+            dest = tuid if mode == "track" else None
+            if mode == "new":            # najwyżej jedna pusta: pusta najwyższa / najniższa ścieżka albo nowa („duch”)
+                t = edit.ensure_free_track(seq, group, exclude, uid=ghost_uid)
+                created = t if t.uid == ghost_uid else None
+                dest = t.uid
+            place(dest)
+            if created is not None and not created.clips:     # klip się nie zmieścił – bez pustej nowej ścieżki
+                seq.tracks.remove(created)
+                created = None
+            return created is not None
+        self.ghost = ghost_uid if self.doc.preview(op) else None
+        tr_, _c = edit.find_clip(seq, anchor)
+        if mode == "locked":
+            self.drop_row = (tuid, True)
+        else:
+            self.drop_row = (tr_.uid, False) if tr_ is not None else None
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def cancel_drag(self) -> bool:
+        """Esc w trakcie przeciągania: stan sprzed chwytu (także bez „ducha” nowej ścieżki)."""
+        d, self._drag = self._drag, None
+        if d is None:
+            return False
+        self._end_drag_visuals()
+        if d["mode"] == "scrub":
+            self.scrub_active.emit(False)
+        if self.doc is not None and self.doc.dragging:
+            self.doc.cancel()
+        if d["mode"] in ("trim", "kf"):
+            self.peek_requested.emit(None)
+        self.update()
+        return True
+
+    def _end_drag_visuals(self) -> None:
+        self._auto.stop()
+        self._snap_line = None
+        self._drag_label = None
+        self.ghost = None
+        self.drop_row = None
+        self.unsetCursor()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape and self.cancel_drag():
+            e.accept()
+            return
+        super().keyPressEvent(e)
 
     def mouseReleaseEvent(self, e):
         d, self._drag = self._drag, None
-        self._snap_line = None
-        self._drag_label = None
+        self._end_drag_visuals()
         if d is None:
             return
         mode = d["mode"]
@@ -980,6 +1107,9 @@ class TimelineCanvas(QWidget):
         self.view_changed.emit()
 
     def event(self, e):
+        if e.type() == QEvent.Type.ShortcutOverride and self._drag is not None and e.key() == Qt.Key.Key_Escape:
+            e.accept()                                   # Esc w trakcie przeciągania należy do osi (anulowanie)
+            return True
         if e.type() == QEvent.Type.ToolTip:
             pos = QPointF(e.pos())
             for r, _uid, _attr, tip in self._header_hits:
@@ -1085,12 +1215,41 @@ class TimelineCanvas(QWidget):
             return
         t, _hit = self._snap(self.x_to_t(e.position().x()), ())
         self._drop_t = t
+        self._media_target(e.position())
         e.acceptProposedAction()
         self.update()
+
+    def media_target(self, pos: QPointF) -> str | None:
+        """Ścieżka dla pliku z biblioteki upuszczonego w ``pos``: uid wiersza, ``NEW_VISUAL`` (pas nad najwyższą
+        ścieżką obrazu) / ``NEW_AUDIO`` (pod najniższą dźwięku) albo None (wybór automatyczny). Najwyżej jedna pusta:
+        pusta najwyższa / najniższa ścieżka zamiast nowej."""
+        rows = self.rows()
+        row = self.row_at(pos.y())
+        if row is not None:
+            return row.track.uid
+        vis = [r for r in rows if r.track.kind != "audio"]
+        aud = [r for r in rows if r.track.kind == "audio"]
+        edge = None
+        if vis and pos.y() < self.row_y(vis[0]):
+            edge, stack = NEW_VISUAL, vis[0]
+        elif aud and pos.y() >= self.row_y(aud[-1]) + aud[-1].h:
+            edge, stack = NEW_AUDIO, aud[-1]
+        if edge is None:
+            return None
+        if not stack.track.clips and not stack.track.locked:
+            return stack.track.uid
+        return edge
+
+    def _media_target(self, pos: QPointF) -> None:
+        tgt = self.media_target(pos)
+        self.drop_new = tgt if tgt in (NEW_VISUAL, NEW_AUDIO) else None
+        self.drop_row = (tgt, self.doc.track(tgt).locked) if tgt and self.drop_new is None and self.doc.track(tgt) \
+            else None
 
     def dragLeaveEvent(self, e):
         self._drop_t = None
         self._drop_cut, self._drop_clip = None, None
+        self.drop_new, self.drop_row = None, None
         self.update()
 
     def dropEvent(self, e):
@@ -1106,11 +1265,12 @@ class TimelineCanvas(QWidget):
             return
         t = self._drop_t if self._drop_t is not None else self.x_to_t(e.position().x())
         self._drop_t = None
-        row = self.row_at(e.position().y())
+        self.drop_new, self.drop_row = None, None
+        target = self.media_target(e.position())
         self.update()
         if payload:
             e.acceptProposedAction()
-            self.media_dropped.emit(payload, t, row.track.uid if row else None)
+            self.media_dropped.emit(payload, t, target)
 
     # ------------------------------------------------------------------ rysowanie
     def _icon(self, name: str, color: str, size: int = 15):
@@ -1150,6 +1310,7 @@ class TimelineCanvas(QWidget):
                 self._paint_transitions(p, row, y, w, accent)
             if row.track.locked:
                 p.fillRect(HEADER_W, y, w - HEADER_W, row.h - 1, QColor(0, 0, 0, 70))
+        self._paint_drop_hints(p, rows, w, accent)
         if rows and self.seq.tracks_of("audio"):
             ay = self.row_y(next(r for r in rows if r.track.kind == "audio")) - GAP_H
             p.fillRect(HEADER_W, ay, w - HEADER_W, GAP_H, QColor(BG))
@@ -1183,6 +1344,38 @@ class TimelineCanvas(QWidget):
             p.fillRect(box, QColor(0, 0, 0, 200))
             p.setPen(QColor("white"))
             p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _paint_drop_hints(self, p: QPainter, rows: list[Row], w: int, accent: QColor) -> None:
+        """Etap 14: wiersz docelowy przeciągania (czerwony – zablokowany), „duch” nowej ścieżki, pas nowej ścieżki."""
+        by_uid = {r.track.uid: r for r in rows}
+        if self.drop_row is not None and self.drop_row[0] in by_uid:
+            row = by_uid[self.drop_row[0]]
+            c = QColor("#ff4d4f") if self.drop_row[1] else QColor(accent)
+            c.setAlpha(55 if self.drop_row[1] else 38)
+            p.fillRect(QRectF(HEADER_W, self.row_y(row), w - HEADER_W, row.h - 1), c)
+        if self.ghost in by_uid:
+            row = by_uid[self.ghost]
+            p.setPen(QPen(accent, 1, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(QRectF(HEADER_W + 1, self.row_y(row) + 1, w - HEADER_W - 3, row.h - 3))
+        vis = [r for r in rows if r.track.kind != "audio"]
+        aud = [r for r in rows if r.track.kind == "audio"]
+        band, active = None, False
+        d = self._drag
+        if self.drop_new == NEW_VISUAL or (d and d["mode"] == "move" and d["kind"] != "audio" and not self.ghost):
+            if vis:
+                band, active = QRectF(HEADER_W, self.row_y(vis[0]) - TOP_PAD + 2, w - HEADER_W, TOP_PAD - 4),                     self.drop_new == NEW_VISUAL
+        elif self.drop_new == NEW_AUDIO or (d and d["mode"] == "move" and d["kind"] == "audio" and not self.ghost):
+            if aud:
+                band, active = QRectF(HEADER_W, self.row_y(aud[-1]) + aud[-1].h + 2, w - HEADER_W, BOTTOM_PAD - 6),                     self.drop_new == NEW_AUDIO
+        if band is not None:
+            c = QColor(accent)
+            c.setAlpha(70 if active else 18)
+            p.fillRect(band, c)
+            p.setPen(QColor(TEXT) if active else QColor(TEXT_DIM))
+            p.setFont(self._small)
+            p.drawText(band.adjusted(10, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                       tr("Nowa ścieżka") if active else tr("Przeciągnij tutaj – nowa ścieżka"))
 
     def _paint_transitions(self, p: QPainter, row: Row, y: int, w: int, accent: QColor) -> None:
         """Bloki przejść na cięciach ścieżki (i podświetlenie cięcia przy przeciąganiu kafelka)."""
@@ -1237,7 +1430,7 @@ class TimelineCanvas(QWidget):
         sel = c.uid in self.selection
         element = c.stream == "element"
         nested = c.nested
-        kind = ("text" if _element_kind(c) == "text" else "element") if element else row.track.kind
+        kind = ("text" if _element_kind(c) == "text" else "element") if element else             ("audio" if row.track.kind == "audio" else "video")     # jeden stos obrazu – kolor wg treści (etap 14)
         kind = "nested" if nested else kind
         kind = kind if c.enabled else "off"
         base, dark, title = _clip_colors(kind)
@@ -1483,10 +1676,13 @@ class TimelineCanvas(QWidget):
                 continue
             r = QRectF(0, y, HEADER_W - 1, row.h - 1)
             p.fillRect(r, QColor(BG3 if row.track.kind != "audio" else BG2))
-            p.fillRect(QRectF(0, y, 3, row.h - 1), QColor(CLIP_COLORS.get(row.track.kind, "#888")))
-            p.setPen(QColor(TEXT))
+            ghost = row.track.uid == self.ghost
+            p.fillRect(QRectF(0, y, 3, row.h - 1), accent if ghost else
+                       QColor(CLIP_COLORS["audio" if row.track.kind == "audio" else "video"]))
+            p.setPen(accent if ghost else QColor(TEXT))
+            name = tr("Nowa ścieżka") if ghost else track_label(self.seq, row.track)
             p.drawText(QRectF(10, y + 4, HEADER_W - 26, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       QFontMetrics(self._font).elidedText(row.track.name, Qt.TextElideMode.ElideRight, HEADER_W - 26))
+                       QFontMetrics(self._font).elidedText(name, Qt.TextElideMode.ElideRight, HEADER_W - 26))
             bx = 10
             by = y + row.h - 22
             for attr, on_icon, off_icon, tip in HEADER_BUTTONS[row.track.kind]:

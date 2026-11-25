@@ -49,7 +49,7 @@ def _qimage_array(img: QImage) -> np.ndarray:
 
 def visual_tracks(seq: Sequence) -> list[Track]:
     """Ścieżki obrazu od spodu do wierzchu."""
-    return seq.tracks_of("video") + seq.tracks_of("overlay")
+    return seq.visual_stack()
 
 
 def clip_at(track: Track, t: int) -> Clip | None:

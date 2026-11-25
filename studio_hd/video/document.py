@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoCommand, QUndoStack
 
 from studio_hd import diagnostics as diag
+from studio_hd.video import edit
 from studio_hd.video.snapshot import StateCache
 from studio_hd.video.timeline import Clip, MediaPool, Sequence, Track
 
@@ -53,6 +54,7 @@ class SequenceDocument(QObject):
         self._pending: dict | None = None
         self._cache = StateCache()
         self._edits = 0
+        self.auto_prune = True       # puste po zmianie ścieżki znikają same (decyzja użytkownika, etap 14)
 
     def state(self) -> dict:
         """Migawka bieżącego stanu (format ``Sequence.to_dict``; niezmienione klipy współdzielone)."""
@@ -91,6 +93,7 @@ class SequenceDocument(QObject):
         """Jak ``edit``, ale kolejne zmiany z tym samym ``key`` (np. strzałki w polu liczby) łączą się w jeden wpis."""
         before = self.state()
         result = fn()
+        self._prune(before)
         after = self.state()
         if after != before:
             self.undo_stack.push(_Snapshot(self, before, after, text, key))
@@ -120,6 +123,7 @@ class SequenceDocument(QObject):
         before, self._pending = self._pending, None
         if before is None:
             return False
+        self._prune(before)
         after = self.state()
         if after == before:
             return False
@@ -127,6 +131,12 @@ class SequenceDocument(QObject):
         diag.note("video", last_action=text)
         self.changed.emit()
         return True
+
+    def _prune(self, before: dict) -> None:
+        """Etap 14: ścieżka, która w tej zmianie straciła ostatni klip, znika (``edit.prune_emptied``)."""
+        if self.auto_prune:
+            had = {td["uid"] for td in before.get("tracks", []) if td.get("clips")}
+            edit.prune_emptied(self.seq, had)
 
     def cancel(self) -> None:
         if self._pending is not None:

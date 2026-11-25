@@ -1752,5 +1752,21 @@
   "rozmiar i kl/s pierwszego wstawionego pliku": "size and fps of the first inserted file",
   "kl/s": "fps",
   "Nazwa sekwencji": "Sequence name",
-  "Przeciągnij nagranie na oś czasu albo zaimportuj je do biblioteki.": "Drag a recording onto the timeline or import it into the library."
+  "Przeciągnij nagranie na oś czasu albo zaimportuj je do biblioteki.": "Drag a recording onto the timeline or import it into the library.",
+  "Audio {n}": "Audio {n}",
+  "Ścieżka {n}": "Track {n}",
+  "Brak pustych ścieżek do usunięcia": "No empty tracks to remove",
+  "Usunięto puste ścieżki: {n}": "Empty tracks removed: {n}",
+  "Usuń puste ścieżki": "Remove empty tracks",
+  "Dodaj ścieżkę obrazu": "Add video track",
+  "Dodaj ścieżkę dźwięku": "Add audio track",
+  "Dodaj ścieżkę obrazu powyżej": "Add video track above",
+  "Dodaj ścieżkę obrazu poniżej": "Add video track below",
+  "Dodaj ścieżkę dźwięku powyżej": "Add audio track above",
+  "Dodaj ścieżkę dźwięku poniżej": "Add audio track below",
+  "Nazwa (puste – numer ścieżki)": "Name (empty – track number)",
+  "Nowa ścieżka": "New track",
+  "Przeciągnij tutaj – nowa ścieżka": "Drag here – new track",
+  "Ścieżka obrazu (na górze)": "Video track (on top)",
+  "Ścieżka dźwięku (na dole)": "Audio track (at the bottom)"
 }

@@ -23,7 +23,7 @@ from studio_hd.ui.video.markers_panel import MarkersPanel
 from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, TransportBar
 from studio_hd.ui.video.preview_edit import PreviewEditor
 from studio_hd.ui.video.proxy_jobs import HwCheckJob, ProxyJobs, hw_result, proxy_limit_gb
-from studio_hd.ui.video.timeline_view import TimelinePanel
+from studio_hd.ui.video.timeline_view import NEW_AUDIO, NEW_VISUAL, TimelinePanel, track_label
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
@@ -495,9 +495,9 @@ class VideoWorkspace(QWidget):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addSeparator()
         tm = m.addMenu(tr("Dodaj ścieżkę"))
-        tm.addAction(icon("film"), tr("Wideo"), lambda: self.add_track("video"))
-        tm.addAction(icon("layers"), tr("Nakładki"), lambda: self.add_track("overlay"))
-        tm.addAction(icon("music"), tr("Audio"), lambda: self.add_track("audio"))
+        tm.addAction(icon("layers"), tr("Ścieżka obrazu (na górze)"), lambda: self.insert_track(None, group="visual"))
+        tm.addAction(icon("music"), tr("Ścieżka dźwięku (na dole)"), lambda: self.insert_track(None, group="audio"))
+        m.addAction(icon("trash"), tr("Usuń puste ścieżki"), self.remove_empty_tracks)
         km = m.addMenu(tr("Schemat skrótów"))
         for key, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
             a = km.addAction(tr(label), lambda k=key: self.apply_scheme(k))
@@ -648,6 +648,19 @@ class VideoWorkspace(QWidget):
     def add_track(self, kind: str) -> None:
         if self.doc:
             self.doc.edit(tr("Dodaj ścieżkę"), lambda: self.seq.add_track(kind))
+
+    def insert_track(self, ref_uid: str | None, where: str = "above", group: str = "visual"):
+        """„Dodaj ścieżkę powyżej / poniżej” (menu) – zawsze tworzy, bez limitu pustych (etap 14)."""
+        if not self.doc:
+            return None
+        return self.doc.edit(tr("Dodaj ścieżkę"), lambda: edit.insert_track(self.seq, ref_uid, where, group))
+
+    def remove_empty_tracks(self) -> int:
+        if not self.doc:
+            return 0
+        n = self.doc.edit(tr("Usuń puste ścieżki"), lambda: edit.remove_empty_tracks(self.seq)) or 0
+        self.status.emit(tr("Usunięto puste ścieżki: {n}").format(n=n) if n else tr("Brak pustych ścieżek do usunięcia"))
+        return n
 
     def close(self) -> bool:
         self.denoise.stop()
@@ -858,10 +871,15 @@ class VideoWorkspace(QWidget):
         if self.doc is None:
             return []
         t = self._t() if at is None else at
-        track = self.doc.track(track_uid) if track_uid else None
         label = name or velements.element_label(data)
-        c = self.doc.edit(tr("Dodaj element"), lambda: self.seq.insert_element(
-            data, t, s_to_ticks(seconds), track, label))
+
+        def fn():
+            if track_uid == NEW_VISUAL:                  # upuszczony nad najwyższą ścieżką obrazu – nowa ścieżka
+                track = edit.ensure_free_track(self.seq, "visual")
+            else:
+                track = self.doc.track(track_uid) if track_uid else None
+            return self.seq.insert_element(data, t, s_to_ticks(seconds), track, label)
+        c = self.doc.edit(tr("Dodaj element"), fn)
         if c is not None:
             self.timeline.select([c.uid])
             self.side.setCurrentWidget(self.inspector)
@@ -956,22 +974,29 @@ class VideoWorkspace(QWidget):
         return clips
 
     def _prefer_track(self, clips, track_uid: str | None) -> None:
-        """Upuszczony na konkretną ścieżkę: przenosi tam klip, jeżeli jest miejsce."""
+        """Upuszczony na konkretną ścieżkę: przenosi tam klip, jeżeli jest miejsce. ``NEW_VISUAL`` / ``NEW_AUDIO``
+        (pas nad / pod ścieżkami, etap 14) – na pustą najwyższą / najniższą ścieżkę albo nową."""
         if not track_uid or not clips:
             return
-        want = next((t for t in self.seq.tracks if t.uid == track_uid), None)
-        if want is None:
+        new = {NEW_VISUAL: "visual", NEW_AUDIO: "audio"}.get(track_uid)
+        want = None if new else next((t for t in self.seq.tracks if t.uid == track_uid), None)
+        if want is None and new is None:
             return
-        visual = ("video", "overlay")
         for c in clips:
             tr_, _c = edit.find_clip(self.seq, c.uid)
             if tr_ is None or tr_ is want:
                 continue
-            same = tr_.kind == want.kind or (tr_.kind in visual and want.kind in visual)
-            if not same:
+            if new is not None:
+                if (tr_.kind == "audio") != (new == "audio"):
+                    continue
+                want = edit.ensure_free_track(self.seq, new, {c.uid})
+                if want is not tr_ and not edit.move_to(self.seq, [c.uid], 0, want.uid, linked=False, anchor=c.uid) \
+                        and not want.clips:
+                    edit.remove_track(self.seq, want.uid)
+                break
+            if not edit.same_group(tr_.kind, want.kind):
                 continue
-            group = [t for t in self.seq.tracks if (t.kind in visual) == (want.kind in visual)]
-            edit.move(self.seq, [c.uid], 0, group.index(want) - group.index(tr_), linked=False, dtrack_kind=tr_.kind)
+            edit.move_to(self.seq, [c.uid], 0, want.uid, linked=False, anchor=c.uid)
             break
 
     def _on_drop(self, payload, t, track_uid) -> None:
@@ -1372,8 +1397,14 @@ class VideoWorkspace(QWidget):
 
     # ================================================================ menu kontekstowe
     def _context_menu(self, gpos, clip_uid, track_uid, t) -> None:
+        m = self.build_context_menu(clip_uid, track_uid, t)
+        if m is not None and not m.isEmpty():
+            m.exec(gpos)
+
+    def build_context_menu(self, clip_uid, track_uid, t) -> QMenu | None:
+        """Menu prawego przycisku na osi (bez ``exec`` – testy czytają pozycje)."""
         if not self.doc:
-            return
+            return None
         m = QMenu(self)
         A = self.actions_by_id
         if isinstance(t, tuple) and t[0] == "trans":
@@ -1455,22 +1486,38 @@ class VideoWorkspace(QWidget):
         elif track_uid and t is None:
             track = self.doc.track(track_uid)
             m.addAction(tr("Zmień nazwę ścieżki…"), lambda: self._rename_track(track_uid))
-            tm = m.addMenu(tr("Dodaj ścieżkę"))
-            tm.addAction(icon("film"), tr("Wideo"), lambda: self.add_track("video"))
-            tm.addAction(icon("layers"), tr("Nakładki"), lambda: self.add_track("overlay"))
-            tm.addAction(icon("music"), tr("Audio"), lambda: self.add_track("audio"))
+            m.addSeparator()
+            self._add_track_actions(m, track)
+            m.addSeparator()
             a = m.addAction(icon("trash"), tr("Usuń ścieżkę"),
                             lambda: self.doc.edit(tr("Usuń ścieżkę"), lambda: edit.remove_track(self.seq, track_uid)))
-            a.setEnabled(track is not None and not track.clips)
+            a.setEnabled(edit.can_remove_track(self.seq, track))
+            m.addAction(icon("trash"), tr("Usuń puste ścieżki"), self.remove_empty_tracks)
+        elif not track_uid and not isinstance(t, tuple):     # puste pole poza ścieżkami (etap 14)
+            m.addAction(icon("layers"), tr("Dodaj ścieżkę obrazu"), lambda: self.insert_track(None, group="visual"))
+            m.addAction(icon("music"), tr("Dodaj ścieżkę dźwięku"), lambda: self.insert_track(None, group="audio"))
+            m.addSeparator()
+            m.addAction(icon("trash"), tr("Usuń puste ścieżki"), self.remove_empty_tracks)
         elif track_uid:
             m.addAction(tr("Zamknij lukę"),
                         lambda: self.doc.edit(tr("Zamknij lukę"), lambda: edit.close_gap(self.seq, track_uid, t)))
+            self._add_track_actions(m, self.doc.track(track_uid))
             m.addAction(icon("flag"), tr("Dodaj znacznik tutaj"), lambda: self.add_marker(t))
             m.addAction(icon("flag"), tr("Dodaj rozdział tutaj"), lambda: self.add_marker(t, chapter=True))
             im = m.addMenu(icon("film"), tr("Wstaw sekwencję"))
             self._fill_insert_menu(im, t)
-        if not m.isEmpty():
-            m.exec(gpos)
+        return m
+
+    def _add_track_actions(self, m: QMenu, track) -> None:
+        """„Dodaj ścieżkę obrazu / dźwięku powyżej / poniżej” bieżącej ścieżki (etap 14)."""
+        if track is None:
+            return
+        audio = track.kind == "audio"
+        labels = {("above", True): tr("Dodaj ścieżkę dźwięku powyżej"), ("below", True): tr("Dodaj ścieżkę dźwięku poniżej"),
+                  ("above", False): tr("Dodaj ścieżkę obrazu powyżej"), ("below", False): tr("Dodaj ścieżkę obrazu poniżej")}
+        for where in ("above", "below"):
+            m.addAction(icon("music" if audio else "layers"), labels[(where, audio)],
+                        lambda w=where, u=track.uid: self.insert_track(u, w))
 
     # ================================================================ proxy i ocena sprzętu (etap 10)
     def make_proxy(self, ref: MediaRef) -> None:
@@ -2013,8 +2060,9 @@ class VideoWorkspace(QWidget):
         track = self.doc.track(uid) if self.doc else None
         if track is None:
             return
-        name, ok = QInputDialog.getText(self, tr("Ścieżka"), tr("Nazwa"), text=track.name)
-        if ok and name.strip():
+        shown = track_label(self.seq, track)
+        name, ok = QInputDialog.getText(self, tr("Ścieżka"), tr("Nazwa (puste – numer ścieżki)"), text=shown)
+        if ok and name.strip() != shown:             # puste pole = numer jak w Filmorze („Ścieżka 2”)
             self.doc.edit(tr("Zmień nazwę ścieżki"), lambda: setattr(self.doc.track(uid), "name", name.strip()))
 
     # ================================================================ prędkość, stopklatka, odwrócenie, zoom (etap 5)

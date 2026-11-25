@@ -22,6 +22,18 @@ Poprawki po wydaniu 2.0.0.
 - Projekt zapamiętuje tryb, w którym go zapisano, i otwiera się w nim (starsze projekty – w Grafice, chyba że mają
   klipy na osi czasu i jedną pustą planszę).
 - Ustawienia sekwencji pokazują właściwy preset i liczbę klatek (wcześniej zawsze „Własne” i podwójna pozycja „60”).
+- Tryb Wideo, oś czasu: klipy przeciąga się swobodnie między ścieżkami – obraz (nagranie, napis, obraz, kształt,
+  sekwencja) na dowolną ścieżkę obrazu, dźwięk na dowolną ścieżkę dźwięku. Ścieżki obrazu to jeden stos numerowany
+  jak w Filmorze („Ścieżka 1, 2, 3…” od dołu, „Audio 1, 2…” od góry; nazwa nadana ręcznie ma pierwszeństwo) –
+  kolejność wierszy na osi to kolejność warstw w obrazie.
+- Przeciągnięcie klipu nad najwyższą ścieżkę obrazu (albo pod najniższą ścieżkę dźwięku) tworzy nową ścieżkę – w
+  trakcie widać ją jako „Nową ścieżkę”, upuszczenie zapisuje jeden krok cofania, Esc anuluje. Najwyżej jedna pusta:
+  gdy najwyższa ścieżka jest pusta, klip ląduje na niej. Tak samo działa upuszczanie plików z biblioteki.
+- Ścieżka, z której zabrano (przeniesiono albo usunięto) ostatni klip, znika sama – zostaje zawsze jedna ścieżka
+  obrazu i jedna dźwięku. Puste ścieżki dodane ręcznie zostają.
+- Prawy przycisk: „Dodaj ścieżkę obrazu / dźwięku powyżej / poniżej” na nagłówku i na pustym miejscu ścieżki,
+  „Dodaj ścieżkę obrazu / dźwięku” poza ścieżkami, „Usuń puste ścieżki”. Wiersz docelowy przeciągania jest
+  podświetlony (na czerwono – ścieżka zablokowana); przy krawędzi osi widok przewija się sam.
 
 ## 2.0.0 – 2026-11-24
 

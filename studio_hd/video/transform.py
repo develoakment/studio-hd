@@ -354,7 +354,7 @@ def layers_at(seq: Sequence, t: int) -> list[Layer]:
     """Jak ``visible_at``, ale z aktywnymi przejściami (dwa klipy jednej ścieżki) i numerami czytników."""
     from studio_hd.video import transitions as TR
     out: list[Layer] = []
-    for track in seq.tracks_of("video") + seq.tracks_of("overlay"):
+    for track in seq.visual_stack():
         if track.hidden:
             continue
         has_tr, prs, sl = _track_trans(track)
@@ -374,7 +374,7 @@ def layers_at(seq: Sequence, t: int) -> list[Layer]:
 def visible_at(seq: Sequence, t: int) -> list[tuple[Track, Clip]]:
     """Widoczne klipy obrazu w chwili ``t`` od spodu do wierzchu."""
     out = []
-    for track in seq.tracks_of("video") + seq.tracks_of("overlay"):
+    for track in seq.visual_stack():
         if track.hidden:
             continue
         for c in _candidates(track, t):
