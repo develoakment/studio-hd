@@ -34,7 +34,7 @@ from studio_hd.canvas.view import ASSET_MIME
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import pixmap
 from studio_hd.ui.theme import BG, BG2, BG3, BORDER, TEXT, TEXT_DIM
-from studio_hd.ui.video.fx_browser import FX_MIME, decode as decode_fx
+from studio_hd.ui.video.fx_browser import FX_MIME, decode as decode_fx, decode_items
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
@@ -155,6 +155,7 @@ class TimelineCanvas(QWidget):
     fx_dropped = Signal(object, object, object, object)   # (rodzaj, …), uid ścieżki, ticki cięcia, uid klipu
     transition_activated = Signal(str)           # dwuklik na przejściu (uid klipu prawego)
     nested_activated = Signal(str)               # dwuklik na klipie sekwencji zagnieżdżonej (uid sekwencji)
+    clip_activated = Signal(str)                 # dwuklik na zwykłym klipie – Właściwości (etap 15)
 
     def __init__(self, visuals: MediaVisuals | None = None, parent=None):
         super().__init__(parent)
@@ -217,6 +218,7 @@ class TimelineCanvas(QWidget):
         self.doc = doc
         self.selection.clear()
         self.scroll_x, self.scroll_y = 0.0, 0
+        self._was_empty = doc is None or doc.seq.duration <= 0
         if doc is not None:
             doc.changed.connect(self._on_doc_changed)
             self.zoom_fit()
@@ -236,6 +238,10 @@ class TimelineCanvas(QWidget):
             if self.trans_sel is not None and self.trans_sel not in edit.trans_pairs(self.seq):
                 self.trans_sel = None
                 self.selection_changed.emit()
+            empty = self.seq.duration <= 0
+            if getattr(self, "_was_empty", False) and not empty:
+                self.zoom_fit()                      # pierwszy klip na pustej osi – widać go w całości
+            self._was_empty = empty
         self.view_changed.emit()
         self.update()
 
@@ -328,7 +334,13 @@ class TimelineCanvas(QWidget):
     def zoom_out(self) -> None:
         self.set_pps(self.pps / 1.5)
 
+    FIT_MIN_W = 200                              # węższa oś (jeszcze nierozłożona) – dopasowanie po resizeEvent
+
     def zoom_fit(self) -> None:
+        if self.viewport_w() < self.FIT_MIN_W:
+            self._fit_pending = True                 # bez tego nowa oś startowała z MIN_PPS (0,01 px/s)
+            return
+        self._fit_pending = False
         dur = ticks_to_s(self.seq.duration) if self.seq else 0.0
         self.pps = max(MIN_PPS, min((self.viewport_w() - 40) / max(dur, 10.0), self.max_pps()))
         self.scroll_x = 0.0
@@ -1036,6 +1048,10 @@ class TimelineCanvas(QWidget):
             _t, c, _z = self.clip_at(pos)
             if c is not None and c.nested and self.doc.pool.find_sequence(c.media) is not None:
                 self.nested_activated.emit(c.media)
+            elif c is not None:
+                if c.uid not in self.selection:
+                    self.select([c.uid])
+                self.clip_activated.emit(c.uid)
 
     def _rubber_select(self) -> None:
         d = self._drag
@@ -1102,6 +1118,8 @@ class TimelineCanvas(QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        if getattr(self, "_fit_pending", False) and self.viewport_w() >= self.FIT_MIN_W:
+            self.zoom_fit()
         self.set_scroll_x(self.scroll_x)
         self.set_scroll_y(self.scroll_y)
         self.view_changed.emit()
@@ -1169,6 +1187,11 @@ class TimelineCanvas(QWidget):
         fx = decode_fx(md)
         if fx is not None:
             return ("fx", fx)
+        keys = decode_items(md)                  # kafelki panelu biblioteki: sekwencje, kształty, tytuły (etap 15)
+        if keys:
+            if md.hasFormat(ASSET_MIME):
+                keys = [f"asset:{x}" for x in bytes(md.data(ASSET_MIME)).decode().split(",") if x.strip().isdigit()]                     + keys
+            return ("items", keys)
         if md.hasFormat(ASSET_MIME):
             ids = [int(x) for x in bytes(md.data(ASSET_MIME)).decode().split(",") if x.strip().isdigit()]
             return ("assets", ids) if ids else None

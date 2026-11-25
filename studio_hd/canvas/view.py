@@ -15,6 +15,8 @@ from studio_hd.canvas.scene import ArtboardScene
 from studio_hd.i18n import tr
 
 ASSET_MIME = "application/x-studiohd-asset"
+# kafelki Trybu Wideo spoza bazy assetów: „seq:<uid>”, „ref:<uid>”, „shape:<rodzaj>”, „title:<preset>” (etap 15)
+ITEM_MIME = "application/x-studiohd-item"
 
 TOOLS = ["select", "hand", "shape", "text", "pen", "eraser", "eyedropper", "section", "crop"]
 

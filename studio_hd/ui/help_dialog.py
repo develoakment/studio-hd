@@ -21,16 +21,21 @@ FIRST_STEPS = [
                    "„Dopasuj do nagrania”). W trakcie pracy tryb przełączysz przyciskiem „Tryb Wideo” na pasku "
                    "u góry. Projekt .shd jest wspólny: miniatury i filmy zapisują się w jednym pliku, a nagrania "
                    "są tylko linkowane (nie kopiowane)."),
-    ("Nagranie na osi czasu", "Zaimportuj nagranie z OBS do biblioteki („Importuj do biblioteki”) i przeciągnij je na "
-                              "oś czasu. Pierwsze nagranie ustawia rozmiar i liczbę klatek sekwencji. Każda ścieżka "
-                              "dźwięku z OBS (gra, mikrofon, Discord) trafia na osobną ścieżkę audio."),
+    ("Układ okna", "Jak w Filmorze: w lewym górnym rogu biblioteka z zakładkami (Media, Audio, Tytuły, Przejścia, "
+                   "Efekty, Elementy, Układy, Znaczniki) – kategorie po lewej, kafelki po prawej. Obok podgląd, a na "
+                   "dole oś czasu na całą szerokość okna. Dwuklik na klipie otwiera jego Właściwości w miejscu "
+                   "biblioteki ({properties}); „OK” albo Esc wraca do biblioteki."),
+    ("Nagranie na osi czasu", "W zakładce „Media” kliknij „Importuj” (albo kafelek „Importuj media”) i przeciągnij "
+                              "nagranie z OBS na oś czasu. Pierwsze nagranie ustawia rozmiar i liczbę klatek "
+                              "sekwencji. Każda ścieżka dźwięku z OBS (gra, mikrofon, Discord) trafia na osobną "
+                              "ścieżkę audio. Znaczek ✓ na kafelku – plik jest już na osi."),
     ("Odtwarzanie", "{play} – odtwórz / pauza, J / K / L – do tyłu / stop / do przodu (kolejne L przyspiesza), "
                     "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę."),
     ("Cięcie", "{split} dzieli klip w miejscu głowicy, {delete} usuwa klip, {ripple_delete} usuwa i zamyka lukę. "
                "Krawędzie klipu przeciągnij myszą, aby go przyciąć; {snapping} włącza przyciąganie."),
     ("Napisy, przejścia, efekty", "Zakładka „Tytuły” – napis z animacją jednym kliknięciem. Zakładki „Przejścia” i "
-                                  "„Efekty” – przeciągnij kafelek na cięcie albo na klip. Ustawienia zaznaczonego "
-                                  "klipu są w panelu „Właściwości”."),
+                                  "„Efekty” – przeciągnij kafelek na cięcie albo na klip. Ustawienia klipu otworzysz "
+                                  "dwuklikiem na nim (panel „Właściwości”)."),
     ("Dźwięk", "W nagłówku ścieżki oznacz ścieżkę jako głos albo muzykę – muzyka ścisza się pod głosem. Głośność, "
                "wyciszenia, odszumianie i normalizacja są w grupie „Dźwięk” we Właściwościach."),
     ("Highlighty i Shortsy", "{highlight} zaznacza początek i koniec highlightu. W panelu „Znaczniki” utworzysz z "

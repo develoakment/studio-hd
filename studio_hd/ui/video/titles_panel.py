@@ -1,42 +1,28 @@
-"""Zakładka „Tytuły” (jak w Filmorze): gotowe napisy z animacją – klik wstawia napis w miejscu głowicy."""
+"""Zakładka „Tytuły” (jak w Filmorze): gotowe napisy z animacją – klik wstawia napis w miejscu głowicy,
+przeciągnięcie na oś – w miejscu upuszczenia (``ITEM_MIME`` „title:<preset>”)."""
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
+from studio_hd.canvas.view import ITEM_MIME
 from studio_hd.i18n import tr
 from studio_hd.ui.tips import set_tip
+from studio_hd.ui.video.fx_browser import Tile, TilePanel, title_thumbnail
 from studio_hd.video.presets import PRESETS
 
 
-class TitlesPanel(QWidget):
+class TitlesPanel(TilePanel):
     preset_chosen = Signal(str)          # id presetu
 
+    CATEGORIES = [("inout", "Wejście i wyjście"), ("loop", "W trakcie (pętla)")]
+
     def __init__(self, parent=None):
-        super().__init__(parent)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        outer.addWidget(scroll)
-        body = QWidget()
-        scroll.setWidget(body)
-        lay = QVBoxLayout(body)
-        lay.setContentsMargins(8, 8, 8, 8)
-        info = QLabel(tr("Kliknij animację, aby wstawić napis w miejscu głowicy. Animację każdego klipu zmienisz "
-                         "w panelu Właściwości (grupa „Animacja”)."))
-        info.setWordWrap(True)
-        info.setStyleSheet("color:#9a9aab;")
-        lay.addWidget(info)
-        grid = QGridLayout()
-        self.buttons: dict[str, QPushButton] = {}
-        for i, (pid, p) in enumerate(PRESETS.items()):
-            b = QPushButton(tr(p.label))
-            b.setMinimumHeight(40)
+        super().__init__(tr("Kliknij animację, aby wstawić napis w miejscu głowicy, albo przeciągnij ją na oś czasu. "
+                            "Animację każdego klipu zmienisz w panelu Właściwości (grupa „Animacja”)."), parent)
+        self.buttons: dict[str, Tile] = {}
+        for pid, p in PRESETS.items():
+            b = Tile(title_thumbnail(pid), tr(p.label), f"title:{pid}".encode("utf-8"), mime=ITEM_MIME)
             set_tip(b, p.label)
             b.clicked.connect(lambda _c=False, pid=pid: self.preset_chosen.emit(pid))
-            grid.addWidget(b, i // 2, i % 2)
             self.buttons[pid] = b
-        lay.addLayout(grid)
-        lay.addStretch(1)
+            self.add_tile(b, "loop" if "loop" in p.kinds else "inout", tr(p.label))

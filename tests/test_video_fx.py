@@ -473,7 +473,7 @@ def test_ui_drop_transition_on_cut_select_and_delete(qapp, tmp_path, clip3):
     qapp.processEvents()
     assert ins.g_trans.isVisibleTo(ins) and not ins.g_fx.isVisibleTo(ins)
     assert _all_buttons_without_tip(ws) == []
-    ws.side.setCurrentWidget(ws.transitions)
+    ws.show_library("transitions")
     qapp.processEvents()
     assert _all_buttons_without_tip(ws.transitions) == [] and _all_buttons_without_tip(ws.effects) == []
     # Delete usuwa przejście, cofnięcie przywraca

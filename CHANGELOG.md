@@ -34,6 +34,27 @@ Poprawki po wydaniu 2.0.0.
 - Prawy przycisk: „Dodaj ścieżkę obrazu / dźwięku powyżej / poniżej” na nagłówku i na pustym miejscu ścieżki,
   „Dodaj ścieżkę obrazu / dźwięku” poza ścieżkami, „Usuń puste ścieżki”. Wiersz docelowy przeciągania jest
   podświetlony (na czerwono – ścieżka zablokowana); przy krawędzi osi widok przewija się sam.
+- Tryb Wideo: nowy układ okna jak w Filmorze. W lewym górnym rogu **biblioteka z zakładkami** – Media, Audio,
+  Tytuły, Przejścia, Efekty, Elementy, Układy, Znaczniki – z kategoriami po lewej (Projekt, Sekwencje projektu,
+  Biblioteka i jej rodzaje, Kolekcje, Ulubione), paskiem „Importuj / Szukaj / Duże kafelki” i siatką kafelków 16:9.
+  Obok podgląd, a na dole pasek narzędzi i oś czasu **na całą szerokość okna** – bez paneli bocznych (doki Grafiki
+  są w Trybie Wideo schowane i wracają po przejściu do Grafiki). Rozmiary podziałów okna są zapamiętywane.
+- **Właściwości klipu** otwierają się dwuklikiem na klipie (albo Alt+P, „Właściwości” w menu klipu) w miejscu
+  biblioteki, z nazwą klipu w tytule; „OK”, ✕ albo Esc wraca do biblioteki na tę samą zakładkę. Pojedyncze
+  kliknięcie tylko zaznacza; przy otwartych Właściwościach zaznaczenie innego klipu pokazuje jego ustawienia.
+  Dwuklik na klipie sekwencji zagnieżdżonej dalej otwiera tę sekwencję.
+- Media: import z zakładki wrzuca plik do biblioteki i od razu do mediów projektu (kategoria „Projekt”, kafelek
+  „Importuj media” albo upuszczenie plików z Eksploratora). Sekwencje projektu są kafelkami do przeciągnięcia na oś
+  (bieżąca i te, które ją zawierają, są wyszarzone). Kafelek z ✓ – plik jest już na osi; „Usuń z projektu” dla
+  nieużytych. Biblioteka odświeża się sama po zmianach w Grafice i odwrotnie.
+- Audio: muzyka, efekty dźwiękowe i nagrania głosu z odsłuchem – klik w środek kafelka (▶ / ■), wyjście z zakładki
+  zatrzymuje odsłuch. Elementy: kształty, zapisane elementy z Grafiki, ikony, naklejki i wycięte PNG – przeciągnięcie
+  albo dwuklik wstawia klip nakładki. Tytuły, przejścia i efekty mają kategorie, wyszukiwanie i duże kafelki;
+  tytuły też da się przeciągnąć na oś. Układy: szablony pionowe 9:16 z miniaturami.
+- Lista kategorii zwija się sama, gdy panel biblioteki jest węższy niż ok. 520 px (przycisk w pasku zwija i rozwija
+  ją ręcznie).
+- Oś czasu: nowa sekwencja nie startuje już z ekstremalnym oddaleniem (dopasowanie po rozłożeniu okna), a pierwszy
+  klip wstawiony na pustą oś jest widoczny w całości.
 
 ## 2.0.0 – 2026-11-24
 

@@ -11,7 +11,8 @@ from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QProgressDialog, QSizePolicy,
-                               QSpinBox, QSplitter, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
+                               QSpinBox, QSplitter, QStackedWidget, QToolBar, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from studio_hd import diagnostics as diag
 from studio_hd.i18n import tr
@@ -238,14 +239,18 @@ class VideoWorkspace(QWidget):
         self._build_toolbar()
         self.timeline.proxy_jobs = self.proxies
         self._apply_hw_defaults(hw_result(self.settings))
+        self.sequences_changed.connect(self.library.schedule_refresh)
 
     # ================================================================ budowa
     def _build_ui(self) -> None:
+        """Układ jak w Filmorze (etap 15): u góry [biblioteka / Właściwości | podgląd], na dole pasek i oś czasu
+        na całą szerokość. Rozmiary splitterów – ``video/split_main``, ``video/split_top``."""
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.split = QSplitter(Qt.Orientation.Vertical)
         top = QSplitter(Qt.Orientation.Horizontal)
+        self.top_split = top
         pv = QWidget()
         pl = QVBoxLayout(pv)
         pl.setContentsMargins(0, 0, 0, 0)
@@ -261,11 +266,8 @@ class VideoWorkspace(QWidget):
         self.transport.fullscreen.connect(self.toggle_fullscreen)
         pl.addWidget(self.preview, 1)
         pl.addWidget(self.transport)
-        top.addWidget(pv)
-        self.side = QTabWidget()
         self.inspector = ClipInspector(self)
         self.inspector.facecam_requested.connect(self.edit_facecam)
-        self.side.addTab(self.inspector, icon("settings"), tr("Właściwości"))
         self.markers = MarkersPanel()
         self.markers.seek_requested.connect(self.seek)
         self.markers.range_activated.connect(self.activate_marker)
@@ -274,11 +276,9 @@ class VideoWorkspace(QWidget):
         self.markers.io_requested.connect(self.io_from_marker)
         self.markers.chapters_requested.connect(self.show_chapters)
         self.markers.short_name = self._sequence_name
-        self.side.addTab(self.markers, icon("flag"), tr("Znaczniki"))
         from studio_hd.ui.video.titles_panel import TitlesPanel
         self.titles = TitlesPanel()
         self.titles.preset_chosen.connect(self.add_animated_text)
-        self.side.addTab(self.titles, icon("text"), tr("Tytuły"))
         from studio_hd.ui.video.fx_browser import EffectsPanel, TransitionsPanel
         try:
             self.trans_dur_s = float(self.settings.value("video/trans_dur", 0.5) or 0.5)
@@ -287,17 +287,28 @@ class VideoWorkspace(QWidget):
         self.transitions = TransitionsPanel(self.trans_dur_s)
         self.transitions.chosen.connect(lambda k, d: self.apply_transition(k, d))
         self.transitions.duration_changed.connect(self._set_trans_dur)
-        self.side.addTab(self.transitions, icon("magic"), tr("Przejścia"))
         self.effects = EffectsPanel()
         self.effects.effect_chosen.connect(lambda k: self.apply_effect(k))
         self.effects.color_chosen.connect(lambda n: self.apply_color(n))
-        self.side.addTab(self.effects, icon("sparkles"), tr("Efekty"))
+        # lewa góra: biblioteka z zakładkami (strona 0) albo Właściwości klipu (strona 1)
+        from studio_hd.ui.video.library_panel import PropertiesPage, VideoLibraryPanel
+        self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers)
+        self.library.status.connect(self.status)
+        self.library.layouts.chosen.connect(lambda k: self.make_vertical(k))
+        self.library.layouts.facecam_requested.connect(lambda: self.edit_facecam())
+        self.props_page = PropertiesPage(self.inspector)
+        self.props_page.closed.connect(lambda: self.show_library())
+        self.left_stack = QStackedWidget()
+        self.left_stack.addWidget(self.library)
+        self.left_stack.addWidget(self.props_page)
+        self.left_stack.setMinimumWidth(300)
+        top.addWidget(self.left_stack)
         self.preview_editor = PreviewEditor(self.preview, self)
         self.preview_editor.text_edit_requested.connect(self._edit_text)
-        top.addWidget(self.side)
-        top.setStretchFactor(0, 4)
+        top.addWidget(pv)
+        top.setStretchFactor(0, 1)
         top.setStretchFactor(1, 1)
-        top.setSizes([880, 300])
+        top.setChildrenCollapsible(False)
         self.split.addWidget(top)
         bottom = QWidget()
         bl = QVBoxLayout(bottom)
@@ -310,9 +321,12 @@ class VideoWorkspace(QWidget):
         self.timeline = self.timeline_panel.canvas
         bl.addWidget(self.timeline_panel, 1)
         self.split.addWidget(bottom)
-        self.split.setStretchFactor(0, 3)
-        self.split.setStretchFactor(1, 2)
-        self.split.setSizes([520, 380])
+        self.split.setStretchFactor(0, 11)
+        self.split.setStretchFactor(1, 9)
+        self.split.setChildrenCollapsible(False)
+        self._restore_splits()
+        self.split.splitterMoved.connect(lambda *_a: self._save_splits())
+        top.splitterMoved.connect(lambda *_a: self._save_splits())
         lay.addWidget(self.split)
         t = self.timeline
         t.seek_requested.connect(self.seek)
@@ -322,13 +336,71 @@ class VideoWorkspace(QWidget):
         t.media_dropped.connect(self._on_drop)
         t.marker_activated.connect(self.rename_marker)
         t.fx_dropped.connect(self._on_fx_drop)
-        t.transition_activated.connect(lambda _u: self.side.setCurrentWidget(self.inspector))
+        t.transition_activated.connect(lambda _u: self.show_properties())
         t.nested_activated.connect(self.open_sequence)
+        t.clip_activated.connect(lambda _u: self.show_properties())
         t.selection_changed.connect(self._update_actions)
-        t.selection_changed.connect(self.inspector.refresh)
+        t.selection_changed.connect(self._on_selection)
         t.selection_changed.connect(self.preview.update)
         self.denoise.progress.connect(lambda _k, _f: self.inspector.refresh_denoise())
         self.denoise.finished.connect(lambda _k, _ok: self.inspector.refresh_denoise())
+
+    # ================================================================ układ: biblioteka / Właściwości (etap 15)
+    SPLIT_MAIN = [550, 450]          # góra ~55 % wysokości (jak w Filmorze)
+    SPLIT_TOP = [700, 700]           # biblioteka ~50 % szerokości
+
+    def _restore_splits(self) -> None:
+        for sp, key, default in ((self.split, "video/split_main", self.SPLIT_MAIN),
+                                 (self.top_split, "video/split_top", self.SPLIT_TOP)):
+            v = self.settings.value(key)
+            try:
+                sizes = [int(x) for x in (v if isinstance(v, (list, tuple)) else str(v).split(","))] if v else []
+            except (TypeError, ValueError):
+                sizes = []
+            sp.setSizes(sizes if len(sizes) == 2 and min(sizes) > 0 else default)
+
+    def _save_splits(self) -> None:
+        self.settings.setValue("video/split_main", ",".join(str(x) for x in self.split.sizes()))
+        self.settings.setValue("video/split_top", ",".join(str(x) for x in self.top_split.sizes()))
+
+    @property
+    def properties_open(self) -> bool:
+        return self.left_stack.currentWidget() is self.props_page
+
+    def show_properties(self, tab: str | None = None) -> None:
+        """Właściwości zaznaczonego klipu / przejścia w miejscu biblioteki (``tab`` – na etap 16, zakładka edytora)."""
+        self._props_tab = tab
+        self.inspector.refresh()
+        self._props_title()
+        self.left_stack.setCurrentWidget(self.props_page)
+
+    def show_library(self, tab: str | None = None) -> None:
+        """Powrót do biblioteki – na ostatnio używaną zakładkę albo wskazaną (``tab``: media, audio, titles…)."""
+        if tab:
+            self.library.set_tab(tab)
+        if self.properties_open:
+            self.left_stack.setCurrentWidget(self.library)
+
+    def _props_title(self) -> None:
+        trans = self.selected_transition()
+        if trans is not None:
+            name = tr("Przejście")
+        else:
+            c = self.selected_visual_clip()
+            aud = self.selected_audio_clips() if c is None else []
+            c = c or (aud[0] if aud else None)
+            name = (c.name or tr("Klip")) if c is not None else ""
+        self.props_page.set_clip_name(name)
+
+    def _on_selection(self) -> None:
+        """Zaznaczenie na osi: Właściwości pokazują nowy klip; puste zaznaczenie – powrót do biblioteki."""
+        self.inspector.refresh()
+        if not self.properties_open:
+            return
+        if not self.timeline.selection and self.timeline.trans_sel is None:
+            self.show_library()
+        else:
+            self._props_title()
 
     def _va(self, aid: str, slot, ic: str | None = None, checkable: bool = False) -> QAction:
         label = KEYS[aid][0]
@@ -407,6 +479,9 @@ class VideoWorkspace(QWidget):
         V("unnest", lambda: self.unnest_clip(), "layers")
         V("open_nested", lambda: self.open_nested(), "open")
         V("parent_seq", self.go_parent, "chevron_left")
+        V("properties", lambda: self.show_properties() if self.timeline.selection or self.timeline.trans_sel
+          else self.status.emit(tr("Zaznacz klip na osi czasu, aby zobaczyć jego właściwości.")), "settings")
+        V("library", lambda: self.show_library(), "image")
         self.apply_scheme(self.scheme)
 
     def apply_scheme(self, scheme: str) -> None:
@@ -479,7 +554,8 @@ class VideoWorkspace(QWidget):
         for aid in ("mute_clip", "normalize_clip", "unlink", "link"):
             m.addAction(A[aid])
         m.addSeparator()
-        for aid in ("chapter", "chapters", None, "nest", "unnest", "open_nested", "parent_seq"):
+        for aid in ("chapter", "chapters", None, "nest", "unnest", "open_nested", "parent_seq", None, "properties",
+                    "library"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         im = m.addMenu(icon("film"), tr("Wstaw sekwencję"))
         im.aboutToShow.connect(lambda im=im: self._fill_insert_menu(im))
@@ -521,6 +597,8 @@ class VideoWorkspace(QWidget):
             self.proxies.set_pool(None)
             self.timeline.set_document(None)
             self.markers.set_document(None)
+            self.show_library()
+            self.library.refresh_project()
             return
         self.player = Player(project.media, self, audio=self.audio)
         self.player.set_scale(self.transport.quality.currentData())
@@ -578,6 +656,8 @@ class VideoWorkspace(QWidget):
         self.timeline.set_document(self.doc)
         self.markers.set_document(self.doc)
         self.inspector.refresh()
+        self.show_library()
+        self.library.schedule_refresh()              # sekwencje do zagnieżdżenia zależą od bieżącej
         self.timeline.set_in_out(seq.in_point, seq.out_point)
         self.player.set_sequence(seq)
         self.preview.set_aspect(seq.width, seq.height)
@@ -827,12 +907,13 @@ class VideoWorkspace(QWidget):
         ChaptersDialog(self.seq, self, default_dir(self.settings)).exec()
 
     # ================================================================ wstawianie
-    def insert_asset(self, aid: int, at: int | None = None, track_uid: str | None = None) -> list:
+    def insert_asset(self, aid: int, at: int | None = None, track_uid: str | None = None, show: bool = True) -> list:
+        """Asset biblioteki na oś. ``show=False`` (kafelek panelu biblioteki) – Właściwości się nie otwierają."""
         if self.lib is None or not self.project:
             return []
         a = self.lib.get(aid)
         if a is not None and not a.is_media:
-            return self.insert_library_element(a, at, track_uid)
+            return self.insert_library_element(a, at, track_uid, show)
         if a is None:
             return []
         if a.missing:
@@ -847,7 +928,8 @@ class VideoWorkspace(QWidget):
             ref.name = a.name
         return self.insert_ref(ref, at, track_uid, music=a.kind == "music")
 
-    def insert_library_element(self, a, at: int | None = None, track_uid: str | None = None) -> list:
+    def insert_library_element(self, a, at: int | None = None, track_uid: str | None = None,
+                               show: bool = True) -> list:
         """Obraz, zapisany element albo styl tekstu z biblioteki jako klip nakładki."""
         from studio_hd.core.assets_db import IMAGE_KINDS
         if a.kind in IMAGE_KINDS or a.kind == "sticker":
@@ -861,13 +943,13 @@ class VideoWorkspace(QWidget):
         else:
             self.status.emit(tr("Tego rodzaju assetu nie można wstawić na oś czasu."))
             return []
-        return self.insert_element(data, name, at, track_uid)
+        return self.insert_element(data, name, at, track_uid, show=show)
 
     def _text_size(self) -> int:
         return round(min(self.seq.width, self.seq.height) * 0.09) if self.seq else 96
 
     def insert_element(self, data: dict, name: str = "", at: int | None = None, track_uid: str | None = None,
-                       seconds: float = velements.ELEMENT_DURATION_S) -> list:
+                       seconds: float = velements.ELEMENT_DURATION_S, show: bool = True) -> list:
         if self.doc is None:
             return []
         t = self._t() if at is None else at
@@ -882,7 +964,8 @@ class VideoWorkspace(QWidget):
         c = self.doc.edit(tr("Dodaj element"), fn)
         if c is not None:
             self.timeline.select([c.uid])
-            self.side.setCurrentWidget(self.inspector)
+            if show:
+                self.show_properties()
             self.status.emit(tr("Dodano: {name} ({dur})").format(name=label, dur=format_duration(seconds)))
             return [c]
         return []
@@ -906,9 +989,15 @@ class VideoWorkspace(QWidget):
         m = QMenu(tr("Dodaj kształt"), self)
         m.setIcon(icon("shape"))
         for kind, label in SHAPE_KINDS.items():
-            m.addAction(tr(label), lambda k=kind, lb=label: self.insert_element(
-                velements.shape_element(k, min(self.seq.width, self.seq.height) * 0.3), tr(lb)) if self.seq else None)
+            m.addAction(tr(label), lambda k=kind: self.insert_shape(k))
         return m
+
+    def insert_shape(self, kind: str, at: int | None = None, track_uid: str | None = None, show: bool = True) -> list:
+        from studio_hd.canvas.items.shape import SHAPE_KINDS
+        if not self.seq or kind not in SHAPE_KINDS:
+            return []
+        return self.insert_element(velements.shape_element(kind, min(self.seq.width, self.seq.height) * 0.3),
+                                   tr(SHAPE_KINDS[kind]), at, track_uid, show=show)
 
     def insert_paths(self, paths: list[str], at: int | None = None, track_uid: str | None = None) -> list:
         clips = []
@@ -1003,11 +1092,81 @@ class VideoWorkspace(QWidget):
         kind, items = payload
         if kind == "assets":
             for aid in items:
-                new = self.insert_asset(aid, t, track_uid)
+                new = self.insert_asset(aid, t, track_uid, show=False)
+                if new:
+                    t = max(c.end for c in new)
+        elif kind == "items":                        # kafelki panelu biblioteki (etap 15)
+            for key in items:
+                new = self.insert_item(key, t, track_uid)
                 if new:
                     t = max(c.end for c in new)
         else:
             self.insert_paths(items, t, track_uid)
+
+    def insert_item(self, key: str, at: int | None = None, track_uid: str | None = None) -> list:
+        """Kafelek spoza bazy assetów: „asset:<id>”, „seq:<uid>”, „ref:<uid>”, „shape:<rodzaj>”, „title:<preset>”."""
+        kind, _s, val = key.partition(":")
+        if kind == "asset" and val.isdigit():
+            return self.insert_asset(int(val), at, track_uid, show=False)
+        if kind == "seq":
+            return self.insert_sequence(val, at)
+        if kind == "ref" and self.project is not None:
+            ref = self.project.media.get(val)
+            return self.insert_ref(ref, at, track_uid) if ref is not None and not ref.missing else []
+        if kind == "shape":
+            return self.insert_shape(val, at, track_uid, show=False)
+        if kind == "title":
+            return self.add_animated_text(val, at, track_uid) or []
+        return []
+
+    # ================================================================ media projektu (panel biblioteki, etap 15)
+    def used_signatures(self) -> set[str]:
+        """Sygnatury plików użytych na osi którejkolwiek sekwencji projektu (✓ na kafelkach)."""
+        if not self.project:
+            return set()
+        pool = self.project.media
+        out = set()
+        for s in self.project.sequences:
+            for uid in s.media_uids():
+                r = pool.get(uid)
+                if r is not None:
+                    out.add(r.signature)
+        return out
+
+    def add_to_project(self, aid: int):
+        """Wideo / audio z biblioteki do mediów projektu (bez wstawiania na oś) – kategoria „Projekt”."""
+        a = self.lib.get(aid) if self.lib is not None else None
+        if a is None or not a.is_media or a.missing or not self.project:
+            return None
+        if self.project.media.by_signature(a.signature) is not None:
+            return self.project.media.by_signature(a.signature)
+        try:
+            ref = self.project.media.add(a.path, a.media_info, a.signature or None)
+        except (MediaError, OSError):
+            return None
+        if a.name and not ref.name:
+            ref.name = a.name
+        self.project.mark_structure_dirty()
+        self.dirty_changed.emit()
+        return ref
+
+    def remove_from_project(self, ref_uid: str) -> bool:
+        """„Usuń z projektu” – tylko medium nieużyte na osi (zostaje w bibliotece)."""
+        if not self.project:
+            return False
+        ref = self.project.media.get(ref_uid)
+        if ref is None or ref.signature in self.used_signatures():
+            return False
+        self.project.media.remove(ref_uid)
+        self.project.mark_structure_dirty()
+        self.dirty_changed.emit()
+        self.library.refresh_project()
+        return True
+
+    def make_proxy_for_asset(self, aid: int) -> None:
+        ref = self.add_to_project(aid)
+        if ref is not None:
+            self.make_proxy(ref)
 
     # ================================================================ transport
     def seek(self, t: int) -> None:
@@ -1048,8 +1207,11 @@ class VideoWorkspace(QWidget):
             self.transport.set_time(self.player.position, self.seq.duration, self.seq.fps)
             self.preview.set_aspect(self.seq.width, self.seq.height)
             self.inspector.refresh()
+            if self.properties_open:
+                self._props_title()
             self.preview.update()
         self._update_actions()
+        self.library.schedule_refresh()              # ✓ „użyte”, liczniki (z opóźnieniem)
 
     def _anchor_audio(self):
         """Kliknięty klip dźwięku (zaznaczenie z linkowaniem obejmuje też jego obraz) albo None."""
@@ -1089,8 +1251,7 @@ class VideoWorkspace(QWidget):
         return aud
 
     def _edit_text(self, _uid: str) -> None:
-        self.side.setCurrentWidget(self.inspector)
-        self.inspector.refresh()
+        self.show_properties()
         self.inspector.focus_text()
 
     def toggle_fullscreen(self) -> None:
@@ -1418,7 +1579,10 @@ class VideoWorkspace(QWidget):
                     tr("Właściwości przejścia"), lambda: edit.set_transition(self.seq, uid, kind=k)))
                 a.setCheckable(True)
                 a.setChecked(k == cur)
-            m.addAction(icon("settings"), tr("Właściwości przejścia"), lambda: self.side.setCurrentWidget(self.inspector))
+            a = m.addAction(icon("settings"), tr("Właściwości przejścia"), lambda: self.show_properties())
+            f = a.font()
+            f.setBold(True)
+            a.setFont(f)
             m.addAction(icon("trash"), tr("Usuń przejście"), lambda: self.remove_transition(uid))
         elif isinstance(t, tuple) and t[0] == "marker":
             uid = t[1]
@@ -1433,6 +1597,11 @@ class VideoWorkspace(QWidget):
                         lambda: self.doc.edit(tr("Usuń znacznik"), lambda: edit.remove_marker(self.seq, uid)))
         elif clip_uid:
             _tr0, c0 = edit.find_clip(self.seq, clip_uid)
+            pa = m.addAction(A["properties"])
+            f = pa.font()
+            f.setBold(True)
+            pa.setFont(f)
+            m.addSeparator()
             if c0 is not None and c0.nested:
                 m.addAction(A["open_nested"])
                 m.addAction(A["unnest"])
@@ -1646,8 +1815,9 @@ class VideoWorkspace(QWidget):
                     return ref
         return None
 
-    def make_vertical(self) -> None:
-        """Nowa sekwencja 9:16 z bieżącej według szablonu (kamerka u góry / napisy)."""
+    def make_vertical(self, template: str | None = None) -> None:
+        """Nowa sekwencja 9:16 z bieżącej według szablonu (kamerka u góry / napisy); ``template`` – z kafelka
+        zakładki Układy (wybrany w oknie)."""
         if not self.doc or not self.project:
             return
         self._pause()
@@ -1664,6 +1834,8 @@ class VideoWorkspace(QWidget):
         from studio_hd.video.layouts import vertical_sequence
         main = self._main_media()
         dlg = VerticalDialog(src.name, list(BUILTIN_TEXT_STYLES), self, bool(main and main.facecam))
+        if template:
+            dlg.template.setCurrentIndex(max(0, dlg.template.findData(template)))
         dlg.facecam_requested.connect(lambda: dlg.set_facecam_state(self.edit_facecam() or bool(
             main and main.facecam)))
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -2150,16 +2322,17 @@ class VideoWorkspace(QWidget):
             self.status.emit(tr("Za mało miejsca do końca klipu na zoom."))
         return bool(ok)
 
-    def add_animated_text(self, preset: str) -> None:
-        """Zakładka „Tytuły”: napis z wybraną animacją w miejscu głowicy."""
+    def add_animated_text(self, preset: str, at: int | None = None, track_uid: str | None = None) -> list:
+        """Zakładka „Tytuły”: napis z wybraną animacją w miejscu głowicy (albo upuszczenia na oś)."""
         from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
         from studio_hd.video import presets as P
-        if not self.doc:
-            return
+        if not self.doc or preset not in P.PRESETS:
+            return []
         style = BUILTIN_TEXT_STYLES.get("YouTube klasyk")
-        new = self.insert_element(velements.text_element(tr("TWÓJ TEKST"), style, self._text_size()), tr("Napis"))
+        new = self.insert_element(velements.text_element(tr("TWÓJ TEKST"), style, self._text_size()), tr("Napis"),
+                                  at, track_uid, show=False)
         if not new:
-            return
+            return []
         uid = new[0].uid
 
         def fn():
@@ -2170,8 +2343,8 @@ class VideoWorkspace(QWidget):
                 c.props["anim_in"] = {"preset": preset, "dur": P.default_dur(preset)}
                 c.props["anim_out"] = {"preset": preset, "dur": P.default_dur(preset)}
         self.doc.edit(tr("Animacja napisu"), fn)
-        self.inspector.refresh()
         self._edit_text(uid)
+        return [edit.find_clip(self.seq, uid)[1]]
 
     # ================================================================ przejścia, efekty, kolor (etap 7)
     def _set_trans_dur(self, v: float) -> None:
@@ -2232,8 +2405,7 @@ class VideoWorkspace(QWidget):
             return 0
         n = self.doc.edit(tr("Dodaj efekt"), lambda: edit.add_effect(self.seq, targets, kind))
         if n:
-            self.side.setCurrentWidget(self.inspector)
-            self.inspector.refresh()
+            self.show_properties()
             self.inspector.g_fx.select_last()
         return n
 

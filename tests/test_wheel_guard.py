@@ -150,7 +150,7 @@ def test_video_inspector_scale_ignores_wheel(qapp, tmp_path):
     ws.insert_asset(aid, at=0)
     vc = ws.seq.tracks_of("video")[0].clips[0]
     ws.timeline.select([vc.uid])
-    ws.side.setCurrentWidget(ws.inspector)
+    ws.show_properties()
     QApplication.processEvents()
     ws.timeline.setFocus()
     props = dict(vc.props)
@@ -174,7 +174,7 @@ def test_video_mode_hides_layouts_and_graphics_tools(qapp, tmp_path, sample_imag
     assert not tabs.isTabVisible(li) and tabs.currentWidget() is w.assets
     for a in w.gfx_dock_toggles + w.gfx_tool_actions:
         assert not a.isVisible()
-    assert w.dock_left.toggleViewAction().isVisible()
+    assert not w.dock_left.isVisible() and not w.dock_left.toggleViewAction().isVisible()   # etap 15: bez doków
     # biblioteka bez palet i czcionek, filtr rodzaju też
     lib = w.assets
     kinds = {lib.lib.get(lib.list.item(i).data(Qt.ItemDataRole.UserRole)).kind for i in range(lib.list.count())}

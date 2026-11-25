@@ -95,6 +95,15 @@ QFrame#Card:hover, QFrame#Card:focus {{ border-color: {accent}; }}
 QFrame#ModeCard {{ background: {BG2}; border: 2px solid {BORDER}; border-radius: 14px; }}
 QFrame#ModeCard:hover, QFrame#ModeCard:focus {{ border-color: {accent}; background: {soft}; }}
 QFrame#Sep {{ background: {BORDER}; max-height: 1px; }}
+QWidget#LibraryPanel {{ background: {BG2}; }}
+QToolButton#LibraryTab {{ border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 5px 12px 4px 12px;
+    color: {TEXT_DIM}; font-size: 12px; }}
+QToolButton#LibraryTab:hover {{ background: {BG3}; color: {TEXT}; }}
+QToolButton#LibraryTab:checked {{ background: transparent; border: none; border-bottom: 2px solid {accent}; color: {TEXT};
+    font-weight: 600; }}
+QTreeWidget#LibraryCategories {{ background: {BG}; border-right: 1px solid {BORDER}; padding-top: 4px; }}
+QTreeWidget#LibraryCategories::item {{ padding: 4px 2px; border-radius: 5px; }}
+QTreeWidget#LibraryCategories::item:selected {{ background: {soft}; color: {TEXT}; }}
 QProgressBar {{ background: {BG}; border: 1px solid {BORDER}; border-radius: 6px; text-align: center; }}
 QProgressBar::chunk {{ background: {accent}; border-radius: 6px; }}
 """

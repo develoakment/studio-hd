@@ -240,7 +240,7 @@ def test_add_text_inspector_and_preview_drag(qapp, tmp_path, clip3):
     ws.seek(int(0.5 * S))
     ws.actions_by_id["add_text"].trigger()
     c = ws.selected_visual_clip()
-    assert c is not None and c.stream == "element" and ws.side.currentWidget() is ws.inspector
+    assert c is not None and c.stream == "element" and ws.properties_open
     assert ws.inspector.g_text.isVisibleTo(ws.inspector) and not ws.inspector.g_crop.isVisibleTo(ws.inspector)
     ws.inspector.text.setPlainText("NOWY")
     ws.inspector._apply_text()
@@ -355,7 +355,7 @@ def test_inspector_spin_edits_merge_into_one_undo(qapp, tmp_path, clip3):
     w, ws = _video_window(tmp_path, clip3)
     vc = ws.seq.tracks_of("video")[0].clips[0]
     ws.timeline.select([vc.uid])
-    ws.side.setCurrentWidget(ws.inspector)
+    ws.show_properties()
     n = ws.doc.undo_stack.count()
     for v in (80, 70, 60):
         ws.inspector.opacity.spin.setValue(v)

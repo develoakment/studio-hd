@@ -387,7 +387,7 @@ class MainWindow(QMainWindow):
         for d in (self.dock_left, self.dock_props, self.dock_layers):
             m.addAction(d.toggleViewAction())
         # doki Grafiki – w Trybie Wideo ich przełączniki znikają (etap 12)
-        self.gfx_dock_toggles = [self.dock_props.toggleViewAction(), self.dock_layers.toggleViewAction()]
+        self.gfx_dock_toggles = [d.toggleViewAction() for d in self._docks()]
         m = mb.addMenu(tr("Formaty"))
         self.gfx_menus.append(m)
         for a in (self.a_variants, self.a_regen, self.a_set_master, None, self.a_save_layout):
@@ -699,6 +699,7 @@ class MainWindow(QMainWindow):
             self.video.sequences_changed.connect(self._update_title)
             self.video.fill_menu(self.video_menu)
             self.video.frame_to_graphics.connect(self._frame_to_graphics)
+            self.video.library.remove_bg_requested.connect(self.remove_bg_asset)
             vexp = QToolButton()
             vexp.setDefaultAction(self.video.actions_by_id["export"])
             vexp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -711,6 +712,9 @@ class MainWindow(QMainWindow):
             if self.project is not None:
                 self.video.set_project(self.project, self.undo_group)
         return self.video
+
+    def _docks(self) -> tuple:
+        return (self.dock_left, self.dock_props, self.dock_layers)
 
     def _frame_to_graphics(self, aid: int) -> None:
         """Klatka z filmu jako tło miniatury: przejście do trybu Grafika i wstawienie obrazu."""
@@ -730,7 +734,8 @@ class MainWindow(QMainWindow):
             if self.view.crop_item is not None:
                 self.view.exit_crop()
             ws = self._ensure_video()
-            self._dock_state = {d: d.isVisible() for d in (self.dock_props, self.dock_layers)}
+            # etap 15: Tryb Wideo bez doków (biblioteka jest w panelu Wideo) – oś czasu na całą szerokość okna
+            self._dock_state = {d: d.isVisible() for d in self._docks()}
             for d in self._dock_state:
                 d.hide()
         else:
@@ -951,8 +956,23 @@ class MainWindow(QMainWindow):
         if self.video is not None:
             self.video.close()
         self.settings.setValue("geometry", self.saveGeometry())
-        self.settings.setValue("window_state", self.saveState())
+        self.settings.setValue("window_state", self._graphics_state())
         e.accept()
+
+    def _graphics_state(self):
+        """Stan doków do zapisu – w Trybie Wideo doki są schowane, więc zapisujemy ich widoczność z Grafiki."""
+        if self.mode != "video" or not getattr(self, "_dock_state", None):
+            return self.saveState()
+        self.setUpdatesEnabled(False)
+        try:
+            for d, vis in self._dock_state.items():
+                d.setVisible(vis)
+            st = self.saveState()
+            for d in self._dock_state:
+                d.hide()
+        finally:
+            self.setUpdatesEnabled(True)
+        return st
 
     # ================================================================ scene events
     def _commit(self, label: str = "Zmiana"):

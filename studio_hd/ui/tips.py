@@ -455,6 +455,27 @@ TIPS.update({
                                    "początku eksportowanego zakresu).",
 })
 
+# poprawki 2.1, etap 15: układ okna Trybu Wideo jak w Filmorze (panel biblioteki z zakładkami)
+TIPS.update({
+    "Biblioteka – Media": "Nagrania i obrazy: media projektu, sekwencje do zagnieżdżenia, biblioteka, kolekcje. "
+                          "Przeciągnij kafelek na oś czasu albo kliknij go dwukrotnie.",
+    "Biblioteka – Audio": "Muzyka, efekty dźwiękowe i nagrania głosu. Kliknij środek kafelka, aby odsłuchać; "
+                          "przeciągnij na oś, aby wstawić.",
+    "Biblioteka – Tytuły": "Napisy z gotową animacją – klik wstawia napis w miejscu głowicy.",
+    "Biblioteka – Przejścia": "Przejścia między klipami – przeciągnij na cięcie albo kliknij.",
+    "Biblioteka – Efekty": "Efekty klipu (potrząśnięcie, błysk, glitch, rozmycie) i presety kolorystyczne.",
+    "Biblioteka – Elementy": "Kształty, zapisane elementy z Grafiki, ikony, naklejki i wycięte PNG jako klipy "
+                             "nakładek.",
+    "Biblioteka – Układy": "Szablony pionowe 9:16 (Shorts, TikTok) tworzone z bieżącej sekwencji.",
+    "Biblioteka – Znaczniki": "Znaczniki, highlighty i rozdziały YouTube bieżącej sekwencji.",
+    "Pokaż / ukryj kategorie": "Zwija lub rozwija listę kategorii po lewej – więcej miejsca na kafelki. Przy wąskim "
+                               "panelu kategorie zwijają się same.",
+    "Duże kafelki": "Przełącza między małymi i dużymi miniaturami w siatce.",
+    "Zamknij Właściwości": "Wraca do biblioteki (na ostatnio używaną zakładkę). Skrót: Esc, gdy kursor jest w panelu.",
+    "Właściwości klipu": "Otwiera Właściwości zaznaczonego klipu w miejscu biblioteki (jak dwuklik na klipie).",
+    "Pokaż bibliotekę": "Zamyka Właściwości i pokazuje bibliotekę.",
+})
+
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości
 GENERIC = {
     "color": "Kliknij, aby wybrać kolor – zmiana widoczna od razu. Ostatnio używane kolory są w próbniku.",
