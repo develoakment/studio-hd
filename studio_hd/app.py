@@ -42,6 +42,8 @@ def install_qt_translations(app: QApplication, lang: str) -> None:
 
 def create_app(argv=None) -> QApplication:
     app = QApplication.instance() or QApplication(argv or sys.argv)
+    from studio_hd.gc_guard import install_gc_guard
+    install_gc_guard(app)          # obiekty Qt z cyklami giną tylko w wątku GUI (nie w wątku renderu/eksportu)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("StudioHD")
     settings = QSettings("StudioHD", "StudioHD")

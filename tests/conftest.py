@@ -33,10 +33,69 @@ def pytest_collection_modifyitems(config, items):
             it.add_marker(skip)
 
 
+def pytest_configure(config):
+    # jak w programie (studio_hd.gc_guard): automatyczny gc mógłby zwolnić obiekt Qt z poprzedniego testu
+    # w wątku renderu albo eksportu – destruktor Qt w obcym wątku kończył się „access violation”
+    import gc
+    gc.disable()
+
+
 @pytest.fixture(autouse=True)
 def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("STUDIOHD_DATA", str(tmp_path / "data"))
+    before = _top_windows()
     yield
+    import gc
+    _close_leftover_players(gc)
+    _delete_new_windows(before)
+    gc.collect()                   # śmieci testu giną tu, w wątku głównym, a nie w trakcie następnego
+
+
+def _top_windows() -> set:
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    return set(app.topLevelWidgets()) if app is not None else set()
+
+
+def _delete_new_windows(before: set) -> None:
+    """Okna i dialogi z testu są usuwane po nim. Bez tego zostawały do końca sesji (~2000 okien najwyższego
+    poziomu pod koniec pełnego pytest): każde `create_app` → `setStyle` polerowało wszystkie (~1 min na okno),
+    a pętla zdarzeń stawała na kilka sekund w trakcie odtwarzania – testy z zegarem ściennym padały.
+    Bez `close()`: `MainWindow.closeEvent` przy niezapisanych zmianach pytałby w oknie modalnym."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication, QDialog, QMainWindow
+    app = QApplication.instance()
+    if app is None:
+        return
+    for w in app.topLevelWidgets():
+        if w in before or w.parentWidget() is not None or not isinstance(w, (QMainWindow, QDialog)):
+            continue
+        try:
+            video = getattr(w, "video", None)
+            if video is not None and getattr(video, "player", None) is not None:
+                video.close()                  # wątki odtwarzacza, odszumiania i proxy
+            w.hide()
+            w.deleteLater()
+        except RuntimeError:                   # obiekt C++ już usunięty
+            pass
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+
+def _close_leftover_players(gc) -> None:
+    """Testy nie zamykają okien Trybu Wideo – ich odtwarzacze z działającym wątkiem renderu zostają do końca.
+    Qt przy wyjściu z interpretera niszczył taki QThread („Destroyed while thread is still running”) i proces
+    kończył się kodem 0xC0000409 mimo „passed”."""
+    import sys
+    playback = sys.modules.get("studio_hd.video.playback")
+    if playback is None:
+        return
+    for o in gc.get_objects():
+        if isinstance(o, playback.Player):
+            try:
+                if o.render.isRunning():
+                    o.close()
+            except RuntimeError:           # obiekt C++ już usunięty
+                pass
 
 
 @pytest.fixture
