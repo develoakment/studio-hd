@@ -361,14 +361,14 @@ def test_ui_keyframe_button_and_autokey_from_preview(qapp, tmp_path, clip3):
     ws.seek(int(0.5 * S))
     qapp.processEvents()
     ins = ws.inspector
-    assert ins.g_anim.isVisibleTo(ins) and ins.g_speed.isVisibleTo(ins)
+    assert {"anim", "speed", "video"} <= set(ins.tab_keys())
     assert _all_buttons_without_tip(ws) == []
-    ins.kf_btns["rect"][1].click()                               # ◆ – klatka położenia w 0,5 s
+    ins.p_video.kf_btns["rect"][1].click()                               # ◆ – klatka położenia w 0,5 s
     vc = ws.selected_visual_clip()
-    assert KF.kf_times(vc, ("rect",)) == [int(0.5 * S) - 0] and ins.kf_btns["rect"][1].isChecked()
+    assert KF.kf_times(vc, ("rect",)) == [int(0.5 * S) - 0] and ins.p_video.kf_btns["rect"][1].isChecked()
     ws.seek(int(1.5 * S))
     qapp.processEvents()
-    assert not ins.kf_btns["rect"][1].isChecked() and ins.kf_btns["rect"][0].isEnabled()
+    assert not ins.p_video.kf_btns["rect"][1].isChecked() and ins.p_video.kf_btns["rect"][0].isEnabled()
     ed = ws.preview_editor
     r0 = T.clip_rect(seq, vc, ws.doc.pool, ws._t())
     start = ed.to_widget(r0[0] + r0[2] / 2, r0[1] + r0[3] / 2)
@@ -379,7 +379,7 @@ def test_ui_keyframe_button_and_autokey_from_preview(qapp, tmp_path, clip3):
     assert T.clip_rect(seq, vc, ws.doc.pool, int(0.5 * S))[0] == pytest.approx(r0[0])
     assert T.clip_rect(seq, vc, ws.doc.pool, int(1.5 * S))[0] > r0[0] + 10
     # pole krycia z klatkami – też auto-klucz; bez klatek – wartość stała
-    ins.opacity.spin.setValue(50)
+    ins.p_video.opacity.spin.setValue(50)
     assert ws.selected_visual_clip().props["opacity"] == 50 and not KF.has_kf(ws.selected_visual_clip(), "opacity")
     # romb na osi czasu: Delete usuwa zaznaczoną klatkę
     tl = ws.timeline
@@ -402,18 +402,18 @@ def test_ui_speed_freeze_reverse_titles_zoom(qapp, tmp_path, clip3):
     vc = seq.tracks_of("video")[0].clips[0]
     ws.timeline.select([vc.uid])
     ins = ws.inspector
-    b = next(b for sp, b in ins.speed_btns if sp == 0.5)
+    b = next(b for sp, b in ins.p_speed.speed_btns if sp == 0.5)
     b.click()
     assert seq.duration == 6 * S and all(c.duration == 6 * S for _t, c in edit.all_clips(seq))
     assert b.isChecked()
-    ins.mute.setChecked(True)
+    ins.p_audio.mute.setChecked(True)
     assert seq.tracks_of("audio")[0].clips[0].props.get("muted")
     ws.doc.undo_stack.undo()
     ws.doc.undo_stack.undo()
     assert seq.duration == 3 * S
-    ins.reverse.setChecked(True)
+    ins.p_speed.reverse.setChecked(True)
     assert TM.is_reversed(seq.tracks_of("video")[0].clips[0])
-    ins.reverse.setChecked(False)
+    ins.p_speed.reverse.setChecked(False)
     # stopklatka w głowicy
     ws.seek(S)
     ws.timeline.clear_selection()
@@ -439,8 +439,7 @@ def test_ui_speed_freeze_reverse_titles_zoom(qapp, tmp_path, clip3):
     c = ws.selected_visual_clip()
     assert c.stream == "element" and c.props["anim_in"]["preset"] == "typewriter"
     assert _all_buttons_without_tip(ws.titles) == []
-    ins.anim["out"][0].setCurrentIndex(ins.anim["out"][0].findData("slide"))
-    ins._apply_anim("out", preset_changed=True)
+    ins.p_anim.anim_tiles["out"]["slide"].click()
     assert ws.selected_visual_clip().props["anim_out"]["preset"] == "slide"
     ws.render_frame(int(0.3 * S))
     w.project.mark_saved()

@@ -338,7 +338,7 @@ class VideoWorkspace(QWidget):
         t.fx_dropped.connect(self._on_fx_drop)
         t.transition_activated.connect(lambda _u: self.show_properties())
         t.nested_activated.connect(self.open_sequence)
-        t.clip_activated.connect(lambda _u: self.show_properties())
+        t.clip_activated.connect(self._clip_activated)
         t.selection_changed.connect(self._update_actions)
         t.selection_changed.connect(self._on_selection)
         t.selection_changed.connect(self.preview.update)
@@ -368,11 +368,17 @@ class VideoWorkspace(QWidget):
         return self.left_stack.currentWidget() is self.props_page
 
     def show_properties(self, tab: str | None = None) -> None:
-        """Właściwości zaznaczonego klipu / przejścia w miejscu biblioteki (``tab`` – na etap 16, zakładka edytora)."""
-        self._props_tab = tab
+        """Właściwości zaznaczonego klipu / przejścia w miejscu biblioteki; ``tab`` – zakładka (text, video, fx,
+        audio, color, anim, speed, trans), gdy pasuje do klipu – inaczej ostatnio wybrana albo pierwsza."""
+        self.inspector.want = tab
         self.inspector.refresh()
         self._props_title()
         self.left_stack.setCurrentWidget(self.props_page)
+
+    def _clip_activated(self, uid: str) -> None:
+        """Dwuklik na klipie: Właściwości; na dźwięku (także z pary obraz + dźwięk) – od razu zakładka Dźwięk."""
+        c = edit.find_clip(self.seq, uid)[1] if self.doc is not None else None
+        self.show_properties("audio" if c is not None and c.audio_track is not None else None)
 
     def show_library(self, tab: str | None = None) -> None:
         """Powrót do biblioteki – na ostatnio używaną zakładkę albo wskazaną (``tab``: media, audio, titles…)."""
@@ -382,15 +388,13 @@ class VideoWorkspace(QWidget):
             self.left_stack.setCurrentWidget(self.library)
 
     def _props_title(self) -> None:
-        trans = self.selected_transition()
-        if trans is not None:
+        ins = self.inspector
+        if ins.trans_uid is not None:
             name = tr("Przejście")
         else:
-            c = self.selected_visual_clip()
-            aud = self.selected_audio_clips() if c is None else []
-            c = c or (aud[0] if aud else None)
+            c = ins.clip() or ins.audio_clip()
             name = (c.name or tr("Klip")) if c is not None else ""
-        self.props_page.set_clip_name(name)
+        self.props_page.set_clip_name(name, ins.title_icon())
 
     def _on_selection(self) -> None:
         """Zaznaczenie na osi: Właściwości pokazują nowy klip; puste zaznaczenie – powrót do biblioteki."""
@@ -1251,7 +1255,7 @@ class VideoWorkspace(QWidget):
         return aud
 
     def _edit_text(self, _uid: str) -> None:
-        self.show_properties()
+        self.show_properties("text")
         self.inspector.focus_text()
 
     def toggle_fullscreen(self) -> None:
@@ -1441,6 +1445,8 @@ class VideoWorkspace(QWidget):
         """Wskaźniki poziomu na nagłówkach ścieżek (co ok. 30 ms podczas odtwarzania; potem opadają)."""
         lv = self.player.current_levels() if self.player is not None else None
         alive = self.timeline.set_levels(lv)
+        if self.properties_open:
+            self.inspector.update_meter()                # wskaźnik w zakładce Dźwięk (poziom ścieżki klipu)
         if not alive and (self.player is None or not self.player.playing):
             self.meter_timer.stop()
 
@@ -2405,8 +2411,8 @@ class VideoWorkspace(QWidget):
             return 0
         n = self.doc.edit(tr("Dodaj efekt"), lambda: edit.add_effect(self.seq, targets, kind))
         if n:
-            self.show_properties()
-            self.inspector.g_fx.select_last()
+            self.show_properties("fx")
+            self.inspector.show_last_fx()
         return n
 
     def apply_color(self, name: str, uids=None) -> int:

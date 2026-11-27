@@ -13,8 +13,8 @@ Moduł nie importuje ``timeline`` (``Clip.duration`` korzysta z niego bez pętli
 """
 from __future__ import annotations
 
-MIN_SPEED = 0.25
-MAX_SPEED = 4.0
+MIN_SPEED = 0.1                  # etap 16: zakres suwaka „Stała prędkość” jak w Filmorze (0,1×–10×)
+MAX_SPEED = 10.0
 SPEED_PRESETS = (0.25, 0.5, 1.0, 1.5, 2.0, 4.0)
 FREEZE_S = 2.0              # domyślna długość stopklatki
 REVERSE_WARN_S = 60.0       # odwrócenie dłuższych klipów – ostrzeżenie (dekodowanie wstecz jest wolne)

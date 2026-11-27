@@ -357,7 +357,8 @@ TIPS: dict[str, str] = {
     "Animacja w trakcie": "Animacja przez cały czas trwania klipu: potrząśnięcie albo migotanie neonu.",
     "Prędkość klipu": "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek "
                       "zostaje w miejscu, zmienia się długość klipu na osi.",
-    "Dowolna prędkość": "Własna prędkość klipu od 0,25× do 4×.",
+    "Dowolna prędkość": "Stała prędkość klipu od 0,1× do 10× – suwak w skali logarytmicznej (1× w środku), pole "
+                        "przyjmuje dokładną wartość. Zmiana po puszczeniu suwaka.",
     "Odwróć klip": "Odtwarza klip od końca (obraz i dźwięk). Przy długich klipach podgląd jest wolniejszy.",
     "Wycisz dźwięk klipu": "Wycisza dźwięk połączony z tym klipem (np. przy przyspieszeniu, gdy dźwięk brzmi "
                            "jak przyspieszona taśma).",
@@ -401,6 +402,8 @@ TIPS.update({
     "Efekt – Błysk": "Krótki błysk koloru w wybranym momencie, opcjonalnie powtarzany. Przeciągnij na klip.",
     "Efekt – Glitch": "Zakłócenia cyfrowe: rozjechane kanały i przesunięte pasy obrazu. Przeciągnij na klip.",
     "Efekt – Rozmycie": "Rozmycie całego klipu; siłę można animować klatkami kluczowymi. Przeciągnij na klip.",
+    "Efekt – Kluczowanie koloru": "Green screen: usuwa zielone (albo niebieskie) tło nagrania – widać pod nim ścieżki "
+                                  "niżej. Przeciągnij na klip, potem dobierz kolor i tolerancję w zakładce Efekty.",
     "Dodaj efekt": "Dodaje efekt do klipu. Efekty działają po kolei od góry listy.",
     "Efekt wyżej": "Przesuwa zaznaczony efekt wyżej na liście (wcześniej w kolejności).",
     "Efekt niżej": "Przesuwa zaznaczony efekt niżej na liście (później w kolejności).",
@@ -474,6 +477,25 @@ TIPS.update({
     "Zamknij Właściwości": "Wraca do biblioteki (na ostatnio używaną zakładkę). Skrót: Esc, gdy kursor jest w panelu.",
     "Właściwości klipu": "Otwiera Właściwości zaznaczonego klipu w miejscu biblioteki (jak dwuklik na klipie).",
     "Pokaż bibliotekę": "Zamyka Właściwości i pokazuje bibliotekę.",
+})
+
+# etap 16 – Właściwości klipu w zakładkach (Filmora)
+TIPS.update({
+    "Resetuj zakładkę": "Przywraca wartości domyślne tylko w bieżącej zakładce (np. Wideo albo Dźwięk) – jednym "
+                        "krokiem, który cofniesz Ctrl+Z.",
+    "Poziom ścieżki": "Poziom dźwięku ścieżki tego klipu podczas odtwarzania (zielony – średni, jasna kreska – "
+                      "szczyt, czerwony – przesterowanie).",
+    "Siła odszumiania": "Jak mocno usuwać szum tła: słabe zostawia więcej naturalnego brzmienia, mocne czyści "
+                        "dokładniej, ale głos może brzmieć sztucznie.",
+    "Czas trwania klipu": "Długość klipu na osi czasu. Zmiana długości zmienia prędkość (dłużej = wolniej).",
+    "Klatki kluczowe klipu": "Wszystkie klatki kluczowe klipu z czasem i właściwościami. Kliknięcie przenosi głowicę "
+                             "do klatki.",
+    "Usuń klatki kluczowe w tej chwili": "Usuwa klatki kluczowe wszystkich właściwości w miejscu głowicy (albo w "
+                                         "klatce zaznaczonej na liście).",
+    "Kolor tła do usunięcia": "Kolor płótna, który ma zniknąć (zwykle zielony albo niebieski). Wybierz odcień "
+                              "najbliższy tłu w nagraniu.",
+    "Zielone tło": "Ustawia kolor klucza na typowe zielone płótno (green screen).",
+    "Niebieskie tło": "Ustawia kolor klucza na typowe niebieskie płótno (blue screen).",
 })
 
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości

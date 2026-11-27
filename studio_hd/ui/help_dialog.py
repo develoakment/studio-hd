@@ -36,8 +36,14 @@ FIRST_STEPS = [
     ("Napisy, przejścia, efekty", "Zakładka „Tytuły” – napis z animacją jednym kliknięciem. Zakładki „Przejścia” i "
                                   "„Efekty” – przeciągnij kafelek na cięcie albo na klip. Ustawienia klipu otworzysz "
                                   "dwuklikiem na nim (panel „Właściwości”)."),
-    ("Dźwięk", "W nagłówku ścieżki oznacz ścieżkę jako głos albo muzykę – muzyka ścisza się pod głosem. Głośność, "
-               "wyciszenia, odszumianie i normalizacja są w grupie „Dźwięk” we Właściwościach."),
+    ("Właściwości klipu", "Dwuklik na klipie otwiera Właściwości z zakładkami jak w Filmorze: Tekst (napisy), Wideo "
+                          "(skala, położenie, kadr, wygląd), Efekty (też kluczowanie koloru – green screen), Dźwięk, "
+                          "Kolor, Animacja i Prędkość. Dwuklik na dźwięku otwiera od razu zakładkę Dźwięk. Zmiany "
+                          "widać na żywo; „Resetuj” przywraca domyślne wartości bieżącej zakładki, „OK” wraca do "
+                          "biblioteki."),
+    ("Dźwięk", "W nagłówku ścieżki (albo w zakładce Dźwięk) oznacz ścieżkę jako głos albo muzykę – muzyka ścisza się "
+               "pod głosem. Panorama (pokrętło), głośność, wejście / wyjście, odszumianie i normalizacja są w "
+               "zakładce „Dźwięk” Właściwości."),
     ("Highlighty i Shortsy", "{highlight} zaznacza początek i koniec highlightu. W panelu „Znaczniki” utworzysz z "
                              "highlightów Shortsy 9:16 i wyeksportujesz je wszystkie naraz („Eksportuj Shortsy…”)."),
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "

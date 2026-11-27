@@ -150,12 +150,12 @@ def test_video_inspector_scale_ignores_wheel(qapp, tmp_path):
     ws.insert_asset(aid, at=0)
     vc = ws.seq.tracks_of("video")[0].clips[0]
     ws.timeline.select([vc.uid])
-    ws.show_properties()
+    ws.show_properties("video")
     QApplication.processEvents()
     ws.timeline.setFocus()
     props = dict(vc.props)
     n = ws.doc.undo_stack.count()
-    for wd in (ws.inspector.scale.spin, ws.inspector.scale.slider, ws.inspector.x):
+    for wd in (ws.inspector.p_video.scale.spin, ws.inspector.p_video.scale.slider, ws.inspector.p_video.x):
         _wheel(wd)
         _wheel(wd, 120)
     QApplication.processEvents()

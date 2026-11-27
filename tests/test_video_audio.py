@@ -473,32 +473,52 @@ def test_ui_inspector_audio_group(qapp, tmp_path):
     ins = ws.inspector
     v = ws.seq.tracks_of("video")[0].clips[0]
     ac = ws.seq.tracks_of("audio")[0].clips[0]
-    tl.select([v.uid])                           # klip wideo z dźwiękiem: obie grupy
-    assert ins.g_audio.isVisibleTo(ins) and ins.g_pos.isVisibleTo(ins)
-    tl.select([ac.uid])                          # sam dźwięk: tylko „Dźwięk”
-    assert ins.g_audio.isVisibleTo(ins) and not ins.g_pos.isVisibleTo(ins)
-    ins.volume.spin.setValue(-6.0)
+    tl.select([v.uid])                           # klip wideo z dźwiękiem: zakładki obrazu i Dźwięk
+    assert ins.tab_keys() == ["video", "fx", "audio", "color", "anim", "speed"]
+    tl.anchor = ac.uid                           # kliknięty dźwięk pary: dalej obie (Dźwięk edytuje dźwięk)
+    tl.select([v.uid, ac.uid])
+    assert "video" in ins.tab_keys() and ins.uid == v.uid and ins.audio_uids == [ac.uid]
+    tl.anchor = None
+    tl.select([ac.uid])                          # sam dźwięk
+    ws.show_properties("audio")
+    au = ins.p_audio
+    assert au.applies_to(ins.context()) and ins.current_tab() == "audio"
+    au.volume.spin.setValue(-6.0)
     c = edit.find_clip(ws.seq, ac.uid)[1]
     assert abs(c.props["volume"] - A.db_to_gain(-6.0)) < 1e-4
-    ins.volume.spin.setValue(A.SILENT_DB)
-    assert edit.find_clip(ws.seq, ac.uid)[1].props["volume"] == 0.0 and ins.volume.spin.text() == "−∞ dB"
-    ins.fade_in.setValue(0.5)
-    ins.pan.set_value(50)
-    ins.pan.spin.setValue(40)
+    au.volume.spin.setValue(A.SILENT_DB)
+    assert edit.find_clip(ws.seq, ac.uid)[1].props["volume"] == 0.0 and au.volume.spin.text() == "−∞ dB"
+    au.volume.slider.setValue(au.volume.slider.maximum() // 2)          # suwak w skali linii głośności
+    assert 0 < edit.find_clip(ws.seq, ac.uid)[1].props["volume"] < 1
+    au.fade_in.spin.setValue(0.5)
+    au.pan.set_value(50)
+    au.pan.spin.setValue(40)
     c = edit.find_clip(ws.seq, ac.uid)[1]
     assert abs(c.props["fade_in"] / TICKS_PER_SECOND - 0.5) < 1e-3 and c.props["pan"] == 0.4
-    ins.denoise.spin.setValue(80)
+    au.pan.dial.setValue(-30)                    # pokrętło panoramy
+    assert edit.find_clip(ws.seq, ac.uid)[1].props["pan"] == -0.3
+    au.pan.dial.reset.emit()                     # dwuklik = środek
+    assert "pan" not in edit.find_clip(ws.seq, ac.uid)[1].props
+    au.denoise.spin.setValue(80)                 # suwak włącza odszumianie
+    assert au.dn_on.isChecked()
     assert ws.denoise.wait(60) and edit.find_clip(ws.seq, ac.uid)[1].props["denoise"] == 0.8
     ref = ws.doc.pool.get(ac.media)
     assert A.denoise_path(ref.signature, ac.audio_track).exists()
-    assert ws.normalize_clips()                  # sinus 0,05 → korekta w górę
+    au.dn_on.setChecked(False)
+    assert "denoise" not in edit.find_clip(ws.seq, ac.uid)[1].props
+    au.norm.setChecked(True)                     # normalizacja (sinus 0,05 → korekta w górę)
     g = edit.find_clip(ws.seq, ac.uid)[1].props["gain_norm"]
-    assert g > 10 and ins.b_norm_reset.isVisibleTo(ins)
-    ins.b_norm_reset.click()
+    assert g > 10 and au.norm.isChecked() and au.norm_label.text()
+    au.norm.setChecked(False)
     assert "gain_norm" not in edit.find_clip(ws.seq, ac.uid)[1].props
+    au.music.setChecked(True)                    # ściszanie pod głosem – cała ścieżka
+    assert edit.find_clip(ws.seq, ac.uid)[0].music
+    au.voice.setChecked(True)
+    t = edit.find_clip(ws.seq, ac.uid)[0]
+    assert t.voice and not t.music
     ws.actions_by_id["mute_clip"].trigger()
     assert edit.find_clip(ws.seq, ac.uid)[1].props.get("muted")
-    ins.b_unlink.click()
+    au.b_unlink.click()
     assert not edit.find_clip(ws.seq, ac.uid)[1].link and not edit.find_clip(ws.seq, v.uid)[1].link
     tl.select([v.uid, ac.uid])
     ws.actions_by_id["link"].trigger()

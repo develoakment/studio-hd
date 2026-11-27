@@ -309,8 +309,8 @@ def test_title_from_titles_tab_opens_properties_with_text_focus(qapp, tmp_path, 
     assert ws.properties_open
     c = ws.selected_visual_clip()
     assert c is not None and c.stream == "element"
-    assert ws.inspector.g_text.isVisible()
-    assert QApplication.focusWidget() is ws.inspector.text or ws.inspector.text.hasFocus() or \
+    assert ws.inspector.current_tab() == "text" and ws.inspector.p_text.isVisible()
+    assert QApplication.focusWidget() is ws.inspector.p_text.text or ws.inspector.p_text.text.hasFocus() or \
         not w.isActiveWindow()                                       # offscreen: okno bywa nieaktywne
     w.project.mark_saved()
 

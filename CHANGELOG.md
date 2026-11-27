@@ -55,6 +55,24 @@ Poprawki po wydaniu 2.0.0.
   ją ręcznie).
 - Oś czasu: nowa sekwencja nie startuje już z ekstremalnym oddaleniem (dopasowanie po rozłożeniu okna), a pierwszy
   klip wstawiony na pustą oś jest widoczny w całości.
+- Tryb Wideo: **Właściwości klipu w zakładkach jak w Filmorze** – Tekst (napisy), Wideo (przekształcenie, kadrowanie,
+  wygląd), Efekty, Dźwięk, Kolor, Animacja, Prędkość; dla zaznaczonego przejścia – zakładka Przejście. Widać tylko
+  zakładki pasujące do klipu, ostatnio wybrana jest pamiętana. Szeroki formularz z etykietami po lewej i krótkimi
+  polami w dwóch kolumnach (np. X i Y w jednym wierszu). W stopce **Resetuj** – wartości domyślne tylko bieżącej
+  zakładki, jednym krokiem cofania – i **OK** (powrót do biblioteki; Esc działa tak samo). Zmiany widać na żywo.
+- Para obraz + dźwięk: zakładki obrazu edytują klip wideo, zakładka Dźwięk – jego dźwięk; dwuklik na części
+  dźwiękowej otwiera od razu zakładkę Dźwięk.
+- Zakładka Dźwięk: pokrętło panoramy (dwuklik – środek), pionowy wskaźnik poziomu ścieżki klipu podczas odtwarzania,
+  głośność w dB z suwakiem w skali linii głośności, wejście / wyjście z suwakami, ściszanie pod głosem (muzyka /
+  głos – dla całej ścieżki), normalizacja i odszumianie (słabe – mocne) jako pola wyboru.
+- Zakładka Animacja: kafelki presetów z podglądem zamiast list (Wejście, W trakcie, Wyjście, „Brak” pierwszy) i lista
+  klatek kluczowych klipu z przejściem do poprzedniej / następnej i usuwaniem.
+- Zakładka Prędkość: suwak „Stała prędkość” w skali logarytmicznej, zakres **0,1×–10×** (było 0,25×–4×), czas trwania
+  klipu (zmiana długości = zmiana prędkości), odwrócenie i stopklatka.
+- Nowy efekt **Kluczowanie koloru (green screen)** – usuwa zielone albo niebieskie tło nagrania (tolerancja,
+  miękkość krawędzi, usuwanie zielonej poświaty, kolor klucza z próbnika albo „Zielone / Niebieskie tło”); widać
+  pod spodem ścieżki niżej. Tolerancja może mieć klatki kluczowe. Działa też na obrazach i w sekwencjach
+  zagnieżdżonych.
 
 ## 2.0.0 – 2026-11-24
 

@@ -911,8 +911,9 @@ class VideoLibraryPanel(QWidget):
 # ---------------------------------------------------------------- Właściwości w miejscu biblioteki
 
 class PropertiesPage(QWidget):
-    """Strona „Właściwości – <klip>” w miejscu biblioteki (dwuklik na klipie); OK / Esc wraca do biblioteki.
-    Etap 16 podmieni zawartość na edytor z zakładkami."""
+    """Strona „Właściwości – <klip>” w miejscu biblioteki (dwuklik na klipie): zakładki edytora klipu (etap 16),
+    w stopce **Resetuj** (tylko bieżąca zakładka) i **OK**; OK / Esc wraca do biblioteki. Zmiany widać na żywo
+    (historia cofania je zapisuje), więc nie ma „Anuluj”."""
 
     closed = Signal()
 
@@ -925,6 +926,9 @@ class PropertiesPage(QWidget):
         lay.setSpacing(0)
         head = QHBoxLayout()
         head.setContentsMargins(10, 6, 6, 6)
+        self.kind_icon = QLabel()
+        self.kind_icon.setFixedSize(18, 18)
+        head.addWidget(self.kind_icon)
         self.title = QLabel(tr("Właściwości"))
         self.title.setObjectName("SubHeading")
         head.addWidget(self.title, 1)
@@ -934,17 +938,23 @@ class PropertiesPage(QWidget):
         self.close_btn.clicked.connect(self.closed.emit)
         head.addWidget(self.close_btn)
         lay.addLayout(head)
+        lay.addWidget(inspector, 1)
         line = QWidget()
         line.setFixedHeight(1)
         line.setStyleSheet("background:#34343f;")
         lay.addWidget(line)
-        lay.addWidget(inspector, 1)
         foot = QHBoxLayout()
         foot.setContentsMargins(8, 6, 8, 8)
+        self.reset = QPushButton(icon("refresh"), tr("Resetuj"))
+        self.reset.setAutoDefault(False)
+        set_tip(self.reset, "Resetuj zakładkę")
+        self.reset.clicked.connect(lambda: inspector.reset_tab())
+        foot.addWidget(self.reset)
         foot.addStretch(1)
         self.ok = QPushButton(tr("OK"))
         self.ok.setObjectName("Primary")
         self.ok.setMinimumWidth(96)
+        self.ok.setAutoDefault(False)
         set_tip(self.ok, "Zamknij Właściwości")
         self.ok.clicked.connect(self.closed.emit)
         foot.addWidget(self.ok)
@@ -952,7 +962,14 @@ class PropertiesPage(QWidget):
         sc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         sc.activated.connect(self.closed.emit)
+        if hasattr(inspector, "tab_changed"):
+            inspector.tab_changed.connect(lambda _k: self._update_reset())
 
-    def set_clip_name(self, name: str) -> None:
+    def _update_reset(self) -> None:
+        can = getattr(self.inspector, "can_reset", None)
+        self.reset.setEnabled(bool(can()) if can is not None else False)
+
+    def set_clip_name(self, name: str, kind_icon: str = "") -> None:
         self.title.setText(tr("Właściwości – {name}").format(name=name) if name else tr("Właściwości"))
-
+        self.kind_icon.setPixmap(icon(kind_icon).pixmap(18, 18) if kind_icon else QPixmap())
+        self._update_reset()

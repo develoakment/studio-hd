@@ -471,7 +471,7 @@ def test_ui_drop_transition_on_cut_select_and_delete(qapp, tmp_path, clip3):
     ins = ws.inspector
     ins.refresh()
     qapp.processEvents()
-    assert ins.g_trans.isVisibleTo(ins) and not ins.g_fx.isVisibleTo(ins)
+    assert ins.tab_keys() == ["trans"] and ins.current_tab() == "trans"
     assert _all_buttons_without_tip(ws) == []
     ws.show_library("transitions")
     qapp.processEvents()
@@ -512,7 +512,7 @@ def test_ui_shortcut_effects_and_color(qapp, tmp_path, clip3):
     ws.inspector.refresh()
     qapp.processEvents()
     ins = ws.inspector
-    assert ins.g_fx.isVisibleTo(ins) and ins.g_color.isVisibleTo(ins)
+    assert {"fx", "color"} <= set(ins.tab_keys())
     assert _all_buttons_without_tip(ws) == []
     # kafelek efektu na zaznaczonym klipie dopisuje drugi efekt
     ws.effects.fx_tiles["flash"].click()

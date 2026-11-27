@@ -93,6 +93,18 @@ def fx_thumbnail(kind: str) -> QImage:
     h, w = base.shape[:2]
     if kind == "glitch":
         return _qimg(VFX.glitch(base, 0.9, 7))
+    if kind == "chroma":                             # zielona ziemia znika – pod spodem szachownica
+        arr, alpha = VFX.chroma_key(base, (0x2f, 0x9e, 0x44), 0.4, 0.2, 0.5)
+        out = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+        p = QPainter(out)
+        for y in range(0, h, 9):
+            for x in range(0, w, 9):
+                p.fillRect(x, y, 9, 9, QColor("#3a3a46") if (x // 9 + y // 9) % 2 else QColor("#24242c"))
+        arr = np.ascontiguousarray(arr)
+        arr[..., 3] = alpha
+        p.drawImage(0, 0, _qimg(arr))
+        p.end()
+        return out
     img = _qimg(base)
     if kind == "blur":
         return TR.blurred(img, 5.0)

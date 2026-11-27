@@ -47,7 +47,7 @@ def ui_tables() -> dict[str, list[str]]:
     from studio_hd.core import assets_db as A, filters as F, formats as FM
     from studio_hd.ui import help_dialog as H, main_window as MW, tips as T
     from studio_hd.ui.video import fx_browser as FB, keymap as K, library_panel as LP, timeline_view as TV
-    from studio_hd.ui.video import titles_panel as TP
+    from studio_hd.ui.video import inspector as INS, titles_panel as TP
     from studio_hd.video import export as E, hwcheck as HW, keyframes as KF, layouts as L, presets as P
     from studio_hd.video import transitions as TR, vfx as VFX
     return {
@@ -75,6 +75,7 @@ def ui_tables() -> dict[str, list[str]]:
         "library tabs": [t[1] for t in LP.TABS],                       # etap 15: panel biblioteki Wideo
         "library categories": [c[1] for cls in (FB.EffectsPanel, TP.TitlesPanel, LP.LayoutsPanel)
                                for c in cls.CATEGORIES],
+        "property tabs": list(INS.TAB_LABELS.values()) + list(INS.KF_LABELS.values()),   # etap 16
     }
 
 
@@ -146,6 +147,11 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
         qapp.processEvents()
     ws.show_properties()
     qapp.processEvents()
+    for key in ws.inspector.tab_keys():                  # etap 16: każda zakładka Właściwości
+        ws.inspector.set_tab(key)
+        ws.props_page.grab()
+    ws.apply_effect("chroma")                            # parametry kluczowania koloru
+    ws.props_page.grab()
     ws.show_library()
     ws.timeline.grab()
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
