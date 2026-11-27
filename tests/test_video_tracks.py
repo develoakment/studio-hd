@@ -332,6 +332,11 @@ def test_context_menus_offer_add_track(qapp, tmp_path, clip4):
     assert "Zamknij lukę" in empty_spot and "Dodaj ścieżkę obrazu powyżej" in empty_spot
     outside = texts(ws.build_context_menu(None, None, 3 * S))
     assert "Dodaj ścieżkę obrazu" in outside and "Dodaj ścieżkę dźwięku" in outside
+    for track in (v, a):                                         # menu na klipie (2.1.0: AttributeError)
+        cm = ws.build_context_menu(track.clips[0].uid, track.uid, None)
+        assert cm.defaultAction() is ws.actions_by_id["properties"]
+        assert cm.actions()[0] is ws.actions_by_id["properties"]
+        assert not ws.actions_by_id["properties"].font().bold()   # wspólna akcja menu Klip bez zmian
     n = ws.doc.undo_stack.count()
     new = ws.insert_track(v.uid, "above")
     rows = [r.track.uid for r in tl.rows()]
