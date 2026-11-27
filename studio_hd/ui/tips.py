@@ -20,7 +20,8 @@ _SHAPE = "Kształt do rysowania: przeciągnij na płótnie (Shift = zachowaj pro
 
 TIPS: dict[str, str] = {
     # --- plik
-    "Nowy projekt": "Tworzy nowy projekt: wybierasz format (YouTube, rolka, post…) albo gotowy layout.",
+    "Nowy projekt": "Tworzy nowy projekt: najpierw wybierasz tryb (Grafika albo Wideo), potem format – miniatury, "
+                    "posty i layouty albo format sekwencji filmu.",
     "Otwórz": "Otwiera zapisany projekt Studio-HD (.shd).",
     "Otwórz projekt": "Otwiera zapisany projekt Studio-HD (.shd).",
     "Zapisz": "Zapisuje projekt do pliku .shd razem z użytymi obrazami.",
@@ -178,6 +179,13 @@ TIPS: dict[str, str] = {
     "Przywróć": "Przywraca projekt z autozapisu (np. po awarii programu).",
     "Odrzuć": "Usuwa ten autozapis.",
     "Utwórz": "Tworzy nowy projekt o podanym własnym rozmiarze.",
+    # --- okno startowe (etap 13)
+    "Wstecz": "Wraca do wyboru trybu (Grafika / Wideo). Klawisz Esc działa tak samo.",
+    "Dopasuj do nagrania": "Sekwencja przyjmie rozmiar i liczbę klatek pierwszego nagrania, które wstawisz na oś "
+                           "czasu – najprostszy wybór dla nagrań z OBS.",
+    "Sekwencja w tym formacie": "Tworzy projekt Trybu Wideo z sekwencją w tym formacie. Rozmiar i liczbę klatek "
+                                "zmienisz później w ustawieniach sekwencji.",
+    "Utwórz sekwencję": "Tworzy projekt Trybu Wideo z sekwencją o podanym rozmiarze i liczbie klatek na sekundę.",
     "Dodaj pliki": "Dodaje obrazy do listy do przetworzenia.",
     "Wyczyść": "Czyści listę plików.",
     "Przetwórz": "Przetwarza wszystkie pliki z listy i zapisuje je w folderze wyjściowym.",
@@ -349,7 +357,8 @@ TIPS: dict[str, str] = {
     "Animacja w trakcie": "Animacja przez cały czas trwania klipu: potrząśnięcie albo migotanie neonu.",
     "Prędkość klipu": "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek "
                       "zostaje w miejscu, zmienia się długość klipu na osi.",
-    "Dowolna prędkość": "Własna prędkość klipu od 0,25× do 4×.",
+    "Dowolna prędkość": "Stała prędkość klipu od 0,1× do 10× – suwak w skali logarytmicznej (1× w środku), pole "
+                        "przyjmuje dokładną wartość. Zmiana po puszczeniu suwaka.",
     "Odwróć klip": "Odtwarza klip od końca (obraz i dźwięk). Przy długich klipach podgląd jest wolniejszy.",
     "Wycisz dźwięk klipu": "Wycisza dźwięk połączony z tym klipem (np. przy przyspieszeniu, gdy dźwięk brzmi "
                            "jak przyspieszona taśma).",
@@ -393,6 +402,8 @@ TIPS.update({
     "Efekt – Błysk": "Krótki błysk koloru w wybranym momencie, opcjonalnie powtarzany. Przeciągnij na klip.",
     "Efekt – Glitch": "Zakłócenia cyfrowe: rozjechane kanały i przesunięte pasy obrazu. Przeciągnij na klip.",
     "Efekt – Rozmycie": "Rozmycie całego klipu; siłę można animować klatkami kluczowymi. Przeciągnij na klip.",
+    "Efekt – Kluczowanie koloru": "Green screen: usuwa zielone (albo niebieskie) tło nagrania – widać pod nim ścieżki "
+                                  "niżej. Przeciągnij na klip, potem dobierz kolor i tolerancję w zakładce Efekty.",
     "Dodaj efekt": "Dodaje efekt do klipu. Efekty działają po kolei od góry listy.",
     "Efekt wyżej": "Przesuwa zaznaczony efekt wyżej na liście (wcześniej w kolejności).",
     "Efekt niżej": "Przesuwa zaznaczony efekt niżej na liście (później w kolejności).",
@@ -445,6 +456,46 @@ TIPS.update({
     "Zapisz rozdziały do pliku": "Zapisuje listę rozdziałów do pliku tekstowego (UTF-8).",
     "Zapisz rozdziały obok filmu": "Po eksporcie zapisuje obok pliku MP4 tekst z rozdziałami YouTube (czasy względem "
                                    "początku eksportowanego zakresu).",
+})
+
+# poprawki 2.1, etap 15: układ okna Trybu Wideo jak w Filmorze (panel biblioteki z zakładkami)
+TIPS.update({
+    "Biblioteka – Media": "Nagrania i obrazy: media projektu, sekwencje do zagnieżdżenia, biblioteka, kolekcje. "
+                          "Przeciągnij kafelek na oś czasu albo kliknij go dwukrotnie.",
+    "Biblioteka – Audio": "Muzyka, efekty dźwiękowe i nagrania głosu. Kliknij środek kafelka, aby odsłuchać; "
+                          "przeciągnij na oś, aby wstawić.",
+    "Biblioteka – Tytuły": "Napisy z gotową animacją – klik wstawia napis w miejscu głowicy.",
+    "Biblioteka – Przejścia": "Przejścia między klipami – przeciągnij na cięcie albo kliknij.",
+    "Biblioteka – Efekty": "Efekty klipu (potrząśnięcie, błysk, glitch, rozmycie) i presety kolorystyczne.",
+    "Biblioteka – Elementy": "Kształty, zapisane elementy z Grafiki, ikony, naklejki i wycięte PNG jako klipy "
+                             "nakładek.",
+    "Biblioteka – Układy": "Szablony pionowe 9:16 (Shorts, TikTok) tworzone z bieżącej sekwencji.",
+    "Biblioteka – Znaczniki": "Znaczniki, highlighty i rozdziały YouTube bieżącej sekwencji.",
+    "Pokaż / ukryj kategorie": "Zwija lub rozwija listę kategorii po lewej – więcej miejsca na kafelki. Przy wąskim "
+                               "panelu kategorie zwijają się same.",
+    "Duże kafelki": "Przełącza między małymi i dużymi miniaturami w siatce.",
+    "Zamknij Właściwości": "Wraca do biblioteki (na ostatnio używaną zakładkę). Skrót: Esc, gdy kursor jest w panelu.",
+    "Właściwości klipu": "Otwiera Właściwości zaznaczonego klipu w miejscu biblioteki (jak dwuklik na klipie).",
+    "Pokaż bibliotekę": "Zamyka Właściwości i pokazuje bibliotekę.",
+})
+
+# etap 16 – Właściwości klipu w zakładkach (Filmora)
+TIPS.update({
+    "Resetuj zakładkę": "Przywraca wartości domyślne tylko w bieżącej zakładce (np. Wideo albo Dźwięk) – jednym "
+                        "krokiem, który cofniesz Ctrl+Z.",
+    "Poziom ścieżki": "Poziom dźwięku ścieżki tego klipu podczas odtwarzania (zielony – średni, jasna kreska – "
+                      "szczyt, czerwony – przesterowanie).",
+    "Siła odszumiania": "Jak mocno usuwać szum tła: słabe zostawia więcej naturalnego brzmienia, mocne czyści "
+                        "dokładniej, ale głos może brzmieć sztucznie.",
+    "Czas trwania klipu": "Długość klipu na osi czasu. Zmiana długości zmienia prędkość (dłużej = wolniej).",
+    "Klatki kluczowe klipu": "Wszystkie klatki kluczowe klipu z czasem i właściwościami. Kliknięcie przenosi głowicę "
+                             "do klatki.",
+    "Usuń klatki kluczowe w tej chwili": "Usuwa klatki kluczowe wszystkich właściwości w miejscu głowicy (albo w "
+                                         "klatce zaznaczonej na liście).",
+    "Kolor tła do usunięcia": "Kolor płótna, który ma zniknąć (zwykle zielony albo niebieski). Wybierz odcień "
+                              "najbliższy tłu w nagraniu.",
+    "Zielone tło": "Ustawia kolor klucza na typowe zielone płótno (green screen).",
+    "Niebieskie tło": "Ustawia kolor klucza na typowe niebieskie płótno (blue screen).",
 })
 
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości
@@ -563,7 +614,8 @@ class _TipFilter(QObject):
                     QToolTip.showText(ev.globalPos(), text, obj, obj.actionGeometry(a))
                     return True
                 return False
-            if isinstance(obj, QWidget) and (isinstance(obj, QAbstractButton) or obj.property("format_key")):
+            if isinstance(obj, QWidget) and (isinstance(obj, QAbstractButton) or obj.property("format_key")
+                                            or obj.property("start_card")):
                 text = describe(obj)
                 if text:
                     QToolTip.showText(ev.globalPos(), text, obj)

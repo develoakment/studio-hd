@@ -19,6 +19,27 @@ from studio_hd.paths import autosave_dir, work_dir
 from studio_hd.video.timeline import MediaPool, Sequence
 
 EXT = ".shd"
+MODES = ("graphics", "video")
+
+
+def guess_mode(data: dict) -> str:
+    """Tryb z ``project.json``. Stare projekty (bez pola) – Grafika, chyba że mają klipy na osi czasu i jedną
+    pustą planszę (projekt robiony w Trybie Wideo)."""
+    mode = data.get("mode")
+    if mode in MODES:
+        return mode
+    abs_ = data.get("artboards") or []
+    clips = any(t.get("clips") for q in data.get("sequences", []) for t in q.get("tracks", []))
+    return "video" if clips and len(abs_) == 1 and not abs_[0].get("items") else "graphics"
+
+
+def read_mode(path: str) -> str | None:
+    """Tryb zapisanego projektu bez wczytywania obrazów (lista ostatnich); None – pliku nie da się odczytać."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return guess_mode(json.loads(z.read("project.json").decode("utf-8")))
+    except Exception:
+        return None
 
 
 def new_artboard_data(fmt_key: str, w: int | None = None, h: int | None = None, name: str | None = None,
@@ -31,7 +52,7 @@ def new_artboard_data(fmt_key: str, w: int | None = None, h: int | None = None, 
 class Project:
     def __init__(self, name: str = "Bez tytułu", artboards: list[dict] | None = None, palette: list[str] | None = None,
                  path: str | None = None, uid: str | None = None, media: MediaPool | None = None,
-                 sequences: list[Sequence] | None = None):
+                 sequences: list[Sequence] | None = None, mode: str = "graphics"):
         self.uid = uid or uuid.uuid4().hex[:12]
         self.name = name
         self.path = path
@@ -39,6 +60,7 @@ class Project:
         # tryb Wideo: pliki są linkowane (nie trafiają do zipa .shd), sekwencje to filmy projektu
         self.media: MediaPool = media or MediaPool()
         self.sequences: list[Sequence] = sequences or []
+        self.mode = mode if mode in MODES else "graphics"   # tryb, w którym projekt się otwiera (etap 13)
         self.media.sequence_source = lambda: self.sequences   # sekwencje zagnieżdżone (etap 9) – po uid
         self.sequence_stacks: list = []     # QUndoStack edytowanych sekwencji (rejestruje tryb Wideo)
         self.scenes: list[ArtboardScene] = []
@@ -81,7 +103,7 @@ class Project:
 
     def to_dict(self) -> dict:
         return {"app": "Studio-HD", "version": __version__, "uid": self.uid, "name": self.name,
-                "palette": self.palette, "saved": time.time(),
+                "palette": self.palette, "saved": time.time(), "mode": self.mode,
                 "artboards": [s.snapshot() for s in self.scenes],
                 "media": self.media.to_list(), "sequences": [q.to_dict() for q in self.sequences]}
 
@@ -170,7 +192,7 @@ class Project:
         media.resolve(path)
         sequences = [Sequence.from_dict(q) for q in data.get("sequences", [])]
         p = cls(data.get("name", Path(path).stem), data["artboards"], data.get("palette", []), path=path,
-                uid=data.get("uid"), media=media, sequences=sequences)
+                uid=data.get("uid"), media=media, sequences=sequences, mode=guess_mode(data))
         return p
 
     # ------------------------------------------------------------ autosave

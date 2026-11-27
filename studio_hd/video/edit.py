@@ -162,8 +162,13 @@ def close_gap(seq: Sequence, track_uid: str, t: int) -> int:
 # ---------------------------------------------------------------- przesuwanie
 
 def _tracks_of_kind(seq: Sequence, kind: str) -> list[Track]:
-    kinds = ("video", "overlay") if kind in ("video", "overlay") else ("audio",)
-    return [t for t in seq.tracks if t.kind in kinds]
+    """Grupa ścieżek rodzaju ``kind``: obraz (stos od spodu, wszystkie rodzaje obrazu) albo dźwięk (od góry)."""
+    return seq.audio_stack() if kind == "audio" else seq.visual_stack()
+
+
+def same_group(a: str, b: str) -> bool:
+    """Czy rodzaje ścieżek należą do tej samej grupy (obraz: video/overlay, dźwięk: audio)."""
+    return (a == "audio") == (b == "audio")
 
 
 def can_place(seq: Sequence, placements: dict[str, tuple[Track, int]]) -> bool:
@@ -185,9 +190,10 @@ def can_place(seq: Sequence, placements: dict[str, tuple[Track, int]]) -> bool:
 
 
 def move(seq: Sequence, uids, dt: int, dtrack: int = 0, linked: bool = True, dtrack_kind: str | None = None) -> bool:
-    """Przesuwa klipy o ``dt`` ticków i ``dtrack`` ścieżek (w obrębie ścieżek tego samego rodzaju).
+    """Przesuwa klipy o ``dt`` ticków i ``dtrack`` pięter w grupie ścieżek (obraz – wspólny stos ``visual_stack``
+    bez względu na rodzaj, dźwięk – ``audio_stack``).
 
-    ``dtrack`` dotyczy klipów z ``uids`` na ścieżkach rodzaju ``dtrack_kind`` (domyślnie: obrazu);
+    ``dtrack`` dotyczy klipów z ``uids`` na ścieżkach grupy ``dtrack_kind`` (domyślnie: obrazu);
     pozostałe (np. połączony dźwięk) zmieniają tylko czas.
     Zwraca False (bez zmian), gdy nowe położenie koliduje z innymi klipami.
     """
@@ -198,11 +204,12 @@ def move(seq: Sequence, uids, dt: int, dtrack: int = 0, linked: bool = True, dtr
     dt = max(dt, -min(starts))
     dt = snap_to_frame(dt, seq.fps) if dt >= 0 else -snap_to_frame(-dt, seq.fps)
     placements: dict[str, tuple[Track, int]] = {}
+    chosen = set(uids)
     for uid in targets:
         track, c = find_clip(seq, uid)
         dest = track
-        kind_ok = track.kind == dtrack_kind if dtrack_kind else track.kind != "audio"
-        if dtrack and kind_ok and uid in set(uids):
+        kind_ok = same_group(track.kind, dtrack_kind or "video")
+        if dtrack and kind_ok and uid in chosen:
             group = _tracks_of_kind(seq, track.kind)
             idx = group.index(track) + dtrack
             if not 0 <= idx < len(group):
@@ -222,6 +229,36 @@ def move(seq: Sequence, uids, dt: int, dtrack: int = 0, linked: bool = True, dtr
             dest.clips.append(c)
     fix_transitions(seq, before)
     return True
+
+
+def floors(seq: Sequence, anchor_uid: str, dest_uid: str) -> tuple[int, str] | None:
+    """O ile pięter (i w której grupie) przesunąć klip ``anchor_uid``, by trafił na ścieżkę ``dest_uid``.
+    None – ścieżka z innej grupy (obraz ↔ dźwięk) albo jej brak."""
+    track, _c = find_clip(seq, anchor_uid)
+    dest = next((t for t in seq.tracks if t.uid == dest_uid), None)
+    if track is None or dest is None or not same_group(track.kind, dest.kind):
+        return None
+    group = _tracks_of_kind(seq, track.kind)
+    return group.index(dest) - group.index(track), track.kind
+
+
+def move_to(seq: Sequence, uids, dt: int, dest: str | None = None, linked: bool = True,
+            anchor: str | None = None) -> bool:
+    """Jak ``move``, ale cel w pionie to **ścieżka** ``dest`` (uid): klip ``anchor`` (domyślnie pierwszy z ``uids``
+    z tej samej grupy co ścieżka) trafia na nią, pozostałe klipy tej grupy przesuwają się o tyle samo pięter (układ
+    zostaje). Klipy drugiej grupy (połączony dźwięk / obraz) zmieniają tylko czas. Wypadnięcie poza stos albo
+    kolizja → False, bez zmian."""
+    target = next((t for t in seq.tracks if t.uid == dest), None) if dest else None
+    if target is None:
+        return move(seq, uids, dt, 0, linked)
+    ids = list(uids)
+    if anchor is None or anchor not in ids:
+        anchor = next((u for u in ids if find_clip(seq, u)[0] is not None
+                       and same_group(find_clip(seq, u)[0].kind, target.kind)), None)
+    fl = floors(seq, anchor, dest) if anchor is not None else None
+    if fl is None:
+        return move(seq, uids, dt, 0, linked)
+    return move(seq, uids, dt, fl[0], linked, fl[1])
 
 
 def clamp_move(seq: Sequence, uids, dt: int, linked: bool = True) -> int:
@@ -507,15 +544,70 @@ def main_track(seq: Sequence) -> Track | None:
 
 # ---------------------------------------------------------------- ścieżki
 
+def can_remove_track(seq: Sequence, t: Track | None) -> bool:
+    """Pustą ścieżkę można usunąć – poza ostatnią ścieżką „video” (podstawa stosu) i ostatnią „audio”."""
+    if t is None or t.clips:
+        return False
+    return t.kind == "overlay" or len([x for x in seq.tracks if x.kind == t.kind]) > 1
+
+
 def remove_track(seq: Sequence, track_uid: str) -> bool:
     """Usuwa pustą ścieżkę (ostatnia ścieżka wideo i ostatnia audio zostają; nakładki można usunąć wszystkie)."""
     t = next((x for x in seq.tracks if x.uid == track_uid), None)
-    if t is None or t.clips:
-        return False
-    if t.kind != "overlay" and len([x for x in seq.tracks if x.kind == t.kind]) <= 1:
+    if not can_remove_track(seq, t):
         return False
     seq.tracks.remove(t)
     return True
+
+
+def remove_empty_tracks(seq: Sequence) -> int:
+    """Usuwa wszystkie puste ścieżki (zostaje minimum – jedna „video”, jedna „audio”). Zwraca liczbę usuniętych."""
+    return sum(remove_track(seq, t.uid) for t in list(reversed(seq.tracks)))
+
+
+def prune_emptied(seq: Sequence, had_clips: set[str]) -> int:
+    """Etap 14: ścieżki, które w tej zmianie straciły ostatni klip (uid w ``had_clips``), znikają same (poza
+    minimum z ``remove_track``). Puste ścieżki dodane ręcznie zostają."""
+    return sum(remove_track(seq, t.uid) for t in list(reversed(seq.tracks)) if t.uid in had_clips and not t.clips)
+
+
+def ensure_free_track(seq: Sequence, group: str, ignore=frozenset(), uid: str | None = None) -> Track:
+    """Reguła „najwyżej jedna pusta”: najwyższa ścieżka obrazu (``group`` "visual") / najniższa dźwięku ("audio"),
+    gdy jest pusta (klipy z ``ignore`` – przeciągane – się nie liczą) i niezablokowana; inaczej nowa ścieżka –
+    „overlay” na wierzch obrazu albo „audio” na dół. ``uid`` – uid nowej ścieżki (stały „duch” przy przeciąganiu)."""
+    audio = group == "audio"
+    stack = seq.audio_stack() if audio else seq.visual_stack()
+    if stack and all(c.uid in ignore for c in stack[-1].clips) and not stack[-1].locked:
+        return stack[-1]
+    return seq.add_track("audio" if audio else "overlay", uid=uid)
+
+
+def insert_track(seq: Sequence, ref_uid: str | None, where: str = "above", group: str = "visual") -> Track:
+    """Nowa ścieżka powyżej / poniżej ścieżki ``ref_uid`` (na ekranie). Bez ``ref_uid`` – obraz na wierzch,
+    dźwięk na dół (``group`` "visual"/"audio"). Ścieżka obrazu dostaje rodzaj sąsiada – kolejność warstw zależy
+    tylko od miejsca w stosie."""
+    ref = next((t for t in seq.tracks if t.uid == ref_uid), None) if ref_uid else None
+    if ref is None:
+        return seq.add_track("audio" if group == "audio" else "overlay")
+    i = seq.tracks.index(ref)
+    if ref.kind == "audio":                        # dźwięk: od góry do dołu razem z indeksem
+        return seq.add_track("audio", index=i if where == "above" else i + 1)
+    return seq.add_track(ref.kind, index=i + 1 if where == "above" else i)
+
+
+AUTO_NAMES = ("Wideo", "Nakładki", "Audio", "Ścieżka", "Video", "Overlay", "Track")
+
+
+def is_auto_name(name: str) -> bool:
+    """Nazwa nadana automatycznie („Wideo 2”, „Nakładki 1”, „Audio 3”, „Ścieżka 4”) albo pusta."""
+    head, _sp, num = (name or "").strip().rpartition(" ")
+    return not (name or "").strip() or (head in AUTO_NAMES and num.isdigit())
+
+
+def track_number(seq: Sequence, track: Track) -> int:
+    """Numer jak w Filmorze: ścieżki obrazu 1, 2, 3… od dołu, dźwięku 1, 2… od góry."""
+    stack = seq.audio_stack() if track.kind == "audio" else seq.visual_stack()
+    return stack.index(track) + 1 if track in stack else 0
 
 
 def match_media(seq: Sequence, ref) -> bool:

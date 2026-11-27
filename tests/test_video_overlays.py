@@ -240,10 +240,11 @@ def test_add_text_inspector_and_preview_drag(qapp, tmp_path, clip3):
     ws.seek(int(0.5 * S))
     ws.actions_by_id["add_text"].trigger()
     c = ws.selected_visual_clip()
-    assert c is not None and c.stream == "element" and ws.side.currentWidget() is ws.inspector
-    assert ws.inspector.g_text.isVisibleTo(ws.inspector) and not ws.inspector.g_crop.isVisibleTo(ws.inspector)
-    ws.inspector.text.setPlainText("NOWY")
-    ws.inspector._apply_text()
+    assert c is not None and c.stream == "element" and ws.properties_open
+    assert ws.inspector.tab_keys() == ["text", "video", "fx", "anim"]
+    assert not ws.inspector.p_video.crop[0].isVisibleTo(ws.inspector.p_video)
+    ws.inspector.p_text.text.setPlainText("NOWY")
+    ws.inspector.p_text._apply_text()
     c = ws.selected_visual_clip()
     assert c.name == "NOWY" and single_text(c.props["element"])["props"]["text"] == "NOWY"
     # przeciągnięcie na podglądzie: jeden wpis cofania
@@ -264,7 +265,7 @@ def test_add_text_inspector_and_preview_drag(qapp, tmp_path, clip3):
     ws.doc.undo_stack.undo()
     assert T.clip_rect(seq, ws.selected_visual_clip(), ws.doc.pool) == pytest.approx(r0)
     # skala w panelu
-    ws.inspector.scale.spin.setValue(50)
+    ws.inspector.p_video.scale.spin.setValue(50)
     c = ws.selected_visual_clip()
     assert c.props["rect"][2] == pytest.approx(c.props["element"]["w"] * 0.5)
     w.project.mark_saved()
@@ -286,8 +287,8 @@ def test_alt_drag_crops_video_and_fit_buttons(qapp, tmp_path, clip3):
     vc = ws.selected_visual_clip()
     assert vc.props["crop"][0] == pytest.approx(0.25, abs=0.02) and vc.props["rect"][0] == pytest.approx(
         seq.width * 0.25, abs=3)
-    assert ws.inspector.crop[0].value() == pytest.approx(25, abs=2)
-    ws.inspector.b_reset.click()
+    assert ws.inspector.p_video.crop[0].value() == pytest.approx(25, abs=2)
+    ws.inspector.p_video.b_reset.click()
     vc = ws.selected_visual_clip()
     assert "crop" not in vc.props and "rect" not in vc.props
     ws.actions_by_id["nudge_right"].trigger()
@@ -355,10 +356,10 @@ def test_inspector_spin_edits_merge_into_one_undo(qapp, tmp_path, clip3):
     w, ws = _video_window(tmp_path, clip3)
     vc = ws.seq.tracks_of("video")[0].clips[0]
     ws.timeline.select([vc.uid])
-    ws.side.setCurrentWidget(ws.inspector)
+    ws.show_properties()
     n = ws.doc.undo_stack.count()
     for v in (80, 70, 60):
-        ws.inspector.opacity.spin.setValue(v)
+        ws.inspector.p_video.opacity.spin.setValue(v)
     assert ws.doc.undo_stack.count() == n + 1 and ws.selected_visual_clip().props["opacity"] == 60
     ws.doc.undo_stack.undo()
     assert "opacity" not in ws.selected_visual_clip().props

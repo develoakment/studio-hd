@@ -23,7 +23,10 @@ from studio_hd.video.timemap import clip_duration
 
 TICKS_PER_SECOND = 705_600_000
 TRACK_KINDS = ("video", "overlay", "audio")
-SEQUENCE_VERSION = 1
+VISUAL_KINDS = ("video", "overlay")
+# 2 (etap 14): kolejność warstw obrazu = kolejność ścieżek obrazu w ``tracks`` (wspólny stos, bez względu na rodzaj);
+# w wersji 1 rysowane były najpierw wszystkie „video”, potem „overlay” – ``from_dict`` przestawia stare sekwencje
+SEQUENCE_VERSION = 2
 # etap 9: sekwencja zagnieżdżona – klip obrazu i klip dźwięku z ``media`` = uid innej sekwencji projektu
 SEQ_VIDEO = "sequence"
 SEQ_AUDIO = "seqaudio"
@@ -409,11 +412,35 @@ class Sequence:
     def tracks_of(self, kind: str) -> list[Track]:
         return [t for t in self.tracks if t.kind == kind]
 
-    def add_track(self, kind: str, name: str | None = None) -> Track:
-        n = len(self.tracks_of(kind)) + 1
-        label = {"video": "Wideo", "overlay": "Nakładki", "audio": "Audio"}[kind]
-        t = Track(new_uid(), kind, name or f"{label} {n}")
-        self.tracks.append(t)
+    def visual_stack(self) -> list[Track]:
+        """Ścieżki obrazu od spodu do wierzchu – kolejność rysowania (kompozytor) i wierszy osi (od dołu)."""
+        return [t for t in self.tracks if t.kind != "audio"]
+
+    def audio_stack(self) -> list[Track]:
+        """Ścieżki dźwięku od góry do dołu (jak na osi)."""
+        return [t for t in self.tracks if t.kind == "audio"]
+
+    def add_track(self, kind: str, name: str | None = None, index: int | None = None, uid: str | None = None) -> Track:
+        """Nowa ścieżka. ``index`` – miejsce w ``tracks`` (stos obrazu rośnie w górę z indeksem, dźwięk w dół).
+
+        Bez ``index``: „overlay” – na wierzch obrazu, „audio” – na dół, „video” – nad ostatnią ścieżką „video”
+        (pod nakładkami; tak jak rysowała wersja 1). Nazwa domyślna z kolejnym wolnym numerem."""
+        if name is None:
+            label = "Audio" if kind == "audio" else "Ścieżka"
+            used = {t.name for t in self.tracks}
+            n = len(self.audio_stack() if kind == "audio" else self.visual_stack()) + 1
+            while f"{label} {n}" in used:
+                n += 1
+            name = f"{label} {n}"
+        t = Track(uid or new_uid(), kind, name)
+        if index is None and kind == "video":
+            vids = [i for i, x in enumerate(self.tracks) if x.kind == "video"]
+            vis = [i for i, x in enumerate(self.tracks) if x.kind != "audio"]
+            index = vids[-1] + 1 if vids else (vis[0] if vis else None)
+        if index is None:
+            self.tracks.append(t)
+        else:
+            self.tracks.insert(max(0, min(index, len(self.tracks))), t)
         return t
 
     def media_uids(self) -> set[str]:
@@ -517,8 +544,19 @@ class Sequence:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Sequence":
+        tracks = [Track.from_dict(t) for t in d.get("tracks", [])]
+        if int(d.get("v", 1) or 1) < 2:
+            tracks = _v1_order(tracks)
         return cls(d["uid"], d.get("name", "Sekwencja"), int(d.get("width", 1920)), int(d.get("height", 1080)),
                    int(d.get("fps_num", 60)), int(d.get("fps_den", 1)), int(d.get("sample_rate", 48000)),
-                   [Track.from_dict(t) for t in d.get("tracks", [])], jcopy(list(d.get("markers", []))),
+                   tracks, jcopy(list(d.get("markers", []))),
                    _opt_int(d.get("in")), _opt_int(d.get("out")),
                    dict(d["origin"]) if isinstance(d.get("origin"), dict) else None)
+
+
+def _v1_order(tracks: list[Track]) -> list[Track]:
+    """Sekwencja z wersji 1: ścieżki obrazu w miejscach ścieżek obrazu ustawione „video” pod „overlay” (tak jak
+    rysował stary kompozytor) – obraz po wczytaniu się nie zmienia. Ścieżki dźwięku zostają na swoich miejscach."""
+    visual = [t for t in tracks if t.kind == "video"] + [t for t in tracks if t.kind == "overlay"]
+    it = iter(visual)
+    return [t if t.kind == "audio" else next(it) for t in tracks]

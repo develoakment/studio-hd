@@ -147,9 +147,29 @@ class AssetLibrary:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.commit()
+        self._listeners: list = []
 
     def close(self):
         self.db.close()
+
+    # ------------------------------------------------------------ powiadomienia o zmianach
+    def subscribe(self, fn) -> None:
+        """``fn()`` po każdej zmianie zawartości (import, usunięcie, nazwa, kolekcje…) – widoki biblioteki
+        w Grafice i Wideo odświeżają się nawzajem (etap 15)."""
+        if fn not in self._listeners:
+            self._listeners.append(fn)
+
+    def unsubscribe(self, fn) -> None:
+        if fn in self._listeners:
+            self._listeners.remove(fn)
+
+    def _commit(self) -> None:
+        self.db.commit()
+        for fn in list(self._listeners):
+            try:
+                fn()
+            except RuntimeError:            # widżet już usunięty przez Qt
+                self.unsubscribe(fn)
 
     # ------------------------------------------------------------ add
     @staticmethod
@@ -228,7 +248,7 @@ class AssetLibrary:
         cur = self.db.execute(
             "INSERT INTO assets(name, path, kind, w, h, tags, color, collection, sha, added) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (name or src.stem, str(dest), kind, w, h, _norm_tags(tags), color, collection, sha, time.time()))
-        self.db.commit()
+        self._commit()
         aid = cur.lastrowid
         if img is not None:
             self._make_thumb(aid, img)
@@ -251,7 +271,7 @@ class AssetLibrary:
             a = self.get(existing["id"])
             if a.missing and a.linked:          # ten sam plik w nowym miejscu – poprawiamy link
                 self.db.execute("UPDATE assets SET path=? WHERE id=?", (str(src.resolve()), a.id))
-                self.db.commit()
+                self._commit()
             changes = {}
             if tags:
                 changes["tags"] = list(a.tags) + list(tags)
@@ -283,7 +303,7 @@ class AssetLibrary:
             "INSERT INTO assets(name, path, kind, w, h, tags, collection, sha, data, added) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (name or src.stem, str(dest), kind, w, h, _norm_tags(tags), collection, sig,
              json.dumps(data, ensure_ascii=False), time.time()))
-        self.db.commit()
+        self._commit()
         aid = cur.lastrowid
         try:
             self._make_thumb(aid, Image.open(cache.poster(dest, info)))
@@ -308,7 +328,7 @@ class AssetLibrary:
             self.db.execute("UPDATE assets SET sha=? WHERE id=?", (sig, aid))
             (self.thumbs / f"{aid}.png").unlink(missing_ok=True)
         self.db.execute("UPDATE assets SET path=?, data=? WHERE id=?", (str(p), json.dumps(data, ensure_ascii=False), aid))
-        self.db.commit()
+        self._commit()
         return True
 
     def meta(self, key: str, default: str = "") -> str:
@@ -357,7 +377,7 @@ class AssetLibrary:
             "INSERT INTO assets(name, path, kind, w, h, tags, collection, data, added) VALUES (?,?,?,?,?,?,?,?,?)",
             (name, "", "element", int(data.get("w", 0)), int(data.get("h", 0)), _norm_tags(tags), collection,
              json.dumps(data, ensure_ascii=False), time.time()))
-        self.db.commit()
+        self._commit()
         aid = cur.lastrowid
         if thumb is not None:
             self._make_thumb(aid, thumb)
@@ -372,7 +392,7 @@ class AssetLibrary:
     def add_data(self, name: str, kind: str, data, tags=()) -> int:
         cur = self.db.execute("INSERT INTO assets(name, path, kind, tags, data, added) VALUES (?,?,?,?,?,?)",
                               (name, "", kind, _norm_tags(tags), json.dumps(data, ensure_ascii=False), time.time()))
-        self.db.commit()
+        self._commit()
         return cur.lastrowid
 
     def _make_thumb(self, aid: int, img: Image.Image) -> None:
@@ -445,11 +465,19 @@ class AssetLibrary:
         names |= {r[0] for r in self.db.execute("SELECT name FROM collections")}
         return sorted(names, key=str.lower)
 
-    def collection_counts(self) -> dict[str, int]:
-        counts = {c: 0 for c in self.collections()}
-        for r in self.db.execute("SELECT collection, COUNT(*) FROM assets WHERE collection != '' GROUP BY collection"):
+    def collection_counts(self, kinds: tuple[str, ...] | None = None) -> dict[str, int]:
+        """Kolekcje z liczbą assetów; z ``kinds`` – tylko kolekcje z assetami tych rodzajów (liczone tylko one)."""
+        sql, args = "SELECT collection, COUNT(*) FROM assets WHERE collection != ''", []
+        if kinds:
+            sql += f" AND kind IN ({','.join('?' * len(kinds))})"
+            args = list(kinds)
+        counts = {} if kinds else {c: 0 for c in self.collections()}
+        for r in self.db.execute(sql + " GROUP BY collection", args):
             counts[r[0]] = r[1]
-        return counts
+        return dict(sorted(counts.items(), key=lambda kv: kv[0].lower())) if kinds else counts
+
+    def kind_counts(self) -> dict[str, int]:
+        return {r[0]: r[1] for r in self.db.execute("SELECT kind, COUNT(*) FROM assets GROUP BY kind")}
 
     def collection_ids(self, name: str) -> list[int]:
         return [r[0] for r in self.db.execute("SELECT id FROM assets WHERE collection=?", (name,))]
@@ -458,7 +486,7 @@ class AssetLibrary:
         name = name.strip()
         if name:
             self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)", (name, time.time()))
-            self.db.commit()
+            self._commit()
 
     def rename_collection(self, old: str, new: str) -> None:
         """Zmienia nazwę kolekcji; gdy kolekcja ``new`` istnieje, obie zostają połączone."""
@@ -468,7 +496,7 @@ class AssetLibrary:
         self.db.execute("UPDATE assets SET collection=? WHERE collection=?", (new, old))
         self.db.execute("DELETE FROM collections WHERE name=?", (old,))
         self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)", (new, time.time()))
-        self.db.commit()
+        self._commit()
 
     def delete_collection(self, name: str, delete_assets: bool = False, progress=None) -> int:
         """Usuwa kolekcję. Assety zostają w bibliotece (bez kolekcji) albo są usuwane razem z nią.
@@ -481,13 +509,13 @@ class AssetLibrary:
             ids = self.collection_ids(name)
             for n, aid in enumerate(ids):
                 if progress is not None and progress(n, len(ids)) is False:
-                    self.db.commit()
+                    self._commit()
                     return removed
                 self.delete(aid)
                 removed += 1
         self.db.execute("UPDATE assets SET collection='' WHERE collection=?", (name,))
         self.db.execute("DELETE FROM collections WHERE name=?", (name,))
-        self.db.commit()
+        self._commit()
         return removed
 
     def fonts(self) -> list[Asset]:
@@ -507,7 +535,7 @@ class AssetLibrary:
             return
         self.db.execute(f"UPDATE assets SET {', '.join(k + '=?' for k in keys)} WHERE id=?",
                         [fields[k] for k in keys] + [aid])
-        self.db.commit()
+        self._commit()
 
     def add_tags(self, ids: list[int], tags: list[str]) -> None:
         for aid in ids:
@@ -520,7 +548,7 @@ class AssetLibrary:
         if not a:
             return
         self.db.execute("DELETE FROM assets WHERE id=?", (aid,))
-        self.db.commit()
+        self._commit()
         (self.thumbs / f"{aid}.png").unlink(missing_ok=True)
         # Plik zostaje na dysku: może być wciąż używany w otwartym projekcie (także w historii cofania).
         # Osierocone pliki usuwa cleanup_orphans() przy następnym starcie programu

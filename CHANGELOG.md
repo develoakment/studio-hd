@@ -2,6 +2,78 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.1.0 – 2026-11-27
+
+Poprawki po wydaniu 2.0.0.
+
+- Kółko myszy nie zmienia już pól liczbowych, list rozwijanych ani suwaków, nad którymi tylko przejeżdża kursor –
+  przewija panel (Właściwości w Grafice i Trybie Wideo, okna ustawień). Wartość zmienia się kółkiem dopiero po
+  kliknięciu w pole; klik w tło panelu znowu je blokuje.
+- Tryb Wideo: bez zakładki „Layouty” (szablony miniatur), bez przełączników paneli Grafiki w menu Widok i bez
+  narzędzi płótna w menu Narzędzia (usuwanie tła zaznaczenia, lupa, paleta z obrazu). Biblioteka nie pokazuje palet
+  i czcionek, a w menu kontekstowym jest „Wstaw na oś czasu” zamiast „Wstaw na płótno” i „Ustaw jako tło”.
+- Nowe okno powitalne: najpierw wybór trybu – **Grafika** (miniatury, posty, banery) albo **Wideo** (montaż nagrań) –
+  potem format. Grafika: siatka formatów, własny rozmiar i layouty. Wideo: „Dopasuj do nagrania” (rozmiar i kl/s
+  pierwszego wstawionego pliku), YouTube 1080p60 / 1440p60 / 1080p30, Shorts 9:16, kwadrat 1:1, własny rozmiar z
+  liczbą klatek i nazwa sekwencji. Program otwiera się od razu w wybranym trybie; okno główne pokazuje się dopiero
+  po wyborze, a zamknięcie okna powitalnego kończy program. Okno pamięta ostatnio wybrany tryb, a lista ostatnich
+  projektów ma ikonkę trybu. Plik → Nowy projekt (Ctrl+N) otwiera to samo okno („← Wstecz” albo Esc wraca do wyboru
+  trybu).
+- Projekt zapamiętuje tryb, w którym go zapisano, i otwiera się w nim (starsze projekty – w Grafice, chyba że mają
+  klipy na osi czasu i jedną pustą planszę).
+- Ustawienia sekwencji pokazują właściwy preset i liczbę klatek (wcześniej zawsze „Własne” i podwójna pozycja „60”).
+- Tryb Wideo, oś czasu: klipy przeciąga się swobodnie między ścieżkami – obraz (nagranie, napis, obraz, kształt,
+  sekwencja) na dowolną ścieżkę obrazu, dźwięk na dowolną ścieżkę dźwięku. Ścieżki obrazu to jeden stos numerowany
+  jak w Filmorze („Ścieżka 1, 2, 3…” od dołu, „Audio 1, 2…” od góry; nazwa nadana ręcznie ma pierwszeństwo) –
+  kolejność wierszy na osi to kolejność warstw w obrazie.
+- Przeciągnięcie klipu nad najwyższą ścieżkę obrazu (albo pod najniższą ścieżkę dźwięku) tworzy nową ścieżkę – w
+  trakcie widać ją jako „Nową ścieżkę”, upuszczenie zapisuje jeden krok cofania, Esc anuluje. Najwyżej jedna pusta:
+  gdy najwyższa ścieżka jest pusta, klip ląduje na niej. Tak samo działa upuszczanie plików z biblioteki.
+- Ścieżka, z której zabrano (przeniesiono albo usunięto) ostatni klip, znika sama – zostaje zawsze jedna ścieżka
+  obrazu i jedna dźwięku. Puste ścieżki dodane ręcznie zostają.
+- Prawy przycisk: „Dodaj ścieżkę obrazu / dźwięku powyżej / poniżej” na nagłówku i na pustym miejscu ścieżki,
+  „Dodaj ścieżkę obrazu / dźwięku” poza ścieżkami, „Usuń puste ścieżki”. Wiersz docelowy przeciągania jest
+  podświetlony (na czerwono – ścieżka zablokowana); przy krawędzi osi widok przewija się sam.
+- Tryb Wideo: nowy układ okna jak w Filmorze. W lewym górnym rogu **biblioteka z zakładkami** – Media, Audio,
+  Tytuły, Przejścia, Efekty, Elementy, Układy, Znaczniki – z kategoriami po lewej (Projekt, Sekwencje projektu,
+  Biblioteka i jej rodzaje, Kolekcje, Ulubione), paskiem „Importuj / Szukaj / Duże kafelki” i siatką kafelków 16:9.
+  Obok podgląd, a na dole pasek narzędzi i oś czasu **na całą szerokość okna** – bez paneli bocznych (doki Grafiki
+  są w Trybie Wideo schowane i wracają po przejściu do Grafiki). Rozmiary podziałów okna są zapamiętywane.
+- **Właściwości klipu** otwierają się dwuklikiem na klipie (albo Alt+P, „Właściwości” w menu klipu) w miejscu
+  biblioteki, z nazwą klipu w tytule; „OK”, ✕ albo Esc wraca do biblioteki na tę samą zakładkę. Pojedyncze
+  kliknięcie tylko zaznacza; przy otwartych Właściwościach zaznaczenie innego klipu pokazuje jego ustawienia.
+  Dwuklik na klipie sekwencji zagnieżdżonej dalej otwiera tę sekwencję.
+- Media: import z zakładki wrzuca plik do biblioteki i od razu do mediów projektu (kategoria „Projekt”, kafelek
+  „Importuj media” albo upuszczenie plików z Eksploratora). Sekwencje projektu są kafelkami do przeciągnięcia na oś
+  (bieżąca i te, które ją zawierają, są wyszarzone). Kafelek z ✓ – plik jest już na osi; „Usuń z projektu” dla
+  nieużytych. Biblioteka odświeża się sama po zmianach w Grafice i odwrotnie.
+- Audio: muzyka, efekty dźwiękowe i nagrania głosu z odsłuchem – klik w środek kafelka (▶ / ■), wyjście z zakładki
+  zatrzymuje odsłuch. Elementy: kształty, zapisane elementy z Grafiki, ikony, naklejki i wycięte PNG – przeciągnięcie
+  albo dwuklik wstawia klip nakładki. Tytuły, przejścia i efekty mają kategorie, wyszukiwanie i duże kafelki;
+  tytuły też da się przeciągnąć na oś. Układy: szablony pionowe 9:16 z miniaturami.
+- Lista kategorii zwija się sama, gdy panel biblioteki jest węższy niż ok. 520 px (przycisk w pasku zwija i rozwija
+  ją ręcznie).
+- Oś czasu: nowa sekwencja nie startuje już z ekstremalnym oddaleniem (dopasowanie po rozłożeniu okna), a pierwszy
+  klip wstawiony na pustą oś jest widoczny w całości.
+- Tryb Wideo: **Właściwości klipu w zakładkach jak w Filmorze** – Tekst (napisy), Wideo (przekształcenie, kadrowanie,
+  wygląd), Efekty, Dźwięk, Kolor, Animacja, Prędkość; dla zaznaczonego przejścia – zakładka Przejście. Widać tylko
+  zakładki pasujące do klipu, ostatnio wybrana jest pamiętana. Szeroki formularz z etykietami po lewej i krótkimi
+  polami w dwóch kolumnach (np. X i Y w jednym wierszu). W stopce **Resetuj** – wartości domyślne tylko bieżącej
+  zakładki, jednym krokiem cofania – i **OK** (powrót do biblioteki; Esc działa tak samo). Zmiany widać na żywo.
+- Para obraz + dźwięk: zakładki obrazu edytują klip wideo, zakładka Dźwięk – jego dźwięk; dwuklik na części
+  dźwiękowej otwiera od razu zakładkę Dźwięk.
+- Zakładka Dźwięk: pokrętło panoramy (dwuklik – środek), pionowy wskaźnik poziomu ścieżki klipu podczas odtwarzania,
+  głośność w dB z suwakiem w skali linii głośności, wejście / wyjście z suwakami, ściszanie pod głosem (muzyka /
+  głos – dla całej ścieżki), normalizacja i odszumianie (słabe – mocne) jako pola wyboru.
+- Zakładka Animacja: kafelki presetów z podglądem zamiast list (Wejście, W trakcie, Wyjście, „Brak” pierwszy) i lista
+  klatek kluczowych klipu z przejściem do poprzedniej / następnej i usuwaniem.
+- Zakładka Prędkość: suwak „Stała prędkość” w skali logarytmicznej, zakres **0,1×–10×** (było 0,25×–4×), czas trwania
+  klipu (zmiana długości = zmiana prędkości), odwrócenie i stopklatka.
+- Nowy efekt **Kluczowanie koloru (green screen)** – usuwa zielone albo niebieskie tło nagrania (tolerancja,
+  miękkość krawędzi, usuwanie zielonej poświaty, kolor klucza z próbnika albo „Zielone / Niebieskie tło”); widać
+  pod spodem ścieżki niżej. Tolerancja może mieć klatki kluczowe. Działa też na obrazach i w sekwencjach
+  zagnieżdżonych.
+
 ## 2.0.0 – 2026-11-24
 
 **Tryb Wideo** – montaż nagrań z gier (OBS, 1080p60, do 2 h) w tym samym programie i projekcie co miniatury.

@@ -1,4 +1,10 @@
-"""Przeglądarka biblioteki assetów z wyszukiwaniem, filtrami, tagami, kolekcjami i drag&drop."""
+"""Przeglądarka biblioteki assetów z wyszukiwaniem, filtrami, tagami, kolekcjami i drag&drop.
+
+Etap 15: wspólna część obu widoków biblioteki – ``AssetView`` (lista kafelków ``AssetGrid`` z przewijaniem klatek i
+przeciąganiem, ikony i odznaki, import, kolekcje, menu, usuwanie) – oraz ``AssetBrowser`` (Grafika: filtry w
+wierszach). Tryb Wideo ma własny widok z kategoriami (``ui/video/library_panel.py``) na tej samej podstawie. Oba
+odświeżają się same po każdej zmianie biblioteki (``AssetLibrary.subscribe``).
+"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -10,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox,
                                QPushButton, QToolButton, QVBoxLayout, QWidget)
 
-from studio_hd.canvas.view import ASSET_MIME
+from studio_hd.canvas.view import ASSET_MIME, ITEM_MIME
 from studio_hd.core.assets_db import (AUDIO_KINDS, DATA_KINDS, IMAGE_EXT, IMAGE_KINDS, KINDS, Asset, AssetLibrary,
                                       ImportResult)
 from studio_hd.core.fonts import FONT_EXT, FONT_FORMATS, UNSUPPORTED_FONTS, font_filter_string
@@ -105,13 +111,16 @@ def _style_icon(style: dict) -> QIcon:
     return QIcon(pm)
 
 
-class _AssetList(QListWidget):
-    def __init__(self, browser: "AssetBrowser"):
+class AssetGrid(QListWidget):
+    """Siatka kafelków biblioteki. Dane elementu: id assetu (int) albo klucz specjalny (str, np. „seq:<uid>”) –
+    przeciąganie niesie ``ASSET_MIME`` z id i/lub ``ITEM_MIME`` z kluczami (bez elementów bez ``ItemIsDragEnabled``)."""
+
+    def __init__(self, browser: "AssetView", icon_size: QSize = QSize(104, 78), grid: QSize = QSize(118, 108)):
         super().__init__()
         self.browser = browser
         self.setViewMode(QListView.ViewMode.IconMode)
-        self.setIconSize(QSize(104, 78))
-        self.setGridSize(QSize(118, 108))
+        self.setIconSize(icon_size)
+        self.setGridSize(grid)
         self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setMovement(QListView.Movement.Static)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -136,7 +145,7 @@ class _AssetList(QListWidget):
         if li is None:
             return
         aid = li.data(Qt.ItemDataRole.UserRole)
-        frames = self.browser.strip_frames(aid)
+        frames = self.browser.strip_frames(aid) if isinstance(aid, int) else None
         if frames is None:
             return
         rect = self.visualItemRect(li)
@@ -158,16 +167,31 @@ class _AssetList(QListWidget):
                 pass
         self._scrub_item = self._scrub_icon = None
 
-    def startDrag(self, actions) -> None:
-        ids = [str(li.data(Qt.ItemDataRole.UserRole)) for li in self.selectedItems()]
-        if not ids:
-            return
+    @staticmethod
+    def mime_data(items) -> QMimeData | None:
+        """Dane przeciągania elementów (bez tych bez ``ItemIsDragEnabled``) albo None, gdy nie ma czego nieść."""
+        items = [li for li in items if li.flags() & Qt.ItemFlag.ItemIsDragEnabled]
+        ids = [str(li.data(Qt.ItemDataRole.UserRole)) for li in items if isinstance(li.data(Qt.ItemDataRole.UserRole), int)]
+        keys = [li.data(Qt.ItemDataRole.UserRole) for li in items if isinstance(li.data(Qt.ItemDataRole.UserRole), str)]
+        if not ids and not keys:
+            return None
         md = QMimeData()
-        md.setData(ASSET_MIME, ",".join(ids).encode())
+        if ids:
+            md.setData(ASSET_MIME, ",".join(ids).encode())
+        if keys:
+            md.setData(ITEM_MIME, ",".join(keys).encode("utf-8"))
+        return md
+
+    def startDrag(self, actions) -> None:
+        items = [li for li in self.selectedItems() if li.flags() & Qt.ItemFlag.ItemIsDragEnabled]
+        md = self.mime_data(items)
+        if md is None:
+            return
+        self.stop_scrub()
         drag = QDrag(self)
         drag.setMimeData(md)
-        li = self.selectedItems()[0]
-        drag.setPixmap(li.icon().pixmap(QSize(90, 68)))
+        sz = self.iconSize()
+        drag.setPixmap(items[0].icon().pixmap(QSize(min(120, sz.width()), min(90, sz.height()))))
         drag.exec(Qt.DropAction.CopyAction)
 
     def dragEnterEvent(self, e):
@@ -189,10 +213,13 @@ class _AssetList(QListWidget):
             e.acceptProposedAction()
 
 
+_AssetList = AssetGrid          # dawna nazwa
+
+
 class CollectionsDialog(QDialog):
     """Zarządzanie kolekcjami: tworzenie, zmiana nazwy, usuwanie (z assetami lub bez)."""
 
-    def __init__(self, browser: "AssetBrowser"):
+    def __init__(self, browser: "AssetView"):
         super().__init__(browser.window())
         self.browser = browser
         self.lib = browser.lib
@@ -279,6 +306,12 @@ def _media_badge(pm: QPixmap, a: Asset) -> None:
     """Na miniaturze mediów: ikona typu, czas trwania, znacznik linku lub brakującego pliku."""
     info = a.media_info
     p = QPainter(pm)
+    if pm.width() != 208:           # odznaki rysowane w skali kanwy 208 px (kafelki 16:9 Trybu Wideo – większe)
+        sc = pm.width() / 208
+        p.scale(sc, sc)
+        pm_w, pm_h = 208, round(pm.height() / sc)
+    else:
+        pm_w, pm_h = pm.width(), pm.height()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     f = QFont("Segoe UI")
     f.setPixelSize(17)
@@ -287,7 +320,7 @@ def _media_badge(pm: QPixmap, a: Asset) -> None:
     if info is not None:
         txt = format_duration(info.duration)
         tw = p.fontMetrics().horizontalAdvance(txt) + 14
-        r = QRect(pm.width() - tw - 6, pm.height() - 30, tw, 24)
+        r = QRect(pm_w - tw - 6, pm_h - 30, tw, 24)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 175))
         p.drawRoundedRect(r, 6, 6)
@@ -296,17 +329,17 @@ def _media_badge(pm: QPixmap, a: Asset) -> None:
     kind_icon = "film" if a.kind == "video" else "music"
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(0, 0, 0, 175))
-    p.drawRoundedRect(QRect(6, pm.height() - 30, 28, 24), 6, 6)
-    p.drawPixmap(QRect(10, pm.height() - 28, 20, 20), pixmap(kind_icon, "#ffffff", 20))
+    p.drawRoundedRect(QRect(6, pm_h - 30, 28, 24), 6, 6)
+    p.drawPixmap(QRect(10, pm_h - 28, 20, 20), pixmap(kind_icon, "#ffffff", 20))
     if a.missing:
-        p.fillRect(pm.rect(), QColor(20, 0, 0, 150))
-        p.drawPixmap(QRect(pm.width() // 2 - 22, pm.height() // 2 - 34, 44, 44), pixmap("warning", "#ff6b6b", 44))
+        p.fillRect(QRect(0, 0, pm_w, pm_h), QColor(20, 0, 0, 150))
+        p.drawPixmap(QRect(pm_w // 2 - 22, pm_h // 2 - 34, 44, 44), pixmap("warning", "#ff6b6b", 44))
         p.setPen(QColor("#ff8a8a"))
-        p.drawText(QRect(0, pm.height() // 2 + 12, pm.width(), 24), Qt.AlignmentFlag.AlignCenter, tr("Brak pliku"))
+        p.drawText(QRect(0, pm_h // 2 + 12, pm_w, 24), Qt.AlignmentFlag.AlignCenter, tr("Brak pliku"))
     elif a.linked:
         p.setBrush(QColor(0, 0, 0, 175))
-        p.drawRoundedRect(QRect(pm.width() - 34, 6, 28, 24), 6, 6)
-        p.drawPixmap(QRect(pm.width() - 30, 8, 20, 20), pixmap("link", "#ffffff", 20))
+        p.drawRoundedRect(QRect(pm_w - 34, 6, 28, 24), 6, 6)
+        p.drawPixmap(QRect(pm_w - 30, 8, 20, 20), pixmap("link", "#ffffff", 20))
     p.end()
 
 
@@ -326,7 +359,15 @@ def media_tooltip(a: Asset) -> str:
     return "\n".join(lines)
 
 
-class AssetBrowser(QWidget):
+# w Trybie Wideo palet i czcionek nie da się wstawić – biblioteka ich nie pokazuje
+VIDEO_HIDDEN_KINDS = ("palette", "font")
+
+
+class AssetView(QWidget):
+    """Wspólna część widoków biblioteki: lista ``self.list`` (``AssetGrid``), ikony, paski klatek, import, kolekcje,
+    menu kontekstowe i usuwanie. Podklasa buduje wygląd, woła ``_init_list(list)`` i definiuje ``refresh()``
+    (zapytanie z własnymi filtrami); ``current_collection`` / ``select_collection`` – jeżeli ma wybór kolekcji."""
+
     insert_requested = Signal(int)
     media_requested = Signal(int)       # dwuklik na wideo/audio (oś czasu – tryb Wideo)
     remove_bg_requested = Signal(int)
@@ -335,149 +376,106 @@ class AssetBrowser(QWidget):
     palette_requested = Signal(list)
     font_apply_requested = Signal(str)
     status = Signal(str)
+    lib_changed = Signal()              # zmiana w bibliotece (także z drugiego widoku) – z dowolnego wątku
+
+    CANVAS = (208, 156)                 # rozmiar miniatury kafelka (piksele ikony przed skalowaniem listy)
 
     def __init__(self, library: AssetLibrary, parent=None):
         super().__init__(parent)
         self.setObjectName("Panel")
         self.lib = library
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(8, 8, 8, 6)
-        lay.setSpacing(6)
-        row = QHBoxLayout()
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Szukaj… (nazwa, #tag)"))
-        search_act = self.search.addAction(icon("search", "#9a9aab"), QLineEdit.ActionPosition.LeadingPosition)
-        set_tip(search_act, "Szukaj w bibliotece")
-        search_act.triggered.connect(lambda: self.search.setFocus())
-        self.search.setClearButtonEnabled(True)
-        clear_act = self.search.findChild(QAction, "_q_qlineeditclearaction")
-        if clear_act is not None:
-            set_tip(clear_act, "Wyczyść wyszukiwanie")
-        row.addWidget(self.search, 1)
-        imp = QToolButton()
-        imp.setIcon(icon("plus"))
-        set_tip(imp, "Importuj pliki do biblioteki")
-        imp.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        m = QMenu(self)
-        m.setToolTipsVisible(True)
-        for ic, label, fn in (("image", "Importuj pliki…", self.import_files_dialog),
-                              ("folder_plus", "Importuj cały folder…", self.import_folder_dialog),
-                              ("text", "Importuj czcionki…", self.import_fonts_dialog),
-                              ("palette", "Nowa paleta kolorów…", self.new_palette_dialog)):
-            a = m.addAction(icon(ic), tr(label), fn)
-            set_tip(a, label.rstrip("…"))
-        imp.setMenu(m)
-        row.addWidget(imp)
-        lay.addLayout(row)
-        row2 = QHBoxLayout()
-        self.kind = QComboBox()
-        self.kind.addItem(tr("Wszystko"), "")
-        for k, label in KINDS.items():
-            self.kind.addItem(tr(label), k)
-        self.kind.setToolTip(tr("Pokaż tylko wybrany typ assetów"))
-        row2.addWidget(self.kind, 1)
-        self.coll = QComboBox()
-        self.coll.setToolTip(tr("Pokaż tylko assety z wybranej kolekcji"))
-        row2.addWidget(self.coll, 1)
-        self.coll_btn = QToolButton()
-        self.coll_btn.setIcon(icon("settings"))
-        set_tip(self.coll_btn, "Zarządzaj kolekcjami")
-        self.coll_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        cm = QMenu(self)
-        cm.setToolTipsVisible(True)
-        cm.aboutToShow.connect(lambda: self._fill_collection_menu(cm))
-        self.coll_btn.setMenu(cm)
-        row2.addWidget(self.coll_btn)
-        lay.addLayout(row2)
-        row3 = QHBoxLayout()
-        self.fav = QToolButton()
-        self.fav.setCheckable(True)
-        self.fav.setIcon(icon("star"))
-        set_tip(self.fav, "Tylko ulubione")
-        row3.addWidget(self.fav)
-        self.color_on = QToolButton()
-        self.color_on.setCheckable(True)
-        self.color_on.setIcon(icon("palette"))
-        set_tip(self.color_on, "Filtruj po kolorze dominującym")
-        row3.addWidget(self.color_on)
-        self.color = ColorButton("#ff0000")
-        set_tip(self.color, "Kolor do filtrowania")
-        self.color.setVisible(False)
-        row3.addWidget(self.color)
-        row3.addStretch(1)
-        lay.addLayout(row3)
-        self.list = _AssetList(self)
-        lay.addWidget(self.list, 1)
-        self.list.itemDoubleClicked.connect(self._activate)
-        self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.list.customContextMenuRequested.connect(self._menu)
-        sc = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.list)
-        sc.setContext(Qt.ShortcutContext.WidgetShortcut)
-        sc.activated.connect(lambda: self.selected_ids() and self._delete(self.selected_ids()))
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.setInterval(180)
-        self._timer.timeout.connect(self.refresh)
-        self.search.textChanged.connect(lambda _t: self._timer.start())
-        self.kind.currentIndexChanged.connect(lambda _i: self.refresh())
-        self.coll.currentIndexChanged.connect(lambda _i: self.refresh())
-        self.fav.toggled.connect(lambda _v: self.refresh())
-        self.color_on.toggled.connect(lambda v: (self.color.setVisible(v), self.refresh()))
-        self.color.color_changed.connect(lambda _c: self._timer.start())
+        self.video_mode = False
+        self.list: AssetGrid | None = None
         self._strips: dict[int, list[QIcon] | None] = {}   # None = liczy się w tle albo błąd
         self._strip_signals = _StripSignals(self)
         self._strip_signals.done.connect(self._strip_ready)
         self._strip_signals.failed.connect(lambda aid: self._strips.__setitem__(aid, None))
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(2)
-        self.register_fonts()
+        self._stale = False
+        self._lib_timer = QTimer(self)
+        self._lib_timer.setSingleShot(True)
+        self._lib_timer.setInterval(150)
+        self._lib_timer.timeout.connect(self._reload)
+        self.lib_changed.connect(self._lib_timer.start)
+        self._notify = self.lib_changed.emit
+        if library is not None:                  # widok bez biblioteki (narzędzia pomiarowe) – same kafelki specjalne
+            library.subscribe(self._notify)
+            self.destroyed.connect(lambda *_a, lib=library, fn=self._notify: lib.unsubscribe(fn))
+
+    def _init_list(self, lst: AssetGrid) -> None:
+        self.list = lst
+        lst.itemDoubleClicked.connect(self._activate)
+        lst.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        lst.customContextMenuRequested.connect(self._menu)
+        sc = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), lst)
+        sc.setContext(Qt.ShortcutContext.WidgetShortcut)
+        sc.activated.connect(lambda: self.selected_ids() and self._delete(self.selected_ids()))
+
+    # ------------------------------------------------------------ odświeżanie po zmianach biblioteki
+    def _reload(self) -> None:
+        """Biblioteka zmieniła się (np. import w drugim trybie): ukryty widok odświeży się przy pokazaniu."""
+        if not self.isVisible():
+            self._stale = True
+            return
+        self._stale = False
         self.refresh_collections()
         self.refresh()
 
-    # ------------------------------------------------------------ data
-    def register_fonts(self) -> None:
-        for a in self.lib.fonts():
-            fams = register_font_file(a.path) if a.path and Path(a.path).exists() else []
-            if fams and not a.data:
-                self.lib.update(a.id, data={"families": fams})
-
-    def refresh_collections(self) -> None:
-        cur = self.coll.currentData()
-        self.coll.blockSignals(True)
-        self.coll.clear()
-        self.coll.addItem(tr("Wszystkie kolekcje"), "")
-        for c, n in self.lib.collection_counts().items():
-            self.coll.addItem(f"{c} ({n})", c)
-        idx = self.coll.findData(cur)
-        self.coll.setCurrentIndex(max(0, idx))
-        self.coll.blockSignals(False)
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if self._stale:
+            self._stale = False
+            self.refresh_collections()
+            self.refresh()
 
     def refresh(self) -> None:
-        assets = self.lib.search(self.search.text(), kind=self.kind.currentData() or None, favorites=self.fav.isChecked(),
-                                 color=self.color.color() if self.color_on.isChecked() else None,
-                                 collection=self.coll.currentData() or None)
-        self.list.clear()
-        for a in assets:
-            li = QListWidgetItem(self._icon_for(a), ("★ " if a.favorite else "") + a.name[:28])
-            li.setData(Qt.ItemDataRole.UserRole, a.id)
-            tip = media_tooltip(a) if a.is_media else f"{a.name}\n{tr(KINDS.get(a.kind, a.kind))}"
-            if a.w and not a.is_media:
-                tip += f"  {a.w}×{a.h}"
-            if a.kind == "font":
-                tip += "\n" + ", ".join((a.json or {}).get("families", []))
-            if a.kind == "element":
-                tip += "\n" + tr("Obiektów") + f": {len((a.json or {}).get('items', []))}"
-            if a.collection:
-                tip += "\n" + tr("Kolekcja") + f": {a.collection}"
-            if a.tags:
-                tip += "\n#" + " #".join(a.tags)
-            tip += "\n" + tr("Dwuklik = użyj, prawy przycisk = więcej opcji")
-            li.setToolTip(tip)
-            self.list.addItem(li)
-        self.status.emit(f"{tr('Biblioteka')}: {len(assets)}")
+        raise NotImplementedError
+
+    def refresh_collections(self) -> None:
+        pass
+
+    def current_collection(self) -> str:
+        return ""
+
+    def select_collection(self, name: str) -> None:
+        pass
+
+    def _fill(self, items: list) -> None:
+        """Podmienia elementy listy, zachowując przewinięcie i zaznaczenie (odświeżanie w tle nie skacze)."""
+        lst = self.list
+        lst.stop_scrub()
+        keep = {li.data(Qt.ItemDataRole.UserRole) for li in lst.selectedItems()}
+        bar = lst.verticalScrollBar()
+        pos = bar.value()
+        lst.setUpdatesEnabled(False)
+        try:
+            lst.clear()
+            for li in items:
+                lst.addItem(li)
+                if li.data(Qt.ItemDataRole.UserRole) in keep:
+                    li.setSelected(True)
+            bar.setValue(min(pos, bar.maximum()))
+        finally:
+            lst.setUpdatesEnabled(True)
+
+    def asset_tip(self, a: Asset) -> str:
+        tip = media_tooltip(a) if a.is_media else f"{a.name}\n{tr(KINDS.get(a.kind, a.kind))}"
+        if a.w and not a.is_media:
+            tip += f"  {a.w}×{a.h}"
+        if a.kind == "font":
+            tip += "\n" + ", ".join((a.json or {}).get("families", []))
+        if a.kind == "element":
+            tip += "\n" + tr("Obiektów") + f": {len((a.json or {}).get('items', []))}"
+        if a.collection:
+            tip += "\n" + tr("Kolekcja") + f": {a.collection}"
+        if a.tags:
+            tip += "\n#" + " #".join(a.tags)
+        return tip + "\n" + tr("Dwuklik = użyj, prawy przycisk = więcej opcji")
 
     def _icon_for(self, a: Asset) -> QIcon:
-        key = (a.id, a.added, a.path, a.missing) if a.is_media else (a.id, a.added)
+        cw, ch = self.CANVAS
+        key = ((a.id, a.added, a.path, a.missing) if a.is_media else (a.id, a.added)) + (self.CANVAS,)
         if key in _icon_cache:
             return _icon_cache[key]
         ic = None
@@ -492,21 +490,22 @@ class AssetBrowser(QWidget):
             tp = self.lib.thumb_path(a.id)
             if tp:
                 src = QPixmap(tp)
-                pm = QPixmap(208, 156)
+                pm = QPixmap(cw, ch)
                 pm.fill(QColor("#2c2c36"))
                 p = QPainter(pm)
                 p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                sc = src.scaled(208, 156, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                p.drawPixmap((208 - sc.width()) // 2, (156 - sc.height()) // 2, sc)
+                sc = src.scaled(cw, ch, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                p.drawPixmap((cw - sc.width()) // 2, (ch - sc.height()) // 2, sc)
                 p.end()
                 if a.is_media:
                     _media_badge(pm, a)
                 ic = QIcon(pm)
             elif a.is_media:
-                pm = QPixmap(208, 156)
+                pm = QPixmap(cw, ch)
                 pm.fill(QColor("#2c2c36"))
                 p = QPainter(pm)
-                p.drawPixmap(QRect(76, 40, 56, 56), pixmap("film" if a.kind == "video" else "music", "#9a9aab", 56))
+                p.drawPixmap(QRect((cw - 56) // 2, (ch - 56) // 2 - 10, 56, 56),
+                             pixmap("film" if a.kind == "video" else "music", "#9a9aab", 56))
                 p.end()
                 _media_badge(pm, a)
                 ic = QIcon(pm)
@@ -528,20 +527,21 @@ class AssetBrowser(QWidget):
 
     def _strip_ready(self, aid: int, path: str) -> None:
         icons = []
+        cw, ch = self.CANVAS
         for im in load_strip(Path(path)):
             src = QPixmap.fromImage(pil_to_qimage(im))
-            pm = QPixmap(208, 156)
+            pm = QPixmap(cw, ch)
             pm.fill(QColor("#000000"))
             p = QPainter(pm)
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            sc = src.scaled(208, 156, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            p.drawPixmap((208 - sc.width()) // 2, (156 - sc.height()) // 2, sc)
+            sc = src.scaled(cw, ch, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            p.drawPixmap((cw - sc.width()) // 2, (ch - sc.height()) // 2, sc)
             p.end()
             icons.append(QIcon(pm))
         self._strips[aid] = icons or None
 
     def selected_ids(self) -> list[int]:
-        return [li.data(Qt.ItemDataRole.UserRole) for li in self.list.selectedItems()]
+        return [d for d in (li.data(Qt.ItemDataRole.UserRole) for li in self.list.selectedItems()) if isinstance(d, int)]
 
     # ------------------------------------------------------------ import
     def import_paths(self, paths: list[str], tags=(), collection: str = "", report: bool = True) -> list[int]:
@@ -652,7 +652,7 @@ class AssetBrowser(QWidget):
     # ------------------------------------------------------------ collections
     def _fill_collection_menu(self, m: QMenu) -> None:
         m.clear()
-        cur = self.coll.currentData() or ""
+        cur = self.current_collection()
         a = m.addAction(icon("plus"), tr("Nowa kolekcja…"), self.new_collection_dialog)
         set_tip(a, "Nowa kolekcja")
         a = m.addAction(icon("tag"), tr("Zmień nazwę bieżącej kolekcji…"), lambda: self.rename_collection_dialog(cur))
@@ -700,10 +700,10 @@ class AssetBrowser(QWidget):
                 tr("Kolekcja o tej nazwie już istnieje. Połączyć obie kolekcje?")) != QMessageBox.StandardButton.Yes:
             return None
         self.lib.rename_collection(name, new)
-        was_current = self.coll.currentData() == name
+        was_current = self.current_collection() == name
         self.refresh_collections()
         if was_current:
-            self.coll.setCurrentIndex(max(0, self.coll.findData(new)))
+            self.select_collection(new)
         self.refresh()
         return new
 
@@ -735,15 +735,16 @@ class AssetBrowser(QWidget):
             self.lib.delete_collection(name)
         else:
             return False
-        if self.coll.currentData() == name:
-            self.coll.setCurrentIndex(0)
+        if self.current_collection() == name:
+            self.select_collection("")
         self._after_delete()
         self.status.emit(tr("Usunięto kolekcję") + f": {name}")
         return True
 
     # ------------------------------------------------------------ actions
     def _activate(self, li: QListWidgetItem) -> None:
-        a = self.lib.get(li.data(Qt.ItemDataRole.UserRole))
+        d = li.data(Qt.ItemDataRole.UserRole)
+        a = self.lib.get(d) if isinstance(d, int) else None
         if not a:
             return
         if a.kind == "palette":
@@ -763,14 +764,20 @@ class AssetBrowser(QWidget):
             self.insert_requested.emit(a.id)
 
     def _menu(self, pos) -> None:
-        ids = self.selected_ids()
+        m = self._build_menu(self.selected_ids())
+        if m is not None:
+            m.exec(self.list.mapToGlobal(pos))
+
+    def _build_menu(self, ids) -> QMenu | None:
+        """Menu kontekstowe zaznaczonych assetów (osobno od exec – testy sprawdzają pozycje)."""
         if not ids:
-            return
+            return None
         a = self.lib.get(ids[0])
         m = QMenu(self)
         m.setToolTipsVisible(True)
+        insert = tr("Wstaw na oś czasu") if self.video_mode else tr("Wstaw na płótno")
         if a.kind == "element":
-            m.addAction(icon("plus"), tr("Wstaw na płótno"), lambda: [self.insert_requested.emit(i) for i in ids])
+            m.addAction(icon("plus"), insert, lambda: [self.insert_requested.emit(i) for i in ids])
             m.addSeparator()
         elif a.is_media:
             if a.missing:
@@ -779,11 +786,12 @@ class AssetBrowser(QWidget):
                 m.addAction(icon("folder_open"), tr("Pokaż w folderze"), lambda: reveal_in_explorer(a.path))
             m.addSeparator()
         elif a.kind not in DATA_KINDS:
-            m.addAction(icon("plus"), tr("Wstaw na płótno"), lambda: [self.insert_requested.emit(i) for i in ids])
-            m.addAction(icon("image"), tr("Ustaw jako tło"), lambda: self.set_background_requested.emit(ids[0]))
+            m.addAction(icon("plus"), insert, lambda: [self.insert_requested.emit(i) for i in ids])
+            if not self.video_mode:
+                m.addAction(icon("image"), tr("Ustaw jako tło"), lambda: self.set_background_requested.emit(ids[0]))
             m.addAction(icon("scissors"), tr("Usuń tło (AI) → nowy asset"), lambda: self.remove_bg_requested.emit(ids[0]))
             m.addSeparator()
-        if a.kind == "font":
+        if a.kind == "font" and not self.video_mode:
             for fam in (a.json or {}).get("families", [])[:6]:
                 m.addAction(icon("text"), tr("Użyj w zaznaczonym tekście") + f": {fam}",
                             lambda f=fam: self.font_apply_requested.emit(f))
@@ -806,7 +814,7 @@ class AssetBrowser(QWidget):
         m.addAction(tr("Zaznacz wszystkie widoczne"), self.list.selectAll)
         m.addAction(icon("trash", "#ff6b6b"), tr("Usuń z biblioteki") + (f" ({len(ids)})" if len(ids) > 1 else ""),
                     lambda: self._delete(ids))
-        m.exec(self.list.mapToGlobal(pos))
+        return m
 
     def _toggle_fav(self, ids):
         for i in ids:
@@ -899,3 +907,148 @@ class AssetBrowser(QWidget):
             n = self._delete_assets(ids, tr("Usuwanie assetów"))
             self._after_delete()
             self.status.emit(tr("Usunięto z biblioteki") + f": {n}")
+
+
+class AssetBrowser(AssetView):
+    """Biblioteka Trybu Grafika (dok po lewej): szukaj + import, rodzaj, kolekcja, ulubione, kolor."""
+
+    def __init__(self, library: AssetLibrary, parent=None):
+        super().__init__(library, parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 6)
+        lay.setSpacing(6)
+        row = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(tr("Szukaj… (nazwa, #tag)"))
+        search_act = self.search.addAction(icon("search", "#9a9aab"), QLineEdit.ActionPosition.LeadingPosition)
+        set_tip(search_act, "Szukaj w bibliotece")
+        search_act.triggered.connect(lambda: self.search.setFocus())
+        self.search.setClearButtonEnabled(True)
+        clear_act = self.search.findChild(QAction, "_q_qlineeditclearaction")
+        if clear_act is not None:
+            set_tip(clear_act, "Wyczyść wyszukiwanie")
+        row.addWidget(self.search, 1)
+        imp = QToolButton()
+        imp.setIcon(icon("plus"))
+        set_tip(imp, "Importuj pliki do biblioteki")
+        imp.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        m = QMenu(self)
+        m.setToolTipsVisible(True)
+        for ic, label, fn in (("image", "Importuj pliki…", self.import_files_dialog),
+                              ("folder_plus", "Importuj cały folder…", self.import_folder_dialog),
+                              ("text", "Importuj czcionki…", self.import_fonts_dialog),
+                              ("palette", "Nowa paleta kolorów…", self.new_palette_dialog)):
+            a = m.addAction(icon(ic), tr(label), fn)
+            set_tip(a, label.rstrip("…"))
+            if fn == self.new_palette_dialog:
+                self.palette_action = a
+        imp.setMenu(m)
+        row.addWidget(imp)
+        lay.addLayout(row)
+        row2 = QHBoxLayout()
+        self.kind = QComboBox()
+        self.kind.addItem(tr("Wszystko"), "")
+        for k, label in KINDS.items():
+            self.kind.addItem(tr(label), k)
+        self.kind.setToolTip(tr("Pokaż tylko wybrany typ assetów"))
+        row2.addWidget(self.kind, 1)
+        self.coll = QComboBox()
+        self.coll.setToolTip(tr("Pokaż tylko assety z wybranej kolekcji"))
+        row2.addWidget(self.coll, 1)
+        self.coll_btn = QToolButton()
+        self.coll_btn.setIcon(icon("settings"))
+        set_tip(self.coll_btn, "Zarządzaj kolekcjami")
+        self.coll_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        cm = QMenu(self)
+        cm.setToolTipsVisible(True)
+        cm.aboutToShow.connect(lambda: self._fill_collection_menu(cm))
+        self.coll_btn.setMenu(cm)
+        row2.addWidget(self.coll_btn)
+        lay.addLayout(row2)
+        row3 = QHBoxLayout()
+        self.fav = QToolButton()
+        self.fav.setCheckable(True)
+        self.fav.setIcon(icon("star"))
+        set_tip(self.fav, "Tylko ulubione")
+        row3.addWidget(self.fav)
+        self.color_on = QToolButton()
+        self.color_on.setCheckable(True)
+        self.color_on.setIcon(icon("palette"))
+        set_tip(self.color_on, "Filtruj po kolorze dominującym")
+        row3.addWidget(self.color_on)
+        self.color = ColorButton("#ff0000")
+        set_tip(self.color, "Kolor do filtrowania")
+        self.color.setVisible(False)
+        row3.addWidget(self.color)
+        row3.addStretch(1)
+        lay.addLayout(row3)
+        lst = AssetGrid(self)
+        lay.addWidget(lst, 1)
+        self._init_list(lst)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(180)
+        self._timer.timeout.connect(self.refresh)
+        self.search.textChanged.connect(lambda _t: self._timer.start())
+        self.kind.currentIndexChanged.connect(lambda _i: self.refresh())
+        self.coll.currentIndexChanged.connect(lambda _i: self.refresh())
+        self.fav.toggled.connect(lambda _v: self.refresh())
+        self.color_on.toggled.connect(lambda v: (self.color.setVisible(v), self.refresh()))
+        self.color.color_changed.connect(lambda _c: self._timer.start())
+        self.register_fonts()
+        self.refresh_collections()
+        self.refresh()
+
+    # ------------------------------------------------------------ data
+    def register_fonts(self) -> None:
+        for a in self.lib.fonts():
+            fams = register_font_file(a.path) if a.path and Path(a.path).exists() else []
+            if fams and not a.data:
+                self.lib.update(a.id, data={"families": fams})
+
+    def refresh_collections(self) -> None:
+        cur = self.coll.currentData()
+        self.coll.blockSignals(True)
+        self.coll.clear()
+        self.coll.addItem(tr("Wszystkie kolekcje"), "")
+        for c, n in self.lib.collection_counts().items():
+            self.coll.addItem(f"{c} ({n})", c)
+        idx = self.coll.findData(cur)
+        self.coll.setCurrentIndex(max(0, idx))
+        self.coll.blockSignals(False)
+
+    def current_collection(self) -> str:
+        return self.coll.currentData() or ""
+
+    def select_collection(self, name: str) -> None:
+        self.coll.setCurrentIndex(max(0, self.coll.findData(name)))
+
+    def set_video_mode(self, on: bool) -> None:
+        """Tryb Wideo: bez palet i czcionek (lista, filtr rodzaju, „Nowa paleta”), menu pod oś czasu."""
+        on = bool(on)
+        if on == self.video_mode:
+            return
+        self.video_mode = on
+        view = self.kind.view()
+        for i in range(self.kind.count()):
+            view.setRowHidden(i, on and self.kind.itemData(i) in VIDEO_HIDDEN_KINDS)
+        self.palette_action.setVisible(not on)
+        if on and self.kind.currentData() in VIDEO_HIDDEN_KINDS:
+            self.kind.setCurrentIndex(0)          # odświeży listę
+        else:
+            self.refresh()
+
+    def refresh(self) -> None:
+        assets = self.lib.search(self.search.text(), kind=self.kind.currentData() or None, favorites=self.fav.isChecked(),
+                                 color=self.color.color() if self.color_on.isChecked() else None,
+                                 collection=self.coll.currentData() or None)
+        if self.video_mode:
+            assets = [a for a in assets if a.kind not in VIDEO_HIDDEN_KINDS]
+        items = []
+        for a in assets:
+            li = QListWidgetItem(self._icon_for(a), ("★ " if a.favorite else "") + a.name[:28])
+            li.setData(Qt.ItemDataRole.UserRole, a.id)
+            li.setToolTip(self.asset_tip(a))
+            items.append(li)
+        self._fill(items)
+        self.status.emit(f"{tr('Biblioteka')}: {len(assets)}")

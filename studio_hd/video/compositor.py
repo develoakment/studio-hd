@@ -49,7 +49,7 @@ def _qimage_array(img: QImage) -> np.ndarray:
 
 def visual_tracks(seq: Sequence) -> list[Track]:
     """Ścieżki obrazu od spodu do wierzchu."""
-    return seq.tracks_of("video") + seq.tracks_of("overlay")
+    return seq.visual_stack()
 
 
 def clip_at(track: Track, t: int) -> Clip | None:
@@ -338,13 +338,20 @@ class Compositor:
             img, mx, my = self.elements.render_anim(data, w, h, reveal, mods.get("reveal_mode", "chars"), blur)
         glitches = VFX.glitch_params(c, (tg if tg is not None else c.start) - c.start, TICKS_PER_SECOND) \
             if "fx" in c.props else []
-        if glitches or tint:
+        keyed = VFX.chroma_params(c, (tg if tg is not None else c.start) - c.start) if "fx" in c.props else []
+        if glitches or tint or keyed:
             img = img.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
             for level, seed in glitches:
                 arr = _qimage_array(img)
                 g = VFX.glitch(arr, level, seed + VFX._seed(c))
                 img = QImage(g.data, g.shape[1], g.shape[0], g.strides[0],
                              QImage.Format.Format_ARGB32_Premultiplied).copy()
+            if keyed:                                 # kluczowanie obrazu (premultiplied – wszystkie kanały × alfa)
+                arr, alpha = VFX.apply_chroma(c, _qimage_array(img), (tg if tg is not None else c.start) - c.start)
+                if alpha is not None:
+                    arr = (arr.astype(np.uint16) * alpha[..., None] // 255).astype(np.uint8)
+                    img = QImage(arr.data, arr.shape[1], arr.shape[0], arr.strides[0],
+                                 QImage.Format.Format_ARGB32_Premultiplied).copy()
             if tint:                                  # błysk / przyciemnienie tylko na pikselach napisu
                 q = QPainter(img)
                 q.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)
@@ -414,9 +421,11 @@ class Compositor:
                 arr = np.ascontiguousarray(arr)
                 arr[..., 3] = alpha
                 np.minimum(arr[..., :3], alpha[..., None], out=arr[..., :3])   # spójność premultiplied
+        key_alpha = None                              # kluczowanie koloru: alfa nakładana na końcu (po winiecie)
         if "fx" in c.props:
             for level, seed in VFX.glitch_params(c, tg - c.start, TICKS_PER_SECOND):
                 arr = VFX.glitch(arr, level, seed + VFX._seed(c))
+            arr, key_alpha = VFX.apply_chroma(c, arr, tg - c.start)
         fmt = QImage.Format.Format_ARGB32_Premultiplied if sub is not None else QImage.Format.Format_ARGB32
         qimg = QImage(arr.data, aw, ah, arr.strides[0], fmt)
         blur = float((mods or {}).get("blur", 0.0)) * px
@@ -426,7 +435,15 @@ class Compositor:
                                Qt.TransformationMode.SmoothTransformation)
             ah, aw = qimg.height(), qimg.width()
         src = QRectF(l * aw, tp * ah, vis_w * aw, vis_h * ah)
-        if mask == "none":
+        aimg = None
+        if key_alpha is not None:
+            aimg = QImage(key_alpha.data, key_alpha.shape[1], key_alpha.shape[0], key_alpha.strides[0],
+                          QImage.Format.Format_Alpha8)
+            if blur >= 1.0:
+                aimg = aimg.scaled(aw, ah, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                   Qt.TransformationMode.SmoothTransformation)
+            asrc = QRectF(l * aimg.width(), tp * aimg.height(), vis_w * aimg.width(), vis_h * aimg.height())
+        if mask == "none" and aimg is None:
             p.drawImage(rect, qimg, src)
             if vign or tint:
                 self._overlay(p, rect, vign, tint)
@@ -441,15 +458,18 @@ class Compositor:
             q.drawImage(QRectF(0, 0, dev_w, dev_h), qimg, src)
             if vign or tint:
                 self._overlay(q, QRectF(0, 0, dev_w, dev_h), vign, tint)
-            # DestinationIn działa tylko tam, gdzie się rysuje – dlatego cała maska jako obraz (poza kształtem 0)
-            m = QImage(dev_w, dev_h, QImage.Format.Format_ARGB32_Premultiplied)
-            m.fill(Qt.GlobalColor.transparent)
-            mp = QPainter(m)
-            mp.setRenderHint(QPainter.RenderHint.Antialiasing)
-            mp.fillPath(mask_path(QRectF(0, 0, dev_w, dev_h), mask, radius * px), QColor(0, 0, 0))
-            mp.end()
             q.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
-            q.drawImage(0, 0, m)
+            if aimg is not None:                      # kluczowanie: alfa z odległości od koloru tła
+                q.drawImage(QRectF(0, 0, dev_w, dev_h), aimg, asrc)
+            if mask != "none":
+                # DestinationIn działa tylko tam, gdzie się rysuje – dlatego cała maska jako obraz (poza kształtem 0)
+                m = QImage(dev_w, dev_h, QImage.Format.Format_ARGB32_Premultiplied)
+                m.fill(Qt.GlobalColor.transparent)
+                mp = QPainter(m)
+                mp.setRenderHint(QPainter.RenderHint.Antialiasing)
+                mp.fillPath(mask_path(QRectF(0, 0, dev_w, dev_h), mask, radius * px), QColor(0, 0, 0))
+                mp.end()
+                q.drawImage(0, 0, m)
             q.end()
             p.drawImage(rect, tmp)
         bw = float(vprop(c, "border_width"))

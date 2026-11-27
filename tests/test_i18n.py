@@ -46,7 +46,8 @@ def ui_tables() -> dict[str, list[str]]:
     from studio_hd.canvas.items import base as B, shape as SH
     from studio_hd.core import assets_db as A, filters as F, formats as FM
     from studio_hd.ui import help_dialog as H, main_window as MW, tips as T
-    from studio_hd.ui.video import keymap as K, timeline_view as TV
+    from studio_hd.ui.video import fx_browser as FB, keymap as K, library_panel as LP, timeline_view as TV
+    from studio_hd.ui.video import inspector as INS, titles_panel as TP
     from studio_hd.video import export as E, hwcheck as HW, keyframes as KF, layouts as L, presets as P
     from studio_hd.video import transitions as TR, vfx as VFX
     return {
@@ -71,6 +72,10 @@ def ui_tables() -> dict[str, list[str]]:
         "eases": list(KF.EASES.values()),
         "vertical templates": list(L.TEMPLATES.values()),
         "track buttons": [b[3] for bs in TV.HEADER_BUTTONS.values() for b in bs],
+        "library tabs": [t[1] for t in LP.TABS],                       # etap 15: panel biblioteki Wideo
+        "library categories": [c[1] for cls in (FB.EffectsPanel, TP.TitlesPanel, LP.LayoutsPanel)
+                               for c in cls.CATEGORIES],
+        "property tabs": list(INS.TAB_LABELS.values()) + list(INS.KF_LABELS.values()),   # etap 16
     }
 
 
@@ -121,7 +126,7 @@ def english(monkeypatch):
 def test_runtime_texts_have_english(qapp, tmp_path, english):
     """Teksty składane w locie (nazwy, etykiety z tabel) w działającym oknie: Grafika, Tryb Wideo z klipem,
     okna eksportu, rozdziałów, ustawień, pomocy i „O programie”."""
-    from studio_hd.ui.dialogs import SettingsDialog
+    from studio_hd.ui.dialogs import SettingsDialog, StartDialog
     from studio_hd.ui.help_dialog import AboutDialog, HelpDialog
     from studio_hd.ui.main_window import SHORTCUTS_HELP
     from studio_hd.ui.video.chapters_dialog import ChaptersDialog
@@ -137,12 +142,25 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     ws.insert_asset(w.lib.import_file(str(clip)).aid, at=0)
     ws.select_all()
     qapp.processEvents()
-    for i in range(ws.side.count()):
-        ws.side.setCurrentIndex(i)
+    for key in ws.library.pages:                         # etap 15: zakładki panelu biblioteki + Właściwości
+        ws.show_library(key)
         qapp.processEvents()
+    ws.show_properties()
+    qapp.processEvents()
+    for key in ws.inspector.tab_keys():                  # etap 16: każda zakładka Właściwości
+        ws.inspector.set_tab(key)
+        ws.props_page.grab()
+    ws.apply_effect("chroma")                            # parametry kluczowania koloru
+    ws.props_page.grab()
+    ws.show_library()
     ws.timeline.grab()
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
                SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, "camtasia", "video", w), AboutDialog("x", "y", w)]
+    start = StartDialog([], [{"name": "x"}], w, settings=w.settings)   # okno startowe – oba kroki (etap 13)
+    for step in ("mode", "graphics", "video"):
+        start._go(step)
+        start.grab()
+    dialogs.append(start)
     for d in dialogs:
         if d is not None:
             d.grab()

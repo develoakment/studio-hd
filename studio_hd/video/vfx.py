@@ -1,4 +1,5 @@
-"""Efekty klipu (etap 7): potrząśnięcie (shake), błysk (flash), glitch i rozmycie.
+"""Efekty klipu (etap 7): potrząśnięcie (shake), błysk (flash), glitch i rozmycie; etap 16 – kluczowanie koloru
+(chroma key, „green screen”).
 
 Zapis: ``props["fx"] = [{"kind": "shake", "on": True, "amount": 50, ...}, ...]`` – kolejność listy = kolejność
 stosowania. Parametry liczbowe mogą mieć klatki kluczowe pod kluczem ``"fx.<nr>.<parametr>"``
@@ -8,7 +9,9 @@ stosowania. Parametry liczbowe mogą mieć klatki kluczowe pod kluczem ``"fx.<nr
   (seed = uid klipu), więc podgląd i eksport są identyczne,
 - **flash** – kolorowa warstwa nad klipem z krótkim impulsem krycia,
 - **glitch** – przesunięcie poziomych pasków i rozdzielenie kanałów RGB na klatce w rozdzielczości renderu,
-- **blur** – szybkie rozmycie (pomniejszenie / powiększenie) – w kompozytorze razem z rozmyciem animacji.
+- **blur** – szybkie rozmycie (pomniejszenie / powiększenie) – w kompozytorze razem z rozmyciem animacji,
+- **chroma** – wycina kolor tła (zielone / niebieskie płótno): odległość barwy (Cb/Cr) od koloru klucza daje
+  przezroczystość z miękką krawędzią, a „usuwanie poświaty” ścina nadmiar kanału klucza na krawędziach postaci.
 """
 from __future__ import annotations
 
@@ -40,9 +43,13 @@ FX: dict[str, FxDef] = {
     "glitch": FxDef("Glitch", (Param("amount", "Siła", default=60),
                                Param("speed", "Szybkość", min=1, max=30, default=12))),
     "blur": FxDef("Rozmycie", (Param("amount", "Promień", min=0, max=100, default=20, step=0.5),)),
+    "chroma": FxDef("Kluczowanie koloru", (Param("color", "Kolor tła", kind="color", default="#00b140"),
+                                           Param("amount", "Tolerancja", default=40),
+                                           Param("soft", "Miękkość krawędzi", default=20),
+                                           Param("spill", "Usuwanie poświaty", default=50))),
 }
-FX_ORDER = ("shake", "flash", "glitch", "blur")
-PIXEL_FX = ("glitch",)                       # działają na pikselach klatki
+FX_ORDER = ("shake", "flash", "glitch", "blur", "chroma")
+PIXEL_FX = ("glitch", "chroma")              # działają na pikselach klatki
 
 
 def default_fx(kind: str) -> dict:
@@ -168,6 +175,116 @@ def glitch(arr: np.ndarray, level: float, seed: int) -> np.ndarray:
         y1 = min(h, y0 + bh)
         out[y0:y1] = np.roll(out[y0:y1], dx, axis=1)
     return out
+
+
+# ---------------------------------------------------------------- kluczowanie koloru (green screen)
+
+def _hex_rgb(color: str) -> tuple[int, int, int]:
+    c = str(color or "").lstrip("#")
+    try:
+        return int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+    except (ValueError, IndexError):
+        return 0, 177, 64
+
+
+def chroma_params(c, t_rel: int) -> list[tuple[tuple[int, int, int], float, float, float]]:
+    """[(kolor klucza RGB, tolerancja, miękkość, poświata – 0–1)] włączonych kluczowań w chwili."""
+    out = []
+    for i, f in active(c):
+        if f["kind"] != "chroma":
+            continue
+        tol = max(0.0, min(1.0, float(param(c, i, "amount", t_rel)) / 100.0))
+        soft = max(0.0, min(1.0, float(param(c, i, "soft", t_rel)) / 100.0))
+        spill = max(0.0, min(1.0, float(param(c, i, "spill", t_rel)) / 100.0))
+        out.append((_hex_rgb(f.get("color", "#00b140")), tol, soft, spill))
+    return out
+
+
+def _cbcr(r, g, b):
+    return -0.168736 * r - 0.331264 * g + 0.5 * b, 0.5 * r - 0.418688 * g - 0.081312 * b
+
+
+# B, G, R → Cb, Cr (BT.601) – macierz dla tablicy pikseli BGRA
+_CBCR = np.array([[0.5, -0.081312], [-0.331264, -0.418688], [-0.168736, 0.5]], np.float32)
+_POOL = None
+_BAND_PX = 260_000                                 # od tylu pikseli klatka liczy się pasami w kilku wątkach
+
+
+def _pool():
+    global _POOL
+    if _POOL is None:
+        import os
+        from concurrent.futures import ThreadPoolExecutor
+        _POOL = ThreadPoolExecutor(max(1, min(4, (os.cpu_count() or 2) - 1)), thread_name_prefix="studiohd-chroma")
+    return _POOL
+
+
+def _key_band(src: np.ndarray, out: np.ndarray, alpha: np.ndarray, k: np.ndarray, thr: float, gain: float,
+              dom: int, others: tuple[int, int], spill_q: int) -> None:
+    """Jeden pas klatki: alfa z odległości Cb/Cr od klucza i usunięcie poświaty kanału ``dom``."""
+    h, w = src.shape[:2]
+    cc = src[..., :3].reshape(-1, 3).astype(np.float32) @ _CBCR
+    cc -= k
+    d = np.sqrt(np.einsum("ij,ij->i", cc, cc))
+    d -= thr
+    d *= gain
+    np.clip(d, 0.0, 255.0, out=d)
+    np.rint(d, out=d)
+    alpha[...] = d.reshape(h, w)
+    out[...] = src
+    if spill_q > 0:
+        v = src[..., dom].astype(np.int16)
+        excess = v - np.maximum(src[..., others[0]], src[..., others[1]])
+        np.maximum(excess, 0, out=excess)
+        v -= (excess * spill_q) >> 8
+        out[..., dom] = v
+
+
+def chroma_key(arr: np.ndarray, color: tuple[int, int, int], tol: float, soft: float,
+               spill: float) -> tuple[np.ndarray, np.ndarray]:
+    """Klatka BGRA → (nowa klatka BGRA z usuniętą poświatą, alfa H×W uint8: 0 = tło, 255 = obraz).
+
+    Odległość liczona w płaszczyźnie Cb/Cr (bez jasności – cień na płótnie też znika). Skala to nasycenie koloru
+    klucza (najmniej 40), więc tolerancja 100 % sięga szarości, a ta sama wartość działa dla czystej i „brudnej”
+    zieleni. Duża klatka liczy się pasami w kilku wątkach – każdy piksel tymi samymi działaniami, więc wynik zależy
+    tylko od pikseli i parametrów (podgląd = eksport)."""
+    kr, kg, kb = (float(x) for x in color)
+    kcb, kcr = _cbcr(kr, kg, kb)
+    scale = max(40.0, float(np.hypot(kcb, kcr)))
+    k = np.array([kcb, kcr], np.float32)
+    thr = tol * scale
+    gain = 255.0 / max(1.5, soft * scale)
+    dom = (2, 1, 0)[int(np.argmax((kr, kg, kb)))]           # kanał dominujący klucza (zielony / niebieski…)
+    others = tuple(c for c in (0, 1, 2) if c != dom)
+    spill_q = int(round(max(0.0, min(1.0, spill)) * 256))
+    h, w = arr.shape[:2]
+    out = np.empty_like(arr)
+    alpha = np.empty((h, w), np.uint8)
+    args = (k, thr, gain, dom, others, spill_q)
+    if h * w < _BAND_PX or h < 8:
+        _key_band(arr, out, alpha, *args)
+    else:
+        n = min(8, max(2, h * w // _BAND_PX))
+        rows = [h * i // n for i in range(n + 1)]
+        jobs = [_pool().submit(_key_band, arr[a:b], out[a:b], alpha[a:b], *args) for a, b in zip(rows, rows[1:])]
+        for j in jobs:
+            j.result()
+    return out, alpha
+
+
+def apply_chroma(c, arr: np.ndarray, t_rel: int) -> tuple[np.ndarray, np.ndarray | None]:
+    """Wszystkie kluczowania klipu po kolei: (klatka, łączna alfa albo None – brak kluczowania)."""
+    alpha = None
+    for color, tol, soft, spill in chroma_params(c, t_rel):
+        arr, a = chroma_key(arr, color, tol, soft, spill)
+        alpha = a if alpha is None else np.minimum(alpha, a)
+    return arr, alpha
+
+
+def clear_fx(c) -> None:
+    """Usuwa wszystkie efekty klipu razem z ich klatkami kluczowymi (``fx.*``)."""
+    remap_kf(c, {i: None for i in range(len(fx_list(c)))})
+    c.props.pop("fx", None)
 
 
 # ---------------------------------------------------------------- edycja listy efektów

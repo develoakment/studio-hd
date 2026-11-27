@@ -74,7 +74,7 @@ def nested_clips(seq: Sequence, uids) -> list[tuple[Track, Clip]]:
 # ---------------------------------------------------------------- zagnieżdżanie
 
 def _visual_order(seq: Sequence) -> list[Track]:
-    return seq.tracks_of("video") + seq.tracks_of("overlay")
+    return seq.visual_stack()
 
 
 def nest(parent: Sequence, uids, pool: MediaPool | None = None, name: str = "Zagnieżdżona") -> tuple[Sequence, list[Clip]]:
@@ -120,8 +120,7 @@ def nest(parent: Sequence, uids, pool: MediaPool | None = None, name: str = "Zag
         sub.tracks.insert(0, Track(new_uid(), "video", "Wideo 1"))
     if not sub.tracks_of("audio"):
         sub.tracks.append(Track(new_uid(), "audio", "Audio 1"))
-    order = {"video": 0, "overlay": 1, "audio": 2}
-    sub.tracks.sort(key=lambda x: order[x.kind])
+    sub.tracks.sort(key=lambda x: x.kind == "audio")      # obraz w kolejności stosu (etap 14), potem dźwięk
     edit.fix_transitions(sub)
     before = edit.trans_pairs(parent)
     for t in parent.tracks:
@@ -161,7 +160,7 @@ def _place(parent: Sequence, host: Track, sub_tracks: list[Track], at: int, span
                 i = order.index(cur)
                 if i + 1 < len(order):
                     cand = order[i + 1]
-                    if not cand.locked and cand.kind == cur.kind and not cand.overlaps(at + span[0], at + span[1]):
+                    if not cand.locked and (cand.kind == "audio") == (cur.kind == "audio") and not cand.overlaps(at + span[0], at + span[1]):
                         nxt = cand
             if nxt is None:
                 label = {"video": "Wideo", "overlay": "Nakładki", "audio": "Audio"}[cur.kind]
@@ -210,10 +209,10 @@ def unnest(parent: Sequence, uid: str, pool: MediaPool | None) -> tuple[list[str
     created: list[str] = []
     if SEQ_VIDEO in hosts:
         host, c = hosts[SEQ_VIDEO]
-        created += _place(parent, host, part.tracks_of("video") + part.tracks_of("overlay"), c.start, span,
+        created += _place(parent, host, part.visual_stack(), c.start, span,
                           _visual_order(parent))
     if SEQ_AUDIO in hosts:
         host, c = hosts[SEQ_AUDIO]
-        created += _place(parent, host, part.tracks_of("audio"), c.start, span, parent.tracks_of("audio"))
+        created += _place(parent, host, part.tracks_of("audio"), c.start, span, parent.audio_stack())
     edit.fix_transitions(parent, before)
     return created, lossy

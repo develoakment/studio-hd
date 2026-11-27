@@ -42,6 +42,8 @@ def install_qt_translations(app: QApplication, lang: str) -> None:
 
 def create_app(argv=None) -> QApplication:
     app = QApplication.instance() or QApplication(argv or sys.argv)
+    from studio_hd.gc_guard import install_gc_guard
+    install_gc_guard(app)          # obiekty Qt z cyklami giną tylko w wątku GUI (nie w wątku renderu/eksportu)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("StudioHD")
     settings = QSettings("StudioHD", "StudioHD")
@@ -54,6 +56,8 @@ def create_app(argv=None) -> QApplication:
     install_qt_translations(app, str(settings.value("language", "pl")))
     from studio_hd.ui.tips import install_tips
     install_tips(app)
+    from studio_hd.ui.wheel_guard import install_wheel_guard
+    install_wheel_guard(app)
     return app
 
 
@@ -134,15 +138,23 @@ def run_app(supervised: bool) -> int:
             raise RuntimeError("Testowy błąd uruchamiania (STUDIOHD_CRASH_TEST=startup)")
         win = MainWindow()
         crash_handler.set_main_window(win)
-        win.show()
         ctx.set_phase("running")
+        # raport poprzedniej awarii – przed oknem powitalnym (okno główne jeszcze ukryte → bez rodzica)
         crash_handler.report_previous_crash()
         if crash_test:
             _schedule_crash_test(crash_test)
         if len(sys.argv) > 1 and sys.argv[1].lower().endswith(".shd"):
-            win.open_path(sys.argv[1])
+            win.show()
+            if not win.open_path(sys.argv[1]) and win.project is None and not win.start():
+                win.hide()
+                ctx.finish(0)
+                return 0
+        elif not win.start():          # okno powitalne zamknięte bez wyboru = wyjście z programu (etap 13)
+            log.info("Okno powitalne zamknięte – koniec")
+            ctx.finish(0)
+            return 0
         else:
-            win.start()
+            win.show()                 # okno główne dopiero po wyborze trybu i formatu
     except Exception:
         crash_handler.startup_failed(*sys.exc_info())
         ctx.finish(EXIT_STARTUP_FAILED)

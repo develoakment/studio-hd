@@ -145,7 +145,7 @@ def xfade_windows(seq) -> dict[str, dict]:
 
     ``head`` – klip prawej strony (gra wcześniej, rośnie sin), ``tail`` – lewej (gra dłużej, maleje cos)."""
     out: dict[str, dict] = {}
-    for track in seq.tracks_of("video") + seq.tracks_of("overlay"):
+    for track in seq.visual_stack():
         sl = None
         for lft, rgt, tr in pairs(track):
             if not (lft.enabled and rgt.enabled):

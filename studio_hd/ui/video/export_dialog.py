@@ -135,7 +135,7 @@ class ExportSettings(QWidget):
                 self.res.addItem(f"{w}×{h}", hh)
         set_tip(self.res, "Rozdzielczość pliku")
         form.addRow(tr("Rozdzielczość"), self.res)
-        from studio_hd.ui.video.workspace import fps_label
+        from studio_hd.video.formats import fps_label
         form.addRow(tr("Klatki na sekundę"), QLabel(f"{fps_label(fps)} " + tr("(jak sekwencja)")))
 
         self.quality = QComboBox()

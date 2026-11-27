@@ -65,6 +65,8 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "unnest": ("Rozbij sekwencję zagnieżdżoną", "", ""),
     "open_nested": ("Otwórz sekwencję zagnieżdżoną", "", ""),
     "parent_seq": ("Wróć do sekwencji nadrzędnej", "Ctrl+Backspace", "Ctrl+Backspace"),
+    "properties": ("Właściwości klipu", "Alt+P", "Alt+P"),
+    "library": ("Pokaż bibliotekę", "", ""),
 }
 
 
