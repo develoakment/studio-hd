@@ -1,12 +1,12 @@
 # Studio-HD
 
-Desktopowe studio do tworzenia miniatur YouTube, okładek rolek Instagram i innych grafik social media – a od wersji
-**2.0** także do **montażu nagrań z gier** (Tryb Wideo: filmy na YouTube i Shortsy 9:16 z nagrań OBS).
-Python + PySide6 (Qt) + PyAV (FFmpeg), ciemny interfejs, polski i angielski. Windows 10/11 (64-bit).
+A desktop studio for creating YouTube thumbnails, Instagram reel covers and other social media graphics – and, since
+version **2.0**, also for **editing gameplay recordings** (Video mode: YouTube videos and 9:16 Shorts from OBS
+recordings). Python + PySide6 (Qt) + PyAV (FFmpeg), dark interface, Polish and English. Windows 10/11 (64-bit).
 
-Kod źródłowy: https://github.com/develoakment/studio-hd · licencja GPL-3.0-or-later · zmiany: [CHANGELOG.md](CHANGELOG.md)
+Source code: https://github.com/develoakment/studio-hd · license GPL-3.0-or-later · changes: [CHANGELOG.md](CHANGELOG.md)
 
-## Uruchomienie ze źródeł
+## Running from source
 
 Python 3.11–3.13:
 
@@ -15,180 +15,187 @@ pip install -r requirements.txt
 python -m studio_hd
 ```
 
-Opcjonalnie usuwanie tła AI (offline, model ~170 MB pobierany przy pierwszym użyciu):
+Optional AI background removal (offline, a ~170 MB model is downloaded on first use):
 
 ```powershell
 pip install "rembg[cpu]"
 ```
 
-Testy: `python -m pytest` (ok. 10 min; testy wydajności tylko z `STUDIOHD_SLOW=1`).
-Testy pilnują też tłumaczeń (`tests/test_i18n.py` – każdy tekst `tr("…")` i każda podpowiedź musi mieć wpis w
-`studio_hd/i18n/en.json`) i podpowiedzi przycisków.
+Tests: `python -m pytest` (about 10 min; performance tests only with `STUDIOHD_SLOW=1`).
+The tests also guard translations (`tests/test_i18n.py` – every `tr("…")` string and every tooltip must have an entry
+in `studio_hd/i18n/en.json`) and button tooltips.
 
-## Instalator Windows
+## Windows installer
 
-Gotowy instalator: `build\installer\Studio-HD-Setup-<wersja>.exe`. Pozwala wybrać instalację dla bieżącego
-użytkownika (bez uprawnień administratora) albo dla wszystkich. Tworzy skrót w menu Start, opcjonalnie
-na pulpicie i skojarzenie plików `.shd`, a także deinstalator.
+Ready-made installer: `build\installer\Studio-HD-Setup-<version>.exe`. It lets you install for the current user
+(no administrator rights needed) or for all users. It creates a Start menu shortcut, optionally a desktop shortcut and
+a `.shd` file association, as well as an uninstaller.
 
-Przebudowanie (wymaga Inno Setup 6: `winget install JRSoftware.InnoSetup`):
+Rebuilding (requires Inno Setup 6: `winget install JRSoftware.InnoSetup`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
-`build.ps1` buduje program (PyInstaller, `packaging/studio_hd.spec`), uruchamia na nim `--selftest`, buduje
-instalator i zapisuje sumy kontrolne `build\installer\SHA256SUMS.txt`. Sam program bez instalatora:
+`build.ps1` builds the program (PyInstaller, `packaging/studio_hd.spec`), runs `--selftest` on it, builds the
+installer and writes the checksums to `build\installer\SHA256SUMS.txt`. The program alone, without the installer:
 `build\dist\Studio-HD\Studio-HD.exe`.
 
-Test wersji spakowanej: `Studio-HD.exe --selftest C:\jakis\folder [koder,…]` – grafika (eksport PNG, zapis projektu)
-i Tryb Wideo: generuje próbkę MP4, układa sekwencję z dwoma ujęciami, przenikaniem i napisem, eksportuje 2 s
-(sprawdza liczbę klatek i dźwięk), zapisuje i wczytuje projekt, sprawdza wyjście dźwięku. Wynik w `selftest.txt`,
-kod wyjścia 0 = wszystko działa. Kodery: `auto` (domyślnie), `h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264`,
-`h264_mf`, np. `--selftest C:\st auto,h264_mf`. Dane programu (stan koderów) trafiają do `<folder>\data`.
+Testing the packaged version: `Studio-HD.exe --selftest C:\some\folder [encoder,…]` – graphics (PNG export, project
+save) and Video mode: generates a sample MP4, builds a sequence with two shots, a cross-dissolve and a title, exports
+2 s (checks the frame count and audio), saves and loads the project, checks audio output. The result goes to
+`selftest.txt`; exit code 0 = everything works. Encoders: `auto` (default), `h264_nvenc`, `h264_amf`, `h264_qsv`,
+`libx264`, `h264_mf`, e.g. `--selftest C:\st auto,h264_mf`. Program data (encoder state) goes to `<folder>\data`.
 
-Usuwanie tła AI (rembg) nie jest dołączone do instalatora – działa w wersji uruchamianej z Pythona.
+AI background removal (rembg) is not included in the installer – it works in the version run from Python.
 
-Instalator 2.0 jest większy od 1.0 o biblioteki FFmpeg z PyAV (ok. 65 MB, z kodekami x264/x265/AV1) i Qt Multimedia
-(wyjście dźwięku). Program nie potrzebuje osobnego `ffmpeg.exe`.
+The 2.0 installer is larger than 1.0 because of the FFmpeg libraries from PyAV (about 65 MB, with the x264/x265/AV1
+codecs) and Qt Multimedia (audio output). The program does not need a separate `ffmpeg.exe`.
 
-## Tryb Wideo
+## Video mode
 
-Przełącznik **Tryb Grafika / Tryb Wideo** na górnym pasku – ten sam projekt `.shd`. Krótki przewodnik jest
-w programie: *Pomoc → Pierwsze kroki w Trybie Wideo* (F1 pokazuje też skróty obu schematów).
+The **Graphics mode / Video mode** switch is on the top bar – the same `.shd` project. A short guide is built into
+the program: *Help → Getting started with Video Mode* (F1 also shows the shortcuts of both schemes).
 
-- **Nagrania z OBS**: MP4/MKV/MOV 1080p60 do 2 h, każda ścieżka dźwięku OBS (gra, mikrofon, Discord) na osobnej
-  ścieżce audio, nagrania o zmiennej liczbie klatek (VFR). Nagrania są **linkowane**, nie kopiowane.
-- **Oś czasu** jak w Filmorze / Camtasii (schemat skrótów do wyboru): cięcie, ripple delete, przycinanie,
-  przyciąganie, znaczniki w trakcie odtwarzania (M), J/K/L, klatka po klatce, miniatury i fale dźwięku, kilka
-  sekwencji w projekcie, **sekwencje zagnieżdżone**.
-- **Nakładki i układy pionowe**: napisy, kształty, obrazy i zapisane elementy z trybu Grafika jako klipy; edycja na
-  podglądzie (przesuwanie, skala, kadr, obrót, maski, obrys, cień); szablon Shorts 9:16 (kamerka + gra, rozmyte tło).
-- **Animacje**: klatki kluczowe z krzywymi, 10 animacji napisów (wejście / wyjście / w trakcie), zoom na fragment,
-  prędkość, stopklatka, odwracanie.
-- **Dźwięk**: głośność i obwiednia, wejście/wyjście, panorama, **ściszanie muzyki pod głosem**, normalizacja
-  (−14 LUFS dla YouTube), odszumianie, synchronizacja dwóch nagrań po dźwięku, eksport samego głosu (WAV/MP3).
-- **Przejścia, efekty, kolor**: 8 przejść (przenikanie, przez czerń/biel, przesunięcia…), efekty (wstrząs, błysk,
-  glitch, rozmycie), filtry koloru z trybu Grafika i 8 presetów.
-- **Highlighty i Shortsy seryjnie**: H zaznacza highlight w trakcie oglądania, z highlightów powstają Shortsy 9:16,
-  eksport wszystkich naraz z wzorcem nazw.
-- **Długie filmy**: rozdziały YouTube ze znaczników (tekst do opisu filmu), eksport potokowy, mała pamięć przy 2 h.
-- **Eksport MP4** (H.264 + AAC, Ctrl+E): rozdzielczość, jakość, limit rozmiaru pliku, zakres I/O, normalizacja
-  głośności, rozdziały do `.txt`.
+- **OBS recordings**: MP4/MKV/MOV 1080p60 up to 2 h, every OBS audio track (game, microphone, Discord) on a separate
+  audio track, variable frame rate (VFR) recordings. Recordings are **linked**, not copied.
+- **Timeline** like in Filmora / Camtasia (choice of shortcut scheme): cut, ripple delete, trimming, snapping,
+  markers during playback (M), J/K/L, frame by frame, thumbnails and waveforms, several sequences per project,
+  **nested sequences**.
+- **Overlays and vertical layouts**: titles, shapes, images and saved elements from Graphics mode as clips; editing
+  in the preview (move, scale, crop, rotate, masks, outline, shadow); 9:16 Shorts template (facecam + game, blurred
+  background).
+- **Animation**: keyframes with curves, 10 title animations (in / out / during), zoom into a region, speed, freeze
+  frame, reverse.
+- **Audio**: volume and envelope, fade in/out, pan, **music ducking under voice**, normalization (−14 LUFS for
+  YouTube), noise reduction, syncing two recordings by audio, voice-only export (WAV/MP3).
+- **Transitions, effects, color**: 8 transitions (cross-dissolve, dip to black/white, slides…), effects (shake,
+  flash, glitch, blur), color filters from Graphics mode and 8 presets.
+- **Highlights and Shorts in batches**: H marks a highlight while watching, highlights become 9:16 Shorts, all of
+  them exported at once with a naming pattern.
+- **Long videos**: YouTube chapters from markers (text for the video description), streaming export, low memory use
+  at 2 h.
+- **MP4 export** (H.264 + AAC, Ctrl+E): resolution, quality, file size limit, I/O range, loudness normalization,
+  chapters to `.txt`.
 
-### Wymagania sprzętowe
+### Hardware requirements
 
-| | Minimum | Zalecane (1080p60, filmy 20 min – 2 h) |
+| | Minimum | Recommended (1080p60, videos 20 min – 2 h) |
 |---|---|---|
 | System | Windows 10 64-bit | Windows 11 64-bit |
-| Procesor | 4 rdzenie (x86-64) | 6–8 rdzeni |
-| Pamięć | 8 GB | 16 GB |
-| Karta graficzna | dowolna (podgląd ½ / ¼, pliki podglądowe) | z koderem H.264: NVIDIA GTX 10xx / RTX, AMD RX 400+, Intel 6. gen.+ |
-| Dysk | miejsce na nagrania + cache podglądu (domyślnie do 20 GB) | SSD na nagrania i cache |
+| Processor | 4 cores (x86-64) | 6–8 cores |
+| Memory | 8 GB | 16 GB |
+| Graphics card | any (½ / ¼ preview, proxy files) | with an H.264 encoder: NVIDIA GTX 10xx / RTX, AMD RX 400+, Intel 6th gen+ |
+| Disk | space for recordings + preview cache (up to 20 GB by default) | SSD for recordings and cache |
 
-Przy pierwszym otwarciu Trybu Wideo program w kilka sekund ocenia komputer i na słabszym sam włącza lżejszy podgląd
-i pliki podglądowe. Eksport jest zawsze w pełnej jakości – słabszy komputer eksportuje po prostu wolniej.
+The first time Video mode is opened, the program assesses the computer in a few seconds and, on a weaker one,
+switches to a lighter preview and proxy files on its own. Export is always in full quality – a weaker computer
+simply exports more slowly.
 
-## Co potrafi
+## Features
 
-- **Projekty** `.shd` (zip z obrazami – przenośne), autozapis i odzyskiwanie po awarii, ostatnie projekty, cofanie/ponawianie.
-- **Biblioteka assetów** (SQLite): import plików/folderów (okno postępu z możliwością anulowania i raportem błędów),
-  przeciąganie z Eksploratora, wklejanie ze schowka, typy (zdjęcia, wycięte PNG, tła, ikony, czcionki, palety,
-  style tekstu), tagi (`#tag` w wyszukiwarce), ulubione, filtr po kolorze dominującym, drag & drop na płótno.
-- **Wideo i audio w bibliotece** (Studio-HD 2.0): import MP4/MKV/MOV/WebM/…
-  oraz MP3/WAV/FLAC/OGG/M4A/…, miniatura z klatki i czas trwania, **podgląd po najechaniu** (ruch myszy po miniaturze
-  przewija klatki), opis w podpowiedzi (rozdzielczość, fps, kodek, wszystkie ścieżki audio – np. osobne ścieżki z OBS).
-  **Wideo jest tylko połączone**, nie kopiowane (nagranie 2 h to kilka GB); audio do 200 MB trafia do biblioteki.
-  Przeniesiony plik oznaczony jest „Brak pliku” – *prawy przycisk → Odszukaj plik…*. W projektach `.shd` media też są
-  linkowane: po przeniesieniu całego folderu (projekt + nagrania) odnajdują się same, a w innym przypadku program pokazuje
-  okno *Odszukaj brakujące pliki* (szukanie w folderze po nazwie i zawartości).
-- **Karty graficzne i słabsze komputery** (Tryb Wideo): eksport koderem karty graficznej – **NVIDIA NVENC**
-  (sprawdzony), **AMD AMF** i **Intel Quick Sync** (*zaimplementowane, ale jeszcze niesprawdzone na prawdziwym
-  sprzęcie AMD/Intel*), potem x264 (procesor) i Windows Media Foundation (działa na każdym Windows; gdy sterownik
-  karty odrzuci ustawienia, program używa programowego kodera Microsoftu). Gdy koder zawiedzie, eksport sam zaczyna
-  się od nowa na następnym. Test koderów do uruchomienia na dowolnym komputerze:
-  `python -u tools/encoder_check.py` (raport z kl/s i PSNR do odesłania). Przy pierwszym otwarciu trybu Wideo program
-  w kilka sekund ocenia sprzęt; na słabym komputerze włącza lżejszy podgląd (¼) i **pliki podglądowe (proxy)** –
-  lżejsze kopie 960×540 tylko do podglądu (eksport zawsze z oryginału). Ustawienia → *Tryb Wideo – podgląd i sprzęt*:
-  proxy *Automatycznie / Zawsze / Nigdy* (automatycznie: 4K, HEVC/AV1 10-bit, rzadkie klatki kluczowe, słaby komputer),
-  limit cache (20 GB, sprzątanie najdawniej używanych), *Wyczyść cache*, *Oceń ponownie*. Pojedynczy plik: prawy
-  przycisk na klipie → *Utwórz plik podglądowy*.
-- **Pakiet efektów dźwiękowych** (kolekcja *Studio-HD – efekty dźwiękowe*): whoosh, swish, pop, click, ding, bass drop,
-  riser, impact, glitch, notification, shutter, error, coin, level up – syntezowane przez `tools/make_sfx.py`,
-  licencja CC0 (możesz ich używać w dowolnych filmach). Usunięte z biblioteki nie wracają.
-- **Kolekcje** (przycisk ⚙ obok listy kolekcji albo *Narzędzia → Zarządzaj kolekcjami…*): tworzenie, zmiana nazwy
-  (z łączeniem), usuwanie samej kolekcji albo kolekcji razem z assetami. Pliki usuniętych assetów są sprzątane
-  z dysku przy następnym uruchomieniu programu.
-- **Import czcionek** (*Plik → Importuj czcionki…*, przycisk **+** przy liście czcionek, przeciągnięcie pliku):
+- **Projects** `.shd` (a zip with images – portable), autosave and crash recovery, recent projects, undo/redo.
+- **Asset library** (SQLite): importing files/folders (progress window with cancel and an error report), dragging
+  from Explorer, pasting from the clipboard, types (photos, cut-out PNGs, backgrounds, icons, fonts, palettes, text
+  styles), tags (`#tag` in the search box), favorites, filtering by dominant color, drag & drop onto the canvas.
+- **Video and audio in the library** (Studio-HD 2.0): import of MP4/MKV/MOV/WebM/…
+  and MP3/WAV/FLAC/OGG/M4A/…, a thumbnail from a frame and the duration, **hover preview** (moving the mouse over the
+  thumbnail scrubs through frames), details in the tooltip (resolution, fps, codec, all audio tracks – e.g. separate
+  OBS tracks). **Video is only linked**, not copied (a 2 h recording is several GB); audio up to 200 MB is stored in
+  the library. A moved file is marked "File missing" – *right-click → Locate file…*. Media in `.shd` projects is
+  linked too: after moving the whole folder (project + recordings) they are found automatically; otherwise the
+  program shows the *Locate missing files* window (searching a folder by name and content).
+- **Graphics cards and weaker computers** (Video mode): export with the graphics card's encoder – **NVIDIA NVENC**
+  (tested), **AMD AMF** and **Intel Quick Sync** (*implemented, but not yet tested on real AMD/Intel hardware*), then
+  x264 (processor) and Windows Media Foundation (works on any Windows; when the card's driver rejects the settings,
+  the program uses Microsoft's software encoder). When an encoder fails, the export automatically starts over with
+  the next one. An encoder test you can run on any computer: `python -u tools/encoder_check.py` (a report with fps
+  and PSNR to send back). The first time Video mode is opened, the program assesses the hardware in a few seconds;
+  on a weak computer it switches to a lighter preview (¼) and **proxy files** – lighter 960×540 copies used only for
+  the preview (export always uses the original). Settings → *Video mode – preview and hardware*: proxies
+  *Automatic / Always / Never* (automatic: 4K, 10-bit HEVC/AV1, sparse keyframes, weak computer), cache limit
+  (20 GB, least recently used files are cleaned up first), *Clear cache*, *Check again*. A single file: right-click
+  the clip → *Create proxy file*.
+- **Sound effects pack** (the *Studio-HD – efekty dźwiękowe* collection): whoosh, swish, pop, click, ding, bass drop,
+  riser, impact, glitch, notification, shutter, error, coin, level up – synthesized by `tools/make_sfx.py`, CC0
+  license (you can use them in any video). Once removed from the library, they don't come back.
+- **Collections** (the ⚙ button next to the collection list or *Tools → Manage collections…*): creating, renaming
+  (with merging), deleting just the collection or the collection together with its assets. Files of deleted assets
+  are cleaned up from disk the next time the program starts.
+- **Font import** (*File → Import fonts…*, the **+** button by the font list, dragging a file in):
 
-  | Format | Obsługa |
+  | Format | Support |
   |---|---|
-  | `.ttf` TrueType, `.otf` OpenType | tak |
-  | `.ttc` / `.otc` kolekcje (kilka krojów w pliku) | tak – dodawane są wszystkie kroje |
-  | `.woff` (WOFF 1.0) | tak – konwertowany do TTF/OTF przy imporcie |
-  | `.woff2`, `.eot`, `.fon`/`.fnt`, Type 1 (`.pfb`/`.pfm`) | nie – program podaje powód i co zrobić |
+  | `.ttf` TrueType, `.otf` OpenType | yes |
+  | `.ttc` / `.otc` collections (several typefaces in one file) | yes – all typefaces are added |
+  | `.woff` (WOFF 1.0) | yes – converted to TTF/OTF on import |
+  | `.woff2`, `.eot`, `.fon`/`.fnt`, Type 1 (`.pfb`/`.pfm`) | no – the program explains why and what to do |
 
-  Uszkodzone pliki są odrzucane z komunikatem. Zaimportowane czcionki są dostępne od razu i przy każdym starcie.
-- **Zaznaczanie wielu elementów i grupy**: Ctrl+klik lub Shift+klik dodaje/usuwa element z zaznaczenia,
-  ramka po pustym miejscu zaznacza obszar (z Ctrl/Shift – dodaje do zaznaczenia), `Ctrl+G` grupuje
-  (klik zaznacza całą grupę, Alt+klik pojedynczy element w niej), narożniki ramki zaznaczenia skalują całą grupę
-  (Alt = od środka).
-- **Zapisane elementy** (`Ctrl+Alt+S` / *Obiekt → Zapisz zaznaczenie jako asset…*): zaznaczenie lub grupa trafia do
-  biblioteki jako jeden asset (typ *Elementy / grupy*, z kolekcją i tagami). Dwuklik lub przeciągnięcie wstawia go
-  w dowolnym projekcie – jako grupę, pomniejszoną, jeśli nie mieści się w formacie. Użyte obrazy są kopiowane do biblioteki.
-- **Okno postępu** przy imporcie, otwieraniu i zapisie projektu, eksporcie, generowaniu wariantów,
-  konwerterze obrazów i usuwaniu assetów/kolekcji.
-- **Podpowiedzi**: każdy przycisk po najechaniu pokazuje nazwę, skrót klawiszowy i opis działania.
-- **Kształty**: prostokąt, elipsa, trójkąt, linia, strzałki, gwiazda, wielokąt, dymek, odznaka, serce, ptaszek, krzyżyk;
-  wypełnienie kolor/gradient, obrys, cień, poświata, tryby mieszania.
-- **Tekst**: dowolne czcionki (systemowe + importowane, ulubione), do 3 obrysów, gradient, słowa w `[nawiasach]`
-  w kolorze wyróżnienia, ramka pod tekstem, odstępy, interlinia, zawijanie, gotowe i własne style.
-- **Obrazy**: kadrowanie i przesuwanie treści w ramce (dwuklik), maski (zaokrąglenie, koło), ramka, obrys naklejki,
-  lupa (powiększenie fragmentu), paleta z obrazu, usuwanie tła AI.
-- **Gradienty i tęcze w kolorach** (przycisk 🌈 obok każdego koloru): obrys naklejki, ramka obrazu, obrysy i wypełnienie
-  tekstu, wyróżnienie, tło napisu, wypełnienie i obrys kształtów, pisak, cień i poświata. Gotowe wzory (tęcza, tęcza
-  wokół, neon, ogień, złoto, chrom, holo, paski…) albo własny gradient: kolory na pasku, typ liniowy / radialny /
-  wokół obiektu, kąt, powtórzenia i ostre pasy. Style tekstu *Tęcza* i *Holo naklejka*.
-- **Filtry nieniszczące**: jasność, kontrast, nasycenie, ekspozycja, temperatura, odcień, wyszarzenie, sepia, negatyw,
-  rozmycie, wyostrzenie, winieta, posteryzacja, próg, duotone, przebarwienie, zamiana koloru, ziarno + presety.
-- **Pisak**: pisak, marker, zakreślacz, gumka – pociągnięcia jako edytowalne obiekty.
-- **Sekcje i formaty**: oznaczanie obszarów rolami (tło, główny obiekt, tytuł, podtytuł, logo, dekoracja),
-  automatyczne generowanie wariantów (YouTube, Rolki/Shorts/TikTok, posty IG, Story, FB, X) ze strefami bezpiecznymi.
-- **Layouty**: gotowe szablony z placeholderami (przeciągnij obraz na sekcję) i zapisywanie własnych.
-- **Eksport** PNG/JPG/WebP, skala, limit rozmiaru (2 MB dla YouTube), eksport wszystkich wariantów naraz.
-- **Podgląd w feedzie** YouTube / siatce profilu IG, warstwy, wyrównywanie, przyciąganie, linijki, siatka, pipeta,
-  emoji jako naklejki, konwerter/kompresja obrazów wsadowo.
+  Damaged files are rejected with a message. Imported fonts are available immediately and on every start.
+- **Selecting multiple elements and groups**: Ctrl+click or Shift+click adds/removes an element from the selection,
+  a marquee over empty space selects an area (with Ctrl/Shift – adds to the selection), `Ctrl+G` groups (a click
+  selects the whole group, Alt+click a single element in it), the corners of the selection frame scale the whole
+  group (Alt = from the center).
+- **Saved elements** (`Ctrl+Alt+S` / *Object → Save selection as asset…*): the selection or group goes into the
+  library as a single asset (type *Elements / groups*, with a collection and tags). Double-clicking or dragging
+  inserts it into any project – as a group, scaled down if it doesn't fit the format. Images used are copied into
+  the library.
+- **Progress window** when importing, opening and saving a project, exporting, generating variants, in the image
+  converter and when deleting assets/collections.
+- **Tooltips**: hovering over any button shows its name, keyboard shortcut and a description of what it does.
+- **Shapes**: rectangle, ellipse, triangle, line, arrows, star, polygon, speech bubble, badge, heart, check mark,
+  cross; color/gradient fill, outline, shadow, glow, blend modes.
+- **Text**: any fonts (system + imported, favorites), up to 3 outlines, gradient, words in `[brackets]` in the
+  highlight color, a box behind the text, letter spacing, line spacing, wrapping, built-in and custom styles.
+- **Images**: cropping and moving the content inside the frame (double-click), masks (rounded corners, circle),
+  frame, sticker outline, magnifier (zoom into a region), palette from an image, AI background removal.
+- **Gradients and rainbows in colors** (the 🌈 button next to every color): sticker outline, image frame, text
+  outlines and fill, highlight, text background, shape fill and outline, brush, shadow and glow. Built-in patterns
+  (rainbow, rainbow around, neon, fire, gold, chrome, holo, stripes…) or a custom gradient: colors on a bar,
+  linear / radial / around-the-object type, angle, repeats and hard stripes. Text styles *Rainbow* and
+  *Holo sticker*.
+- **Non-destructive filters**: brightness, contrast, saturation, exposure, temperature, tint, grayscale, sepia,
+  invert, blur, sharpen, vignette, posterize, threshold, duotone, colorize, color replace, grain + presets.
+- **Brush**: pen, marker, highlighter, eraser – strokes as editable objects.
+- **Sections and formats**: marking areas with roles (background, main subject, title, subtitle, logo, decoration),
+  automatic generation of variants (YouTube, Reels/Shorts/TikTok, IG posts, Story, FB, X) with safe zones.
+- **Layouts**: ready-made templates with placeholders (drag an image onto a section) and saving your own.
+- **Export** to PNG/JPG/WebP, scale, size limit (2 MB for YouTube), exporting all variants at once.
+- **Feed preview** for YouTube / IG profile grid, layers, alignment, snapping, rulers, grid, eyedropper, emoji as
+  stickers, batch image converter/compression.
 
-Pomoc i skróty klawiszowe (Grafika, Tryb Wideo – Filmora / Camtasia): `F1` w aplikacji. Dane biblioteki:
+Help and keyboard shortcuts (Graphics, Video mode – Filmora / Camtasia): `F1` in the app. Library data:
 `%APPDATA%\StudioHD`.
 
-## Logi i awarie
+## Logs and crashes
 
-- Każde uruchomienie ma własny folder `%APPDATA%\StudioHD\logs\<data>_<pid>\`: `app.log` (log programu i ostrzeżenia Qt),
-  `fault.txt` (stos wywołań Pythona przy awarii natywnej), `report.txt` (raport pokazany użytkownikowi).
-  Zostaje 20 ostatnich uruchomień. Skrót: *Pomoc → Otwórz folder z logami*.
-- `Studio-HD.exe` działa jako lekki nadzorca: właściwy program startuje jako proces potomny (`--child`). Gdy program
-  się wywróci (także awaria natywna w Qt) albo nie może wystartować, zamiast cichego zamknięcia pojawia się okno
-  z kodem błędu, opisem, raportem do skopiowania, ścieżką do logów i przyciskiem ponownego uruchomienia.
-- Nieobsłużony wyjątek Pythona w trakcie pracy nie zamyka programu – pokazuje okno z kodem błędu i program działa dalej.
-- Kody błędów: `SHD-N-C0000005` – awaria natywna (kod wyjątku Windows), `SHD-S-xxxxxx` – błąd uruchamiania,
-  `SHD-E-xxxxxx` – błąd w trakcie pracy (ten sam błąd w tym samym miejscu ma zawsze ten sam kod).
-- Raport błędu ma też sekcję **Tryb Wideo**: wersje PyAV/FFmpeg, karty graficzne, wynik oceny sprzętu, ostatni
-  eksport (koder, wynik), ostatnią zmianę na osi czasu i stan koderów (sprawdzony / zawodny).
-- Diagnostyka: `--no-supervisor` (bez nadzorcy), `STUDIOHD_DEBUG=1` (szczegółowy log),
-  `STUDIOHD_CRASH_TEST=native|error|startup` (wywołuje testową awarię, żeby sprawdzić okno błędu).
-Własne czcionki można też wrzucić do `studio_hd/resources/fonts` – ładowane przy starcie.
+- Every run has its own folder `%APPDATA%\StudioHD\logs\<date>_<pid>\`: `app.log` (program log and Qt warnings),
+  `fault.txt` (Python stack trace on a native crash), `report.txt` (the report shown to the user).
+  The last 20 runs are kept. Shortcut: *Help → Open logs folder*.
+- `Studio-HD.exe` acts as a lightweight supervisor: the actual program starts as a child process (`--child`). When the
+  program crashes (including a native crash in Qt) or cannot start, instead of closing silently it shows a window
+  with an error code, a description, a report to copy, the path to the logs and a restart button.
+- An unhandled Python exception during work doesn't close the program – it shows a window with an error code and the
+  program keeps running.
+- Error codes: `SHD-N-C0000005` – native crash (Windows exception code), `SHD-S-xxxxxx` – startup error,
+  `SHD-E-xxxxxx` – error during work (the same error in the same place always has the same code).
+- The error report also has a **Video mode** section: PyAV/FFmpeg versions, graphics cards, the hardware assessment
+  result, the last export (encoder, result), the last change on the timeline and the encoder state
+  (tested / unreliable).
+- Diagnostics: `--no-supervisor` (without the supervisor), `STUDIOHD_DEBUG=1` (detailed log),
+  `STUDIOHD_CRASH_TEST=native|error|startup` (triggers a test crash to check the error window).
+Custom fonts can also be dropped into `studio_hd/resources/fonts` – they are loaded at startup.
 
-## Licencja
+## License
 
-Studio-HD jest wolnym oprogramowaniem na licencji **GNU General Public License v3.0 lub nowszej**
-(`GPL-3.0-or-later`) – pełny tekst w pliku [LICENSE](LICENSE). Możesz go używać, zmieniać i rozpowszechniać,
-także w zmienionej wersji, pod warunkiem udostępnienia kodu źródłowego na tej samej licencji.
-Program jest dostarczany bez żadnej gwarancji.
+Studio-HD is free software licensed under the **GNU General Public License v3.0 or later**
+(`GPL-3.0-or-later`) – the full text is in the [LICENSE](LICENSE) file. You may use, modify and distribute it,
+including in a modified version, provided you make the source code available under the same license.
+The program comes with no warranty.
 
-Kod źródłowy każdej wersji (tag `vX.Y.Z`) razem ze skryptami budowania instalatora:
-https://github.com/develoakment/studio-hd. Okno *Pomoc → O programie* pokazuje licencję, link do źródeł i wersje
-bibliotek.
+Source code of every version (tag `vX.Y.Z`) together with the installer build scripts:
+https://github.com/develoakment/studio-hd. The *Help → About* window shows the license, a link to the source and
+library versions.
 
-Licencje bibliotek i kodeków (Qt – LGPL, FFmpeg z x264/x265 – GPL i inne):
-[THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md). Dźwięki z pakietu efektów – CC0.
+Licenses of libraries and codecs (Qt – LGPL, FFmpeg with x264/x265 – GPL and others):
+[THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md). Sounds from the effects pack – CC0.
