@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.1.0 – w przygotowaniu
+## 2.1.0 – 2026-11-27
 
 Poprawki po wydaniu 2.0.0.
 
