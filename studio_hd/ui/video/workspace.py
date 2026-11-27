@@ -1603,10 +1603,10 @@ class VideoWorkspace(QWidget):
                         lambda: self.doc.edit(tr("Usuń znacznik"), lambda: edit.remove_marker(self.seq, uid)))
         elif clip_uid:
             _tr0, c0 = edit.find_clip(self.seq, clip_uid)
-            pa = m.addAction(A["properties"])
-            f = pa.font()
-            f.setBold(True)
-            pa.setFont(f)
+            # addAction(QAction) zwraca None; pogrubienie przez domyślną pozycję menu, nie przez font
+            # wspólnej akcji (ta sama akcja jest w menu Klip)
+            m.addAction(A["properties"])
+            m.setDefaultAction(A["properties"])
             m.addSeparator()
             if c0 is not None and c0.nested:
                 m.addAction(A["open_nested"])
