@@ -27,6 +27,46 @@ def spin(mn: float, mx: float, step: float = 1.0, decimals: int = 0, suffix: str
     return s
 
 
+class FrameSpin(QDoubleSpinBox):
+    """Czas w sekundach z dwoma miejscami po przecinku, krok strzałką = 1 klatka sekwencji (etap 19).
+
+    Wartość zawsze odpowiada pełnej liczbie klatek (``frames()``): wpisane 0,53 s przy 60 kl/s → 32 klatki. Krok liczy
+    klatki dokładnie (nie przez zaokrąglone sekundy), więc przy 60 kl/s żadna klatka nie jest pomijana."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setDecimals(2)
+        self.setSuffix(" s")
+        self.setKeyboardTracking(False)
+        self.fps = 30.0
+        self._frames = 1
+        self._max_frames = 10 ** 7
+        self.set_fps(30.0)
+
+    def set_fps(self, fps) -> None:
+        self.fps = max(1.0, float(fps))
+        self.setSingleStep(1.0 / self.fps)
+        self.setMinimum(0.01)
+
+    def set_max_frames(self, n: int) -> None:
+        self._max_frames = max(1, int(n))
+        self.setMaximum(max(0.01, self._max_frames / self.fps + 0.004))
+
+    def set_frames(self, n: int) -> None:
+        self._frames = max(1, min(int(n), self._max_frames))
+        self.setValue(self._frames / self.fps)
+
+    def frames(self) -> int:
+        """Liczba klatek: dokładna po kroku strzałką / ``set_frames``, po wpisaniu – najbliższa wpisanym sekundom."""
+        if abs(self._frames / self.fps - self.value()) <= 0.00501:
+            return self._frames
+        self._frames = max(1, min(int(round(self.value() * self.fps)), self._max_frames))
+        return self._frames
+
+    def stepBy(self, steps: int) -> None:
+        self.set_frames(self.frames() + steps)
+
+
 def hint(text: str) -> QLabel:
     lab = QLabel(text)
     lab.setWordWrap(True)

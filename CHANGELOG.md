@@ -20,6 +20,14 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   przejścia, normalizacja głośności i limit rozmiaru pliku przy eksporcie.
 - Zaawansowane: folder danych programu, folder z logami, „Kopiuj informacje o systemie” (do zgłoszeń błędów) i
   „Przywróć ustawienia domyślne…” (tylko ustawienia z okna – ostatnie projekty, układ okna i biblioteka zostają).
+- Oś czasu: **fala dźwięku rośnie od dolnej krawędzi klipu** (jak w Camtasii) – lepiej widać głośne i ciche
+  fragmenty. Dawna, symetryczna fala i skala w **decybelach** (ciche dźwięki wyraźniejsze) do wyboru w Ustawieniach →
+  Tryb Wideo → Oś czasu. Linia głośności ma ciemny obrys, żeby była widoczna na fali.
+- Oś czasu: **animacje wejścia / wyjścia widać na całej wysokości klipu** (zacieniona strefa ze skośną linią i
+  podpisem „Pop 0,50 s”). Uchwyt na granicy strefy zmienia długość animacji przeciąganiem – z dymkiem „Wejście: Pop ·
+  0,50 s (30 kl.)”, wyrównaniem do klatki i przyciąganiem; Esc anuluje. Dwuklik na strefie otwiera zakładkę Animacja.
+- Zakładka Animacja: długość w sekundach z dwoma miejscami po przecinku, strzałka zmienia ją o **1 klatkę**, obok
+  liczba klatek; bez dawnego limitu 10 s – wejście i wyjście razem do długości klipu.
 
 ## 2.1.1 – 2026-11-27
 

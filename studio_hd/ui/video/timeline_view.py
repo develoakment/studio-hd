@@ -19,6 +19,10 @@ jak w Filmorze. Klip przeciąga się na dowolną ścieżkę swojej grupy (obraz 
 Etap 7: przejście jako półprzezroczysty blok na cięciu (klik zaznacza, przeciąganie krawędzi zmienia długość,
 Delete usuwa, dwuklik otwiera Właściwości), znaczek „fx” na klipach z efektami / kolorem, upuszczanie kafelków
 z zakładek Przejścia / Efekty (przejście – na podświetlone cięcie, efekt – na klip pod kursorem).
+
+Etap 19 (2.2): fala od dołu albo od środka, skala liniowa / dB (``set_wave_style``, z Ustawień); strefy animacji
+wejścia/wyjścia na całej wysokości klipu z uchwytem długości (``anim_hit``, tryb przeciągania ``anim``), dwuklik na
+strefie → ``anim_activated``.
 """
 from __future__ import annotations
 
@@ -37,7 +41,8 @@ from studio_hd.ui import theme as _theme
 
 _th = _theme.current
 from studio_hd.ui.video.fx_browser import FX_MIME, decode as decode_fx, decode_items
-from studio_hd.ui.video.visuals import MediaVisuals
+from studio_hd.ui.video.visuals import (DEFAULT_WAVE_SCALE, DEFAULT_WAVE_STYLE, WAVE_SCALES, WAVE_STYLES,
+                                        MediaVisuals, wave_heights)
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import keyframes as KF
@@ -158,6 +163,7 @@ class TimelineCanvas(QWidget):
     transition_activated = Signal(str)           # dwuklik na przejściu (uid klipu prawego)
     nested_activated = Signal(str)               # dwuklik na klipie sekwencji zagnieżdżonej (uid sekwencji)
     clip_activated = Signal(str)                 # dwuklik na zwykłym klipie – Właściwości (etap 15)
+    anim_activated = Signal(str)                 # dwuklik na strefie animacji – zakładka Animacja (etap 19)
 
     def __init__(self, visuals: MediaVisuals | None = None, parent=None):
         super().__init__(parent)
@@ -204,6 +210,8 @@ class TimelineCanvas(QWidget):
         self._auto.setInterval(30)
         self._auto.timeout.connect(self._auto_scroll)
         self._pix: dict[tuple, object] = {}
+        self.wave_style = DEFAULT_WAVE_STYLE                     # etap 19: "bottom" | "center"
+        self.wave_scale = DEFAULT_WAVE_SCALE                     # etap 19: "linear" | "db"
         _theme.notifier.changed.connect(self._theme_changed)     # etap 17: kolory osi z motywu
         self._font = QFont(self.font())
         self._font.setPixelSize(11)
@@ -231,6 +239,14 @@ class TimelineCanvas(QWidget):
     @property
     def seq(self):
         return self.doc.seq if self.doc else None
+
+    def set_wave_style(self, style: str, scale: str | None = None) -> None:
+        """Etap 19: fala od dołu / od środka i skala liniowa / decybele (z Ustawień)."""
+        style = style if style in WAVE_STYLES else DEFAULT_WAVE_STYLE
+        scale = self.wave_scale if scale is None else (scale if scale in WAVE_SCALES else DEFAULT_WAVE_SCALE)
+        if (style, scale) != (self.wave_style, self.wave_scale):
+            self.wave_style, self.wave_scale = style, scale
+            self.update()
 
     def _on_doc_changed(self) -> None:
         if self.seq is not None:
@@ -484,6 +500,109 @@ class TimelineCanvas(QWidget):
                 return "vol", row.track, c, t_rel
         return None
 
+    # --- klip obrazu: strefy animacji wejścia / wyjścia (etap 19)
+    def _anim_geom(self, row: Row, c: Clip) -> QRectF | None:
+        """Prostokąt klipu obrazu z animacją wejścia / wyjścia, dość szerokiego, by miał strefy i uchwyty."""
+        if row.track.kind == "audio" or not P.has_anim(c):
+            return None
+        x0, x1 = self.t_to_x(c.start), self.t_to_x(c.end)
+        if x1 - x0 < 40:
+            return None
+        return QRectF(x0, self.row_y(row) + 2, x1 - x0, row.h - 5)
+
+    def _anim_points(self, c: Clip, r: QRectF) -> tuple[QPointF | None, QPointF | None]:
+        """Uchwyty na granicy stref (na dolnej krawędzi paska tytułu), odsunięte od strefy przycinania krawędzi."""
+        di, do = P.anim_spans(c)
+        y = r.top() + TITLE_H
+        pad = EDGE_PX + 1
+        lo, hi = r.left() + pad, r.right() - pad
+
+        def clamp(x: float) -> float:
+            return min(max(x, lo), hi) if hi > lo else r.center().x()
+        a = QPointF(clamp(r.left() + ticks_to_s(di) * self.pps), y) if di > 0 else None
+        b = QPointF(clamp(r.right() - ticks_to_s(do) * self.pps), y) if do > 0 else None
+        return a, b
+
+    def anim_hit(self, pos: QPointF) -> tuple[str, Track, Clip] | None:
+        """Uchwyt długości animacji pod kursorem: ("anim_in" | "anim_out", ścieżka, klip). Przy krawędzi klipu
+        pierwszeństwo ma przycinanie."""
+        row = self.row_at(pos.y())
+        if row is None or row.track.kind == "audio" or row.track.locked or pos.x() < HEADER_W:
+            return None
+        best = None
+        for c in row.track.clips:
+            r = self._anim_geom(row, c)
+            if r is None or not r.adjusted(-FADE_R, 0, FADE_R, 0).contains(pos):
+                continue
+            edge = min(EDGE_PX, max(2.0, r.width() / 4))
+            if pos.x() <= r.left() + edge or pos.x() >= r.right() - edge:
+                continue
+            for name, pt in zip(("anim_in", "anim_out"), self._anim_points(c, r)):
+                if pt is None:
+                    continue
+                dx, dy = abs(pos.x() - pt.x()), abs(pos.y() - pt.y())
+                if dx <= FADE_R + 2 and dy <= FADE_R + 2 and (best is None or dx < best[0]):
+                    best = (dx, name, row.track, c)
+        return best[1:] if best else None
+
+    def anim_zone_at(self, pos: QPointF) -> tuple[str, Clip] | None:
+        """Strefa animacji (cały obszar wejścia / wyjścia na klipie) pod kursorem – dwuklik, podpowiedź."""
+        row = self.row_at(pos.y())
+        if row is None or row.track.kind == "audio" or pos.x() < HEADER_W:
+            return None
+        for c in row.track.clips:
+            r = self._anim_geom(row, c)
+            if r is None or not r.contains(pos):
+                continue
+            di, do = P.anim_spans(c)
+            if di > 0 and pos.x() <= r.left() + ticks_to_s(di) * self.pps:
+                return "anim_in", c
+            if do > 0 and pos.x() >= r.right() - ticks_to_s(do) * self.pps:
+                return "anim_out", c
+        return None
+
+    def anim_text(self, key: str, c: Clip, dur: int | None = None) -> str:
+        """„Wejście: Pop · 0,50 s (30 kl.)” – długość w sekundach i klatkach sekwencji."""
+        a = c.props.get(key) or {}
+        if dur is None:
+            di, do = P.anim_spans(c)
+            dur = di if key == "anim_in" else do
+        pre = P.PRESETS.get(a.get("preset", ""))
+        frames = int(round(dur / frame_ticks(self.seq.fps))) if self.seq is not None else 0
+        fmt = tr("Wejście: {name} · {s} s ({f})") if key == "anim_in" else tr("Wyjście: {name} · {s} s ({f})")
+        return fmt.format(name=tr(pre.label) if pre else "?", s=f"{ticks_to_s(dur):.2f}".replace(".", ","),
+                          f=tr("{n} kl.").format(n=frames))
+
+    def _drag_anim(self, d: dict, pos: QPointF) -> None:
+        """Przeciąganie uchwytu animacji: długość wyrównana do klatki, min. 1 klatka, maks. do drugiej strefy."""
+        if not d["moved"] and abs(pos.x() - d["x0"]) < 3:
+            return
+        d["moved"] = True
+        fps = self.seq.fps
+        ft = snap_to_frame(int(round(frame_ticks(fps))), fps)      # jedna klatka (także przy 29,97 kl/s)
+        t_abs, hit = self._snap(self.x_to_t(pos.x()), {d["uid"]})
+        self._snap_line = hit
+        di, do = d["spans"]
+        key, uid = d["kind"], d["uid"]
+        if key == "anim_in":
+            v, other = t_abs - d["start"], do
+        else:
+            v, other = d["start"] + d["dur"] - t_abs, di
+        v = int(max(ft, min(snap_to_frame(max(0, v), fps), d["dur"] - other)))
+
+        def fn():
+            c = edit.find_clip(self.seq, uid)[1]
+            a = c.props.get(key) if c is not None else None
+            if a and a.get("preset"):
+                c.props[key] = dict(a, dur=v)
+        self.doc.preview(fn)
+        d["v"] = v
+        _t, c = edit.find_clip(self.seq, uid)
+        if c is not None:
+            row = next((r for r in self.rows() if r.track.uid == d["track"]), None)
+            y = self.row_y(row) + 2 if row is not None else RULER_H + 18
+            self._drag_label = (QPointF(pos.x(), y), self.anim_text(key, c, v))
+
     def trans_at(self, pos: QPointF) -> tuple[str, int, str] | None:
         """Przejście pod kursorem: (uid klipu prawego, cięcie, strefa "start"/"end"/"body")."""
         for r, uid, cut in reversed(self._trans_hits):
@@ -617,6 +736,20 @@ class TimelineCanvas(QWidget):
             self._drag = {"mode": "audio", "kind": kind, "uid": clip.uid, "track": track.uid, "t0": kt,
                           "x0": pos.x(), "y0": pos.y(), "moved": False, "start": clip.start, "dur": clip.duration,
                           "fades": AFX.fade_ticks(clip), "vol0": self._env_value(clip, max(0, kt or 0))}
+            self.update()
+            return
+        anh = self.anim_hit(pos) if left else None
+        if anh is not None:                              # etap 19: uchwyt długości animacji wejścia / wyjścia
+            kind, track, clip = anh
+            if clip.uid not in self.selection:
+                self.select([clip.uid])
+            else:
+                self._set_anchor(clip.uid)
+            self.kf_sel = None
+            self.doc.begin()
+            self._drag = {"mode": "anim", "kind": kind, "uid": clip.uid, "track": track.uid, "x0": pos.x(),
+                          "moved": False, "start": clip.start, "dur": clip.duration, "spans": P.anim_spans(clip)}
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
             self.update()
             return
         hit_kf = self._kf_at(pos)
@@ -819,6 +952,8 @@ class TimelineCanvas(QWidget):
             self._drag_track_vol(pos)
         elif mode == "audio":
             self._drag_audio(d, pos)
+        elif mode == "anim":
+            self._drag_anim(d, pos)
         elif mode == "rubber":
             d["p1"] = pos
             self._rubber_select()
@@ -993,6 +1128,11 @@ class TimelineCanvas(QWidget):
                 names = {"fade_in": "Wejście dźwięku", "fade_out": "Wyjście dźwięku", "vol": "Głośność klipu",
                          "env": "Przesuń punkt głośności"}
                 self.doc.commit(tr(names[d["kind"]]))
+        elif mode == "anim":
+            if d["moved"]:
+                self.doc.commit(tr("Długość animacji"))
+            else:
+                self.doc.cancel()
         elif mode == "marker":
             if d["moved"]:
                 self.doc.commit(tr("Zmień zakres highlightu") if d["part"] in ("start", "end") else
@@ -1048,7 +1188,13 @@ class TimelineCanvas(QWidget):
                 self.marker_activated.emit(mk)
             return
         if self.doc is not None and pos.x() > HEADER_W:
-            _t, c, _z = self.clip_at(pos)
+            _t, c, zone = self.clip_at(pos)
+            az = self.anim_zone_at(pos) if zone == "body" else None
+            if az is not None:                           # etap 19: dwuklik na strefie animacji – zakładka Animacja
+                if az[1].uid not in self.selection:
+                    self.select([az[1].uid])
+                self.anim_activated.emit(az[1].uid)
+                return
             if c is not None and c.nested and self.doc.pool.find_sequence(c.media) is not None:
                 self.nested_activated.emit(c.media)
             elif c is not None:
@@ -1081,6 +1227,9 @@ class TimelineCanvas(QWidget):
         if ah is not None:
             self.setCursor({"fade_in": Qt.CursorShape.SizeHorCursor, "fade_out": Qt.CursorShape.SizeHorCursor,
                             "env": Qt.CursorShape.SizeAllCursor, "vol": Qt.CursorShape.SizeVerCursor}[ah[0]])
+            return
+        if self.anim_hit(pos) is not None:
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
             return
         th = self.trans_at(pos)
         if th is not None:
@@ -1150,6 +1299,14 @@ class TimelineCanvas(QWidget):
                         "env": "Punkt głośności – przeciągnij; Delete usuwa",
                         "vol": "Linia głośności – przeciągnij w pionie; Ctrl+klik dodaje punkt"}
                 QToolTip.showText(e.globalPos(), tr(tips[ah[0]]), self)
+                return True
+            anh = self.anim_hit(pos) if self.doc is not None else None
+            az = (anh[0], anh[2]) if anh is not None else (self.anim_zone_at(pos) if self.doc is not None else None)
+            if az is not None:
+                tip = (("Przeciągnij, aby zmienić długość animacji wejścia" if az[0] == "anim_in" else
+                        "Przeciągnij, aby zmienić długość animacji wyjścia") if anh is not None else
+                       "Dwuklik – zakładka Animacja")
+                QToolTip.showText(e.globalPos(), self.anim_text(az[0], az[1]) + "\n" + tr(tip), self)
                 return True
             th = self.trans_at(pos) if self.doc is not None else None
             if th is not None:
@@ -1367,7 +1524,7 @@ class TimelineCanvas(QWidget):
         if self._drag_label is not None:
             pt, text = self._drag_label
             p.setFont(self._small)
-            tw = self._small_fm.horizontalAdvance(text) + 10
+            tw = p.fontMetrics().horizontalAdvance(text) + 12     # miara czcionki malarza (dłuższe dymki – etap 19)
             box = QRectF(pt.x() + 8, pt.y() - 18, tw, 16)
             if box.right() > w - 2:
                 box.moveRight(pt.x() - 8)
@@ -1591,11 +1748,18 @@ class TimelineCanvas(QWidget):
         if TM.is_reversed(c):
             vals = vals[::-1]
         gain = 0.0 if (c.props.get("muted") or TM.is_freeze(c)) else AFX.clip_gain(c)
-        amp = np.clip(vals * gain, 0, 1) * (area.height() / 2 - 2)
-        cy = area.center().y()
+        frac = wave_heights(vals * gain, self.wave_scale)
         xs = lo + np.arange(n) + 0.5
-        top = [QPointF(x, cy - a - 0.5) for x, a in zip(xs, amp)]
-        bot = [QPointF(x, cy + a + 0.5) for x, a in zip(xs[::-1], amp[::-1])]
+        if self.wave_style == "center":
+            amp = frac * (area.height() / 2 - 2)
+            cy = area.center().y()
+            top = [QPointF(x, cy - a - 0.5) for x, a in zip(xs, amp)]
+            bot = [QPointF(x, cy + a + 0.5) for x, a in zip(xs[::-1], amp[::-1])]
+        else:                                        # od dołu (etap 19): wielokąt zamknięty wzdłuż dolnej krawędzi
+            amp = frac * (area.height() - 2)
+            yb = area.bottom()
+            top = [QPointF(x, yb - a - 0.5) for x, a in zip(xs, amp)]
+            bot = [QPointF(xs[-1], yb), QPointF(xs[0], yb)]
         col = QColor(base).lighter(150) if not muted else QColor("#6c757d")
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(col)
@@ -1630,11 +1794,14 @@ class TimelineCanvas(QWidget):
         lo = max(r.left(), float(HEADER_W))
         hi = min(r.right(), float(self.width()))
         times = [t for t in KF.kf_times(c, ("volume",)) if 0 <= t <= c.duration]
-        line = QColor("#ffd43b") if times else QColor(255, 255, 255, 200)
-        p.setPen(QPen(line, 1.3))
+        line = QColor("#ffd43b") if times else QColor(255, 255, 255, 220)
+        outline = QPen(QColor(0, 0, 0, 130), 3.2)        # etap 19: obrys – linia czytelna na fali od dołu
         if times:
             xs = sorted({lo, hi, *[self.t_to_x(c.start + t) for t in times if lo <= self.t_to_x(c.start + t) <= hi]})
             pts = [QPointF(x, self._line_y(body, self._env_value(c, self.x_to_t(x) - c.start))) for x in xs]
+            p.setPen(outline)
+            p.drawPolyline(QPolygonF(pts))
+            p.setPen(QPen(line, 1.3))
             p.drawPolyline(QPolygonF(pts))
             for t in times:
                 x = self.t_to_x(c.start + t)
@@ -1647,6 +1814,9 @@ class TimelineCanvas(QWidget):
                 p.drawEllipse(QPointF(x, y), ENV_R, ENV_R)
         else:
             y = self._line_y(body, float(c.props.get("volume", 1.0)))
+            p.setPen(outline)
+            p.drawLine(QPointF(lo, y), QPointF(hi, y))
+            p.setPen(QPen(line, 1.3))
             p.drawLine(QPointF(lo, y), QPointF(hi, y))
         a, b = self._fade_points(c, r)
         for pt in (a, b):
@@ -1656,22 +1826,57 @@ class TimelineCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
 
     def _paint_anims(self, p: QPainter, c: Clip, r: QRectF) -> None:
-        """Trójkąty wejścia / wyjścia na pasku tytułu (jak w Camtasii) i znaczek animacji „w trakcie”."""
+        """Strefy wejścia / wyjścia na całej wysokości klipu (nakładka, skośna linia narastania, granica), uchwyty
+        długości na pasku tytułu, podpis „Pop 0,50 s” w szerokiej strefie (etap 19) i znaczek animacji „w trakcie”."""
         if not P.has_anim(c):
             return
         di, do = P.anim_spans(c)
-        col = QColor(255, 255, 255, 90)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(col)
-        top, bot = r.top(), r.top() + TITLE_H
-        if di:
-            x1 = r.left() + ticks_to_s(di) * self.pps
-            p.drawPolygon(QPolygonF([QPointF(r.left(), top), QPointF(x1, top), QPointF(r.left(), bot)]))
-        if do:
-            x0 = r.right() - ticks_to_s(do) * self.pps
-            p.drawPolygon(QPolygonF([QPointF(x0, top), QPointF(r.right(), top), QPointF(r.right(), bot)]))
+        top, bot = r.top(), r.bottom()
+        d = self._drag
+        active = d["kind"] if d is not None and d["mode"] == "anim" and d["uid"] == c.uid else None
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for span, key in ((di, "anim_in"), (do, "anim_out")):
+            if span <= 0:
+                continue
+            w = min(r.width(), ticks_to_s(span) * self.pps)
+            left = key == "anim_in"
+            zone = QRectF(r.left(), top, w, r.height()) if left else QRectF(r.right() - w, top, w, r.height())
+            p.fillRect(zone, QColor(255, 255, 255, 60 if key == active else 40))
+            ramp = [QPointF(zone.left(), bot), QPointF(zone.right(), top + TITLE_H)] if left else \
+                [QPointF(zone.left(), top + TITLE_H), QPointF(zone.right(), bot)]
+            p.setPen(QPen(QColor(0, 0, 0, 120), 3))
+            p.drawLine(*ramp)
+            p.setPen(QPen(QColor(255, 255, 255, 220), 1.4))
+            p.drawLine(*ramp)
+            bx = zone.right() if left else zone.left()
+            p.setPen(QPen(QColor(255, 255, 255, 170), 1, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(bx, top + TITLE_H), QPointF(bx, bot))
+            if w >= 60:                                  # podpis w szerokiej strefie
+                pre = P.PRESETS.get((c.props.get(key) or {}).get("preset", ""))
+                text = f"{tr(pre.label) if pre else '?'} {ticks_to_s(span):.2f} s".replace(".", ",")
+                gap = FADE_R + 4                         # odstęp od uchwytu na granicy strefy
+                lx = max(zone.left(), float(HEADER_W)) + (4 if left else gap)
+                rx = zone.right() - (gap if left else 4)
+                box = QRectF(lx, top + TITLE_H + 3, max(0.0, rx - lx), 13)
+                if box.width() > 20:
+                    p.setFont(self._small)
+                    text = self._small_fm.elidedText(text, Qt.TextElideMode.ElideRight, int(box.width()))
+                    p.setPen(QColor(0, 0, 0, 200))
+                    p.drawText(box.translated(1, 1), Qt.AlignmentFlag.AlignVCenter | (
+                        Qt.AlignmentFlag.AlignLeft if left else Qt.AlignmentFlag.AlignRight), text)
+                    p.setPen(QColor("white"))
+                    p.drawText(box, Qt.AlignmentFlag.AlignVCenter | (
+                        Qt.AlignmentFlag.AlignLeft if left else Qt.AlignmentFlag.AlignRight), text)
         if (c.props.get("anim_loop") or {}).get("preset"):
-            p.fillRect(QRectF(r.left(), bot - 2, r.width(), 2), QColor(255, 212, 59, 150))
+            p.fillRect(QRectF(r.left(), top + TITLE_H - 2, r.width(), 2), QColor(255, 212, 59, 150))
+        if r.width() >= 40:                              # uchwyty (jak wejście / wyjście dźwięku)
+            for key, pt in zip(("anim_in", "anim_out"), self._anim_points(c, r)):
+                if pt is not None:
+                    p.setPen(QPen(QColor(0, 0, 0, 200), 1))
+                    p.setBrush(KF_COLOR if key == active else QColor("white"))
+                    p.drawEllipse(pt, FADE_R, FADE_R)
+        p.restore()
 
     def _paint_kf(self, p: QPainter, c: Clip, r: QRectF) -> None:
         if c.audio_track is not None:                    # dźwięk: punkty obwiedni na linii głośności

@@ -23,7 +23,8 @@ from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.fx_browser import FlowLayout, title_thumbnail
 from studio_hd.ui.video.fx_inspector import ColorTab, FxTab, TransitionTab
-from studio_hd.ui.video.prop_form import (Ctx, DbControl, LevelMeter, Page, PanDial, PropForm, SpeedSlider, hint,
+from studio_hd.ui.video.prop_form import (Ctx, DbControl, FrameSpin, LevelMeter, Page, PanDial, PropForm,
+                                          SpeedSlider, hint,
                                           spin)
 from studio_hd.ui.widgets import ColorButton, SliderSpin
 from studio_hd.video import audiofx as AFX
@@ -33,7 +34,7 @@ from studio_hd.video import presets as P
 from studio_hd.video import timemap as TM
 from studio_hd.video import vfx as VFX
 from studio_hd.video.elements import single_text, with_text
-from studio_hd.video.timeline import s_to_ticks, ticks_to_s
+from studio_hd.video.timeline import frame_ticks, s_to_ticks, ticks_to_s
 from studio_hd.video.transform import (MASKS, VISUAL_DEFAULTS, clip_opacity, clip_rect, clip_rot, crop_of,
                                        cropped_size, fit_clip, is_element, is_visual, normalized_crop,
                                        scaled_about_center, vprop)
@@ -780,7 +781,8 @@ class AnimTab(Page):
         f = self.form = PropForm(columns=1)
         lay.addWidget(f)
         self.anim_tiles: dict[str, dict[str, QToolButton]] = {}
-        self.anim_dur: dict[str, object] = {}
+        self.anim_dur: dict[str, FrameSpin] = {}
+        self.anim_frames: dict[str, QLabel] = {}          # dopisek „30 kl.” przy polu długości
         self._groups: list[QButtonGroup] = []
         thumbs = {pid: QPixmap.fromImage(title_thumbnail(pid, *self.TILE)) for pid in P.PRESETS}
         none = QPixmap.fromImage(_none_thumb(*self.TILE))
@@ -813,12 +815,15 @@ class AnimTab(Page):
             f.full(box)
             self.anim_tiles[kind] = tiles
             if tip_d:
-                dur = spin(0.1, 10, 0.1, 1, " s")
+                dur = FrameSpin()                    # etap 19: 2 miejsca po przecinku, krok = 1 klatka
                 dur.setMaximumWidth(110)
                 set_tip(dur, tip_d)
                 dur.valueChanged.connect(lambda _v, k=kind: self._apply_anim(k))
-                f.row(tr("Czas trwania"), _hbox(dur, stretch=True))
+                frames = hint("")
+                frames.setWordWrap(False)
+                f.row(tr("Czas trwania"), _hbox(dur, frames, stretch=True))
                 self.anim_dur[kind] = dur
+                self.anim_frames[kind] = frames
         # ---- klatki kluczowe
         f.section(tr("Klatki kluczowe"), "kf")
         self.kf_list = QListWidget()
@@ -840,18 +845,43 @@ class AnimTab(Page):
         f.full(self.kf_hint)
         f.end()
 
+    def _ft(self):
+        return frame_ticks(self.ws.seq.fps)
+
+    def _limits(self, c) -> None:
+        """Krok i maksimum pól długości: klatka sekwencji; wejście + wyjście ≤ długość klipu (etap 19)."""
+        ft = self._ft()
+        fps = float(self.ws.seq.fps)
+        di, do = P.anim_spans(c)
+        total = int(c.duration // ft)
+        for kind, other in (("in", do), ("out", di)):
+            dur = self.anim_dur[kind]
+            dur.set_fps(fps)
+            dur.set_max_frames(max(1, total - int(round(other / ft))))
+
+    def _show_frames(self, kind: str) -> None:
+        lab = self.anim_frames.get(kind)
+        dur = self.anim_dur.get(kind)
+        if lab is not None and dur is not None:
+            lab.setText(tr("{n} kl.").format(n=dur.frames()))
+
     def load(self, ctx) -> None:
         c = ctx.visual
         self._loading = True
         try:
+            self._limits(c)
+            di, do = P.anim_spans(c)
+            ft = self._ft()
             for kind, tiles in self.anim_tiles.items():
                 a = c.props.get("anim_" + kind) or {}
                 b = tiles.get(a.get("preset", "")) or tiles[""]
                 b.setChecked(True)
                 dur = self.anim_dur.get(kind)
                 if dur is not None:
-                    dur.setValue(ticks_to_s(int(a.get("dur") or P.default_dur(a.get("preset", "")))))
+                    span = (di if kind == "in" else do) if a.get("preset") in P.PRESETS else                         P.default_dur(a.get("preset", ""))
+                    dur.set_frames(max(1, int(round(span / ft))))
                     dur.setEnabled(bool(a.get("preset")))
+                    self._show_frames(kind)
         finally:
             self._loading = False
         self._fill_kf(c)
@@ -868,13 +898,15 @@ class AnimTab(Page):
             return
         pid = self.preset(kind)
         dur = self.anim_dur.get(kind)
+        ft = self._ft()
         if preset_changed and dur is not None and pid:
             self._loading = True
-            dur.setValue(ticks_to_s(P.default_dur(pid)))
+            dur.set_frames(max(1, int(round(P.default_dur(pid) / ft))))
             self._loading = False
         if dur is not None:
             dur.setEnabled(bool(pid))
-        seconds = dur.value() if dur is not None else 0.0
+            self._show_frames(kind)
+        ticks = int(round(dur.frames() * ft)) if dur is not None else 0      # wyrównane do klatki
 
         def fn(c):
             if not pid:
@@ -882,7 +914,7 @@ class AnimTab(Page):
             elif kind == "loop":
                 c.props["anim_loop"] = {"preset": pid}
             else:
-                c.props["anim_" + kind] = {"preset": pid, "dur": s_to_ticks(seconds)}
+                c.props["anim_" + kind] = {"preset": pid, "dur": ticks}
         self._edit("anim_" + kind, fn)
 
     def reset_clip(self, c) -> None:

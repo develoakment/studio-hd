@@ -26,6 +26,7 @@ def _defaults() -> dict:
         "theme": T.DEFAULT_THEME, "accent": T.DEFAULT_ACCENT, "ui/font_px": T.DEFAULT_FONT_PX,
         "snap": True, "rulers": True,
         "video/keymap": DEFAULT_SCHEME, "video/trans_dur": 0.5, "video/normalize": "1", "video/limit_mb": 0,
+        "video/wave_style": "bottom", "video/wave_scale": "linear",          # etap 19
         "video/proxy_mode": None, "video/proxy_cache_gb": None,     # None = wartość domyślna z proxy_jobs
     }
 
@@ -395,6 +396,19 @@ class VideoPage(SettingsPage):
         self.trans_dur.setSuffix(" s")
         set_tip(self.trans_dur, "Domyślna długość przejścia")
         f.addRow(tr("Domyślna długość przejścia"), self.trans_dur)
+        from studio_hd.ui.video.visuals import WAVE_SCALES, WAVE_STYLES
+        ft = self.group(tr("Oś czasu"))                  # etap 19: wygląd fali dźwięku
+        self.wave_style = QComboBox()
+        for k, label in WAVE_STYLES.items():
+            self.wave_style.addItem(tr(label), k)
+        set_tip(self.wave_style, "Fala dźwięku")
+        ft.addRow(tr("Fala dźwięku"), self.wave_style)
+        self.wave_scale = QComboBox()
+        for k, label in WAVE_SCALES.items():
+            self.wave_scale.addItem(tr(label), k)
+        set_tip(self.wave_scale, "Skala fali")
+        ft.addRow(tr("Skala fali"), self.wave_scale)
+        ft.addRow(_hint(tr("Decybele: ciche fragmenty są lepiej widoczne (zakres 48 dB).")))
         f2 = self.group(tr("Eksport"))
         self.normalize = QCheckBox(tr("Normalizuj głośność (−14 LUFS)"))
         set_tip(self.normalize, "Normalizuj głośność (−14 LUFS)")
@@ -407,11 +421,14 @@ class VideoPage(SettingsPage):
         set_tip(self.limit, "Limit rozmiaru pliku wideo")
         f2.addRow(tr("Limit rozmiaru pliku"), self.limit)
         f2.addRow(_hint(tr("Domyślne wartości okna eksportu – można je zmienić przy każdym eksporcie.")))
-        self.watch(self.scheme, self.trans_dur, self.normalize, self.limit)
+        self.watch(self.scheme, self.trans_dur, self.wave_style, self.wave_scale, self.normalize, self.limit)
 
     def load(self, s) -> None:
         from studio_hd.ui.video.keymap import DEFAULT_SCHEME
+        from studio_hd.ui.video.visuals import wave_scale, wave_style
         _combo_set(self.scheme, str(s.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME))
+        _combo_set(self.wave_style, wave_style(s))
+        _combo_set(self.wave_scale, wave_scale(s))
         try:
             self.trans_dur.setValue(float(s.value("video/trans_dur", 0.5) or 0.5))
         except (TypeError, ValueError):
@@ -422,6 +439,8 @@ class VideoPage(SettingsPage):
     def save(self, s) -> None:
         s.setValue("video/keymap", self.scheme.currentData())
         s.setValue("video/trans_dur", round(self.trans_dur.value(), 1))
+        s.setValue("video/wave_style", self.wave_style.currentData())
+        s.setValue("video/wave_scale", self.wave_scale.currentData())
         s.setValue("video/normalize", "1" if self.normalize.isChecked() else "0")
         s.setValue("video/limit_mb", self.limit.value())
 

@@ -372,9 +372,11 @@ TIPS: dict[str, str] = {
                         "0,5 s powrotu (od miejsca głowicy).",
     "Animacja wejścia": "Gotowa animacja na początku klipu (np. wyskok, wjazd z boku, maszyna do pisania). "
                         "Dopasowuje się sama do długości klipu.",
-    "Czas animacji wejścia": "Jak długo trwa animacja wejścia (sekundy).",
+    "Czas animacji wejścia": "Jak długo trwa animacja wejścia – sekundy, strzałka zmienia o 1 klatkę. Długość "
+                             "zmienisz też uchwytem strefy na osi czasu.",
     "Animacja wyjścia": "Gotowa animacja na końcu klipu – ta sama co wejście, odtworzona od końca.",
-    "Czas animacji wyjścia": "Jak długo trwa animacja wyjścia (sekundy).",
+    "Czas animacji wyjścia": "Jak długo trwa animacja wyjścia – sekundy, strzałka zmienia o 1 klatkę. Długość "
+                             "zmienisz też uchwytem strefy na osi czasu.",
     "Animacja w trakcie": "Animacja przez cały czas trwania klipu: potrząśnięcie albo migotanie neonu.",
     "Prędkość klipu": "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek "
                       "zostaje w miejscu, zmienia się długość klipu na osi.",
@@ -655,3 +657,10 @@ def install_tips(app: QApplication) -> None:
     if _filter is None:
         _filter = _TipFilter(app)
         app.installEventFilter(_filter)
+
+# Poprawki 2.2, etap 19: fala dźwięku na osi
+TIPS.update({
+    "Fala dźwięku": "Jak rysować falę dźwięku na klipach osi czasu: od dolnej krawędzi klipu (lepiej widać głośne i "
+                    "ciche fragmenty) albo symetrycznie wokół środka.",
+    "Skala fali": "Liniowa – wysokość fali jak głośność; Decybele – ciche dźwięki są lepiej widoczne.",
+})

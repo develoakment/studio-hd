@@ -25,7 +25,7 @@ from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, Transpo
 from studio_hd.ui.video.preview_edit import PreviewEditor
 from studio_hd.ui.video.proxy_jobs import HwCheckJob, ProxyJobs, hw_result, proxy_limit_gb
 from studio_hd.ui.video.timeline_view import NEW_AUDIO, NEW_VISUAL, TimelinePanel, track_label
-from studio_hd.ui.video.visuals import MediaVisuals
+from studio_hd.ui.video.visuals import MediaVisuals, wave_scale, wave_style
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import nesting
@@ -319,6 +319,7 @@ class VideoWorkspace(QWidget):
         bl.addWidget(self.toolbar)
         self.timeline_panel = TimelinePanel(self.visuals)
         self.timeline = self.timeline_panel.canvas
+        self.timeline.set_wave_style(wave_style(self.settings), wave_scale(self.settings))     # etap 19
         bl.addWidget(self.timeline_panel, 1)
         self.split.addWidget(bottom)
         self.split.setStretchFactor(0, 11)
@@ -339,6 +340,7 @@ class VideoWorkspace(QWidget):
         t.transition_activated.connect(lambda _u: self.show_properties())
         t.nested_activated.connect(self.open_sequence)
         t.clip_activated.connect(self._clip_activated)
+        t.anim_activated.connect(lambda _u: self.show_properties("anim"))     # etap 19: dwuklik na strefie animacji
         t.selection_changed.connect(self._update_actions)
         t.selection_changed.connect(self._on_selection)
         t.selection_changed.connect(self.preview.update)
@@ -1718,7 +1720,8 @@ class VideoWorkspace(QWidget):
 
     def apply_video_settings(self) -> None:
         """Po zmianie Ustawień: tryb plików podglądowych (Nigdy odpina, Automatycznie/Zawsze – kolejka), limit cache,
-        schemat skrótów i domyślna długość przejścia (etap 17)."""
+        schemat skrótów i domyślna długość przejścia (etap 17), wygląd fali na osi (etap 19)."""
+        self.timeline.set_wave_style(wave_style(self.settings), wave_scale(self.settings))
         scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
         if scheme != self.scheme:
             self.apply_scheme(scheme)
