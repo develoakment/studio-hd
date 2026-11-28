@@ -127,6 +127,14 @@ PRESETS: dict[str, Preset] = {
 ANIM_KEYS = ("anim_in", "anim_out", "anim_loop")
 
 
+def apply_anims(c, anims: dict | None) -> None:
+    """Animacje wejścia / wyjścia ``{"in": (preset, ticki), "out": (…)}`` na klipie (domyślne dla nowych napisów).
+    Za długie razem przycina ``anim_spans`` przy odtwarzaniu."""
+    for kind, (pid, dur) in (anims or {}).items():
+        if kind in ("in", "out") and pid in PRESETS and kind in PRESETS[pid].kinds:
+            c.props["anim_" + kind] = {"preset": pid, "dur": int(dur) if dur else default_dur(pid)}
+
+
 def presets_for(kind: str) -> list[str]:
     return [k for k, p in PRESETS.items() if kind in p.kinds]
 

@@ -27,6 +27,41 @@ def wave_scale(settings) -> str:
     return v if v in WAVE_SCALES else DEFAULT_WAVE_SCALE
 
 
+# domyślne animacje nowych napisów: ``video/anim_in`` / ``video/anim_out`` (id presetu, "" = brak) i
+# ``video/anim_in_dur`` / ``video/anim_out_dur`` (sekundy, 0 = długość presetu)
+ANIM_KINDS = ("in", "out")
+
+
+def default_anim(settings, kind: str) -> tuple[str, float] | None:
+    """(preset, sekundy) domyślnej animacji wejścia / wyjścia nowych napisów albo None."""
+    from studio_hd.video.presets import PRESETS
+    pid = str(settings.value(f"video/anim_{kind}", "") or "")
+    if pid not in PRESETS or kind not in PRESETS[pid].kinds:
+        return None
+    try:
+        dur = float(settings.value(f"video/anim_{kind}_dur", 0) or 0)
+    except (TypeError, ValueError):
+        dur = 0.0
+    return pid, (dur if dur > 0 else PRESETS[pid].dur_s)
+
+
+def set_default_anim(settings, kind: str, pid: str | None, seconds: float = 0.0) -> None:
+    """Zapisuje domyślną animację (``pid`` pusty / None – brak)."""
+    settings.setValue(f"video/anim_{kind}", pid or "")
+    settings.setValue(f"video/anim_{kind}_dur", round(float(seconds), 3) if pid else 0)
+
+
+def default_anims(settings, fps) -> dict:
+    """Domyślne animacje w formacie ``presets.apply_anims`` (ticki wyrównane do klatki ``fps``)."""
+    from studio_hd.video.timeline import s_to_ticks, snap_to_frame
+    out = {}
+    for kind in ANIM_KINDS:
+        d = default_anim(settings, kind)
+        if d is not None:
+            out[kind] = (d[0], max(1, snap_to_frame(s_to_ticks(d[1]), fps)))
+    return out
+
+
 def wave_heights(vals: np.ndarray, scale: str) -> np.ndarray:
     """Szczyty (0–1, już pomnożone przez głośność) → ułamek wysokości fali (0–1) w danej skali."""
     v = np.clip(np.asarray(vals, dtype=np.float64), 0.0, 1.0)

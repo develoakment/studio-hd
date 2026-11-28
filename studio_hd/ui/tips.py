@@ -761,3 +761,15 @@ TIPS.update({
     "Styl scenariusza": "Styl napisu scenariusza (kolor, położenie). Zwykły napis można tu zamienić w napis "
                         "scenariusza i odwrotnie.",
 })
+
+# Domyślna animacja nowych napisów (Właściwości → Animacja, Ustawienia → Tryb Wideo)
+TIPS.update({
+    "Domyślna animacja wejścia": "Animacja wejścia, którą dostaje każdy nowy napis (Ctrl+T, T / G scenariusza, "
+                                 "wklejony tekst). „Brak” – nowe napisy bez animacji wejścia. Już wstawione napisy "
+                                 "się nie zmieniają.",
+    "Domyślna animacja wyjścia": "Animacja wyjścia, którą dostaje każdy nowy napis (Ctrl+T, T / G scenariusza, "
+                                 "wklejony tekst). „Brak” – nowe napisy bez animacji wyjścia. Już wstawione napisy "
+                                 "się nie zmieniają.",
+    "Czas domyślnej animacji": "Czas trwania domyślnej animacji. „Jak w animacji” – długość wybranego presetu. "
+                               "Krótki napis przycina animacje do swojej długości.",
+})

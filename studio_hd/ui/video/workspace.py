@@ -28,11 +28,12 @@ from studio_hd.ui.video.preview_edit import PreviewEditor
 from studio_hd.ui.video.script_window import style_icon
 from studio_hd.ui.video.proxy_jobs import HwCheckJob, ProxyJobs, hw_result, proxy_limit_gb
 from studio_hd.ui.video.timeline_view import NEW_AUDIO, NEW_VISUAL, TimelinePanel, track_label
-from studio_hd.ui.video.visuals import MediaVisuals, wave_scale, wave_style
+from studio_hd.ui.video.visuals import MediaVisuals, default_anims, wave_scale, wave_style
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import clipboard as CB
 from studio_hd.video import edit
 from studio_hd.video import nesting
+from studio_hd.video import presets as P
 from studio_hd.video import hwcheck as HW
 from studio_hd.video import proxy
 from studio_hd.video import script as SC
@@ -1025,6 +1026,7 @@ class VideoWorkspace(QWidget):
             data, name = a.json, a.name
         elif a.kind == "textstyle":
             data, name = velements.text_element(tr("TWÓJ TEKST"), a.json or {}, self._text_size()), tr("Napis")
+            return self.insert_element(data, name, at, track_uid, show=show, text=True)
         else:
             self.status.emit(tr("Tego rodzaju assetu nie można wstawić na oś czasu."))
             return []
@@ -1033,8 +1035,13 @@ class VideoWorkspace(QWidget):
     def _text_size(self) -> int:
         return round(min(self.seq.width, self.seq.height) * 0.09) if self.seq else 96
 
+    def default_anims(self) -> dict:
+        """Domyślne animacje wejścia / wyjścia nowych napisów (Ustawienia → Tryb Wideo, zakładka Animacja)."""
+        return default_anims(self.settings, self.seq.fps) if self.seq is not None else {}
+
     def insert_element(self, data: dict, name: str = "", at: int | None = None, track_uid: str | None = None,
-                       seconds: float = velements.ELEMENT_DURATION_S, show: bool = True) -> list:
+                       seconds: float = velements.ELEMENT_DURATION_S, show: bool = True, text: bool = False) -> list:
+        """Element na oś; ``text=True`` – nowy napis (dostaje domyślne animacje)."""
         if self.doc is None:
             return []
         t = self._t() if at is None else at
@@ -1045,7 +1052,11 @@ class VideoWorkspace(QWidget):
                 track = edit.ensure_free_track(self.seq, "visual")
             else:
                 track = self.doc.track(track_uid) if track_uid else None
-            return self.seq.insert_element(data, t, s_to_ticks(seconds), track, label)
+            c = self.seq.insert_element(data, t, s_to_ticks(seconds), track, label)
+            if anims:
+                P.apply_anims(c, anims)
+            return c
+        anims = self.default_anims() if text else None
         c = self.doc.edit(tr("Dodaj element"), fn)
         if c is not None:
             self.timeline.select([c.uid])
@@ -1059,7 +1070,7 @@ class VideoWorkspace(QWidget):
         if not self.doc:
             return
         new = self.insert_element(velements.text_element(tr("TWÓJ TEKST"), self._text_style(), self._text_size()),
-                                  tr("Napis"))
+                                  tr("Napis"), text=True)
         if new:
             self._edit_text(new[0].uid)
 
@@ -1078,7 +1089,8 @@ class VideoWorkspace(QWidget):
         else:
             st = SC.style(self.seq, which)
         t = self._t() if at is None else at
-        c = self.doc.edit(tr("Napis scenariusza"), lambda: SC.insert_line(self.seq, t, st["id"]))
+        anims = self.default_anims()
+        c = self.doc.edit(tr("Napis scenariusza"), lambda: SC.insert_line(self.seq, t, st["id"], anims=anims))
         if c is not None:
             self.timeline.select([c.uid])
             n = next((e.n for e in SC.entries(self.seq) if e.uid == c.uid), 0)
@@ -1749,7 +1761,7 @@ class VideoWorkspace(QWidget):
         elif md.hasText() and md.text().strip():
             text = md.text().strip()[:500]
             new = self.insert_element(velements.text_element(text, self._text_style(), self._text_size()),
-                                      tr("Napis"), t, target, show=False)
+                                      tr("Napis"), t, target, show=False, text=True)
         if new:
             self.timeline.select([c.uid for c in new])
             self.seek(max(c.end for c in new))

@@ -27,6 +27,7 @@ from studio_hd.ui.video.prop_form import (Ctx, DbControl, FrameSpin, LevelMeter,
                                           SpeedSlider, hint,
                                           spin)
 from studio_hd.ui.video.color_pick import PickButton
+from studio_hd.ui.video.visuals import default_anim, set_default_anim
 from studio_hd.ui.widgets import ColorButton, SliderSpin
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
@@ -836,6 +837,8 @@ class AnimTab(Page):
         self.anim_dur: dict[str, FrameSpin] = {}
         self.anim_frames: dict[str, QLabel] = {}          # dopisek „30 kl.” przy polu długości
         self._groups: list[QButtonGroup] = []
+        self.def_btn: dict[str, QPushButton] = {}
+        self.def_label: dict[str, QLabel] = {}
         thumbs = {pid: QPixmap.fromImage(title_thumbnail(pid, *self.TILE)) for pid in P.PRESETS}
         none = QPixmap.fromImage(_none_thumb(*self.TILE))
         for kind, title, tip, tip_d in (("in", "Wejście", "Animacja wejścia", "Czas animacji wejścia"),
@@ -876,6 +879,15 @@ class AnimTab(Page):
                 f.row(tr("Czas trwania"), _hbox(dur, frames, stretch=True))
                 self.anim_dur[kind] = dur
                 self.anim_frames[kind] = frames
+                # domyślna animacja nowych napisów (Ustawienia → Tryb Wideo)
+                b_def = QPushButton(tr("Ustaw jako domyślną"))
+                set_tip(b_def, "Domyślna animacja wejścia" if kind == "in" else "Domyślna animacja wyjścia")
+                b_def.clicked.connect(lambda _c=False, k=kind: self.set_default(k))
+                lab = hint("")
+                lab.setWordWrap(True)
+                f.full(_hbox(b_def, lab, stretch=True))
+                self.def_btn[kind] = b_def
+                self.def_label[kind] = lab
         # ---- klatki kluczowe
         f.section(tr("Klatki kluczowe"), "kf")
         self.kf_list = QListWidget()
@@ -911,6 +923,24 @@ class AnimTab(Page):
             dur.set_fps(fps)
             dur.set_max_frames(max(1, total - int(round(other / ft))))
 
+    def _show_default(self, kind: str) -> None:
+        d = default_anim(self.ws.settings, kind)
+        lab = self.def_label[kind]
+        if d is None:
+            lab.setText(tr("Domyślna dla nowych napisów: brak"))
+        else:
+            lab.setText(tr("Domyślna dla nowych napisów: {name} · {s} s").format(
+                name=tr(P.PRESETS[d[0]].label), s=f"{d[1]:.2f}".rstrip("0").rstrip(".")))
+
+    def set_default(self, kind: str) -> None:
+        """Bieżąca animacja wejścia / wyjścia (z długością) dostaje każdy nowy napis; „Brak” czyści domyślną."""
+        pid = self.preset(kind)
+        dur = self.anim_dur[kind]
+        set_default_anim(self.ws.settings, kind, pid, dur.frames() / float(self.ws.seq.fps))
+        self._show_default(kind)
+        self.ws.status.emit(tr("Domyślna animacja nowych napisów zapisana.") if pid else
+                            tr("Nowe napisy bez domyślnej animacji."))
+
     def _show_frames(self, kind: str) -> None:
         lab = self.anim_frames.get(kind)
         dur = self.anim_dur.get(kind)
@@ -934,6 +964,8 @@ class AnimTab(Page):
                     dur.set_frames(max(1, int(round(span / ft))))
                     dur.setEnabled(bool(a.get("preset")))
                     self._show_frames(kind)
+                if kind in self.def_label:
+                    self._show_default(kind)
         finally:
             self._loading = False
         self._fill_kf(c)
