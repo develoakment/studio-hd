@@ -2005,5 +2005,19 @@
   "Prędkość odtwarzania i odwrócenie klipu (długość na osi się zmienia).": "Playback speed and reverse (the length on the timeline changes).",
   "Głośność (z obwiednią), wyciszenie, panorama, wejście / wyjście, odszumianie.": "Volume (with envelope), mute, pan, fade in / out, noise reduction.",
   "Kopiuj i wklej": "Copy and paste",
-  "{copy} / {cut} kopiuje / wycina zaznaczone klipy, {paste} wkleja je w miejscu głowicy (zajęte miejsce – nowa ścieżka), {paste_insert} wkleja z rozsunięciem, {duplicate} duplikuje, {paste_attrs} przenosi efekty, kolor czy animacje na inne klipy. Wklejać można też między projektami, a obraz ze schowka (zrzut ekranu) trafia na oś jako klip.": "{copy} / {cut} copies / cuts the selected clips, {paste} pastes them at the playhead (spot taken – a new track), {paste_insert} pastes with insert, {duplicate} duplicates, {paste_attrs} applies effects, color or animations to other clips. You can also paste between projects, and an image from the clipboard (a screenshot) lands on the timeline as a clip."
+  "{copy} / {cut} kopiuje / wycina zaznaczone klipy, {paste} wkleja je w miejscu głowicy (zajęte miejsce – nowa ścieżka), {paste_insert} wkleja z rozsunięciem, {duplicate} duplikuje, {paste_attrs} przenosi efekty, kolor czy animacje na inne klipy. Wklejać można też między projektami, a obraz ze schowka (zrzut ekranu) trafia na oś jako klip.": "{copy} / {cut} copies / cuts the selected clips, {paste} pastes them at the playhead (spot taken – a new track), {paste_insert} pastes with insert, {duplicate} duplicates, {paste_attrs} applies effects, color or animations to other clips. You can also paste between projects, and an image from the clipboard (a screenshot) lands on the timeline as a clip.",
+  "Pipeta anulowana.": "Eyedropper cancelled.",
+  "poza klipem": "outside the clip",
+  "Kliknij w tło na podglądzie, aby wybrać kolor do usunięcia (przeciągnij – średnia z obszaru, Esc – anuluj).": "Click the background in the preview to choose the colour to remove (drag – average of an area, Esc – cancel).",
+  "Kliknij na podglądzie, aby pobrać kolor (przeciągnij – średnia z obszaru, Esc – anuluj).": "Click the preview to pick a colour (drag – average of an area, Esc – cancel).",
+  "Kliknij w obraz tego klipu (albo przesuń głowicę na klip).": "Click inside this clip's picture (or move the playhead onto the clip).",
+  "Kliknij w kadr podglądu.": "Click inside the preview frame.",
+  "Pobrano kolor {c}.": "Picked colour {c}.",
+  "Kolor z podglądu": "Colour from preview",
+  "Kolor cienia": "Shadow colour",
+  "Pobierz kolor tła z podglądu": "Pick background colour from preview",
+  "Pobierz kolor z podglądu": "Pick colour from preview",
+  "Pipeta: kliknij w tło na podglądzie – ten kolor zniknie. Liczy się obraz samego klipu bez kluczowania (mediana 5×5 pikseli); przeciągnięcie zaznacza obszar do uśrednienia. Esc albo prawy przycisk – anuluj.": "Eyedropper: click the background in the preview – that colour disappears. It samples the clip's own picture without keying (median of 5×5 pixels); drag to select an area to average. Esc or right click – cancel.",
+  "Pipeta: kliknij na podglądzie, aby pobrać kolor z kadru (mediana 5×5 pikseli); przeciągnięcie zaznacza obszar do uśrednienia. Esc albo prawy przycisk – anuluj.": "Eyedropper: click the preview to pick a colour from the frame (median of 5×5 pixels); drag to select an area to average. Esc or right click – cancel.",
+  "Kolor cienia pod klipem.": "Colour of the shadow under the clip."
 }

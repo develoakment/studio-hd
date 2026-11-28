@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QListWidget,
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
+from studio_hd.ui.video.color_pick import PickButton
 from studio_hd.ui.video.prop_form import Page, PropForm, hint, spin
 from studio_hd.ui.widgets import ColorButton, SliderSpin
 from studio_hd.video import edit
@@ -188,6 +189,7 @@ class FxTab(Page):
         outer.addLayout(right, 1)
         self._param_widgets: dict[str, object] = {}
         self._kf_btn: QToolButton | None = None
+        self._pick_btn: PickButton | None = None              # pipeta koloru bieżącego efektu (etap 21)
 
     @property
     def uid(self):
@@ -224,6 +226,7 @@ class FxTab(Page):
             self.form.removeRow(0)
         self._param_widgets.clear()
         self._kf_btn = None
+        self._pick_btn = None
         c, i = self.clip(), self.list.currentRow()
         n = self.list.count()
         self.b_up.setEnabled(i > 0)
@@ -247,6 +250,12 @@ class FxTab(Page):
                     w.color_changed.connect(lambda col, k=p.key: self._set_param(k, col))
                     row = QHBoxLayout()
                     row.addWidget(w)
+                    keyed = f.get("kind") == "chroma"        # kolor klucza: próbka klipu bez kluczowania
+                    pick = PickButton(self.ws, lambda col, i=i, k=p.key: self._pick_param(i, k, col),
+                                      (lambda: self.ins.uid) if keyed else None,
+                                      "Pobierz kolor tła z podglądu" if keyed else "Pobierz kolor z podglądu")
+                    row.addWidget(pick)
+                    self._pick_btn = pick
                     if f.get("kind") == "chroma":            # najczęstsze płótna jednym kliknięciem
                         for text, name, col in ((tr("Zielone tło"), "Zielone tło", "#00b140"),
                                                 (tr("Niebieskie tło"), "Niebieskie tło", "#0047bb")):
@@ -324,6 +333,15 @@ class FxTab(Page):
                 lst[i][key] = v
                 c.props["fx"] = lst
         self._edit(f"fx:{i}:{key}", fn, "Parametr efektu")
+
+    def _pick_param(self, i: int, key: str, color: str) -> None:
+        """Kolor z pipety – osobny krok cofania (kolejne próbki się nie łączą)."""
+        def fn(c):
+            lst = [dict(f) for f in VFX.fx_list(c)]
+            if 0 <= i < len(lst):
+                lst[i][key] = color
+                c.props["fx"] = lst
+        self._edit("", fn, "Kolor z podglądu", merge=False)
 
     def _toggle_kf(self, key: str) -> None:
         c, i = self.clip(), self.list.currentRow()

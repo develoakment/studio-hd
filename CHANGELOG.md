@@ -55,6 +55,14 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 - Ctrl+V w Trybie Wideo wkleja też **obraz ze schowka** (zrzut ekranu Win+Shift+S, obraz z przeglądarki) jako klip
   obrazu – trafia do biblioteki jako „Wklejony obraz”, **obiekty skopiowane w Grafice** (tekst zostaje edytowalny),
   pliki skopiowane w Eksploratorze i **tekst** (nowy napis). W polach tekstowych Ctrl+C / V / X działają jak zwykle.
+- Kluczowanie koloru: **pipeta na podglądzie** – przycisk z pipetą obok koloru tła, potem kliknięcie w tło nagrania
+  na podglądzie ustawia kolor do usunięcia (jeden krok cofania). Pipeta bierze obraz samego klipu **bez
+  kluczowania** (z korekcją koloru i efektami), więc kolejne kliknięcia nie trafiają w to, co prześwituje spod spodu.
+  Kolor to mediana z kwadratu 5×5 pikseli (szum kompresji), a przeciągnięcie pipetą zaznacza obszar do uśrednienia.
+  Lupa przy kursorze pokazuje powiększone piksele i kolor próbki; Esc albo prawy przycisk anuluje. Tolerancja się nie
+  zmienia.
+- Pipeta także przy innych kolorach Trybu Wideo – **kolor błysku**, **obrysu** i **cienia** klipu (nowe pole „Kolor
+  cienia” w zakładce Wideo) oraz **kolor napisu** – tu próbka pochodzi z kadru, tak jak go widać na podglądzie.
 
 ## 2.1.1 – 2026-11-27
 

@@ -26,6 +26,7 @@ from studio_hd.ui.video.fx_inspector import ColorTab, FxTab, TransitionTab
 from studio_hd.ui.video.prop_form import (Ctx, DbControl, FrameSpin, LevelMeter, Page, PanDial, PropForm,
                                           SpeedSlider, hint,
                                           spin)
+from studio_hd.ui.video.color_pick import PickButton
 from studio_hd.ui.widgets import ColorButton, SliderSpin
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
@@ -174,7 +175,8 @@ class TextTab(Page):
         self.text_color = ColorButton("#ffffff")
         set_tip(self.text_color, "Kolor napisu")
         self.text_color.color_changed.connect(self._apply_text_color)
-        f.row(tr("Kolor"), _hbox(self.text_color, stretch=True))
+        self.pick_color = PickButton(self.ws, self._pick_text_color)
+        f.row(tr("Kolor"), _hbox(self.text_color, self.pick_color, stretch=True))
         f.row("", hint(tr("Położenie, skalę i obrót napisu zmienisz w zakładce Wideo albo uchwytami na podglądzie; "
                           "dwuklik na napisie na podglądzie też otwiera tę zakładkę.")))
         f.end()
@@ -212,7 +214,7 @@ class TextTab(Page):
         self.text.setFocus()
         self.text.selectAll()
 
-    def _replace_element(self, key: str, make) -> None:
+    def _replace_element(self, key: str, make, text: str = "Właściwości klipu", merge: bool = True) -> None:
         def fn(c):
             data = c.props.get("element") or {}
             new = make(data)
@@ -225,7 +227,7 @@ class TextTab(Page):
             if key == "text":
                 txt = single_text(new)
                 c.name = (txt["props"]["text"].replace("\n", " ")[:40] if txt else c.name)
-        self._edit(key, fn)
+        self._edit(key, fn, text, merge)
 
     def _apply_text(self) -> None:
         text = self.text.toPlainText()
@@ -234,6 +236,13 @@ class TextTab(Page):
     def _apply_text_color(self, color: str) -> None:
         self._replace_element("color", lambda d: with_text(d, props={"color": color, "color_grad": None,
                                                                       "fill_type": "solid"}))
+
+    def _pick_text_color(self, color: str) -> None:
+        """Kolor napisu z pipety (etap 21) – osobny krok cofania."""
+        self.text_color.set_color(color)
+        self._replace_element("color", lambda d: with_text(d, props={"color": color, "color_grad": None,
+                                                                      "fill_type": "solid"}),
+                              "Kolor z podglądu", merge=False)
 
     def _apply_style(self, i: int) -> None:
         if i <= 0:
@@ -334,7 +343,8 @@ class VideoTab(_KfMixin, Page):
         self.border_color = ColorButton("#ffffff")
         set_tip(self.border_color, "Kolor obrysu")
         self.border_color.color_changed.connect(lambda c: self._set("border_color", c))
-        f.row2(tr("Obrys"), self.border, tr("Kolor"), _hbox(self.border_color, stretch=True))
+        self.pick_border = PickButton(self.ws, lambda col: self._pick("border_color", self.border_color, col))
+        f.row2(tr("Obrys"), self.border, tr("Kolor"), _hbox(self.border_color, self.pick_border, stretch=True))
         self.shadow = QCheckBox(tr("Cień"))
         set_tip(self.shadow, "Cień klipu")
         self.shadow.toggled.connect(lambda on: self._set("shadow", on))
@@ -345,6 +355,11 @@ class VideoTab(_KfMixin, Page):
         set_tip(self.shadow_op, "Krycie cienia")
         self.shadow_op.valueChanged.connect(lambda v: self._set("shadow_opacity", v))
         f.row2(tr("Cień"), _hbox(self.shadow, self.shadow_blur), tr("Krycie"), self.shadow_op)
+        self.shadow_color = ColorButton("#000000")
+        set_tip(self.shadow_color, "Kolor cienia")
+        self.shadow_color.color_changed.connect(lambda c: self._set("shadow_color", c))
+        self.pick_shadow = PickButton(self.ws, lambda col: self._pick("shadow_color", self.shadow_color, col))
+        f.row(tr("Kolor cienia"), _hbox(self.shadow_color, self.pick_shadow, stretch=True))
         self.dim = SliderSpin(0, 100, 1, 0, " %")
         set_tip(self.dim.spin, "Przyciemnienie klipu")
         set_tip(self.dim.slider, "Przyciemnienie klipu")
@@ -381,6 +396,9 @@ class VideoTab(_KfMixin, Page):
             self.shadow_op.setValue(float(vprop(c, "shadow_opacity")))
             self.shadow_blur.setEnabled(bool(vprop(c, "shadow")))
             self.shadow_op.setEnabled(bool(vprop(c, "shadow")))
+            self.shadow_color.set_color(str(vprop(c, "shadow_color")))
+            for w in (self.shadow_color, self.pick_shadow):
+                w.setEnabled(bool(vprop(c, "shadow")))
             self.b_facecam.setEnabled(not c.nested)
         finally:
             self._loading = False
@@ -425,6 +443,11 @@ class VideoTab(_KfMixin, Page):
         if isinstance(value, float):
             value = round(value, 3)
         self._edit(key, lambda c: c.props.__setitem__(key, value))
+
+    def _pick(self, key: str, button: ColorButton, color: str) -> None:
+        """Kolor z pipety (etap 21) – osobny krok cofania."""
+        button.set_color(color)
+        self._edit(key, lambda c: c.props.__setitem__(key, color), "Kolor z podglądu", merge=False)
 
     def _set_timed(self, key: str, value: float) -> None:
         """Obrót / krycie: auto-klucz w głowicy albo wartość stała."""

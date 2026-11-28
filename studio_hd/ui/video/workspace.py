@@ -424,6 +424,7 @@ class VideoWorkspace(QWidget):
 
     def show_library(self, tab: str | None = None) -> None:
         """Powrót do biblioteki – na ostatnio używaną zakładkę albo wskazaną (``tab``: media, audio, titles…)."""
+        self.preview_editor.cancel_pick()                # zamknięte Właściwości – pipeta nie ma dokąd oddać koloru
         if tab:
             self.library.set_tab(tab)
         if self.properties_open:
@@ -440,6 +441,7 @@ class VideoWorkspace(QWidget):
 
     def _on_selection(self) -> None:
         """Zaznaczenie na osi: Właściwości pokazują nowy klip; puste zaznaczenie – powrót do biblioteki."""
+        self.preview_editor.cancel_pick()                # pipeta dotyczy poprzednio zaznaczonego klipu
         self.inspector.refresh()
         if not self.properties_open:
             return
@@ -2626,6 +2628,66 @@ class VideoWorkspace(QWidget):
         self.timeline.select([c.uid])
         self.preview_editor.start_zoom(c.uid)
         self.status.emit(tr("Zaznacz na podglądzie fragment do przybliżenia i kliknij „Gotowe”."))
+
+    # ---------------------------------------------------------------- pipeta (etap 21)
+    def start_color_pick(self, on_pick, clip_uid: str | None = None, on_end=None) -> bool:
+        """Pipeta na podglądzie: ``on_pick(hex)`` dostaje kolor (jeden krok cofania robi wywołujący).
+        ``clip_uid`` – kolor klucza: próbka samego klipu bez kluczowania; ``None`` – kolor widocznej klatki."""
+        if not self.doc:
+            return False
+        self._pause()
+        self.preview_editor.start_pick(on_pick, clip_uid, on_end)
+        if clip_uid is not None:
+            self.status.emit(tr("Kliknij w tło na podglądzie, aby wybrać kolor do usunięcia (przeciągnij – "
+                                "średnia z obszaru, Esc – anuluj)."))
+        else:
+            self.status.emit(tr("Kliknij na podglądzie, aby pobrać kolor (przeciągnij – średnia z obszaru, "
+                                "Esc – anuluj)."))
+        return True
+
+    def cancel_color_pick(self) -> None:
+        self.preview_editor.cancel_pick()
+
+    def pick_frame(self, clip_uid: str | None, t: int):
+        """Klatka do próbki pipety: sam klip bez kluczowania (``clip_uid``) albo widoczna klatka – jak w eksporcie."""
+        from studio_hd.video import sample as SMP
+        if self.doc is None:
+            return None
+        t = max(0, snap_to_frame(t, self.seq.fps))
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            if clip_uid is not None:
+                return SMP.render_clip(self.seq, self.doc.pool, clip_uid, t)
+            return self.render_frame(t)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def pick_color_at(self, x: float, y: float, rect=None) -> str | None:
+        """Próbka pipety w punkcie kadru (mediana 5×5) albo prostokącie ``(x0, y0, x1, y1)``; udana – kończy tryb
+        i przekazuje kolor. Poza klipem / kadrem – komunikat, tryb trwa dalej."""
+        from studio_hd.video import sample as SMP
+        ed = self.preview_editor
+        p = ed.pick
+        if p is None or self.doc is None:
+            return None
+        t = max(0, snap_to_frame(self._t(), self.seq.fps))
+        img = ed.pick_image()
+        if p["uid"] is not None:
+            col = SMP.sample_clip_color(self.seq, self.doc.pool, p["uid"], t, x, y, rect=rect, img=img)
+            miss = tr("Kliknij w obraz tego klipu (albo przesuń głowicę na klip).")
+        else:
+            col = SMP.sample_frame_color(img, x, y, rect=rect) if img is not None else None
+            miss = tr("Kliknij w kadr podglądu.")
+        if col is None:
+            self.status.emit(miss)
+            return None
+        from studio_hd.ui.widgets import push_recent_color
+        push_recent_color(col)
+        on_pick = p["on_pick"]
+        ed.cancel_pick()
+        on_pick(col)
+        self.status.emit(tr("Pobrano kolor {c}.").format(c=col.upper()))
+        return col
 
     def apply_zoom(self, uid: str, region: list[float]) -> bool:
         ok = self.doc.edit(tr("Zoom na fragment"), lambda: edit.add_zoom(self.seq, uid, self._t(), region,

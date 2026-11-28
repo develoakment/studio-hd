@@ -533,6 +533,13 @@ TIPS.update({
                               "najbliższy tłu w nagraniu.",
     "Zielone tło": "Ustawia kolor klucza na typowe zielone płótno (green screen).",
     "Niebieskie tło": "Ustawia kolor klucza na typowe niebieskie płótno (blue screen).",
+    # etap 21 – pipeta na podglądzie
+    "Pobierz kolor tła z podglądu": "Pipeta: kliknij w tło na podglądzie – ten kolor zniknie. Liczy się obraz "
+                                    "samego klipu bez kluczowania (mediana 5×5 pikseli); przeciągnięcie zaznacza "
+                                    "obszar do uśrednienia. Esc albo prawy przycisk – anuluj.",
+    "Pobierz kolor z podglądu": "Pipeta: kliknij na podglądzie, aby pobrać kolor z kadru (mediana 5×5 pikseli); "
+                                "przeciągnięcie zaznacza obszar do uśrednienia. Esc albo prawy przycisk – anuluj.",
+    "Kolor cienia": "Kolor cienia pod klipem.",
 })
 
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości
