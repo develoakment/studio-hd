@@ -32,6 +32,7 @@ from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import keyframes as KF
 from studio_hd.video import presets as P
+from studio_hd.video import script as SC
 from studio_hd.video import timemap as TM
 from studio_hd.video import vfx as VFX
 from studio_hd.video.elements import single_text, with_text
@@ -177,6 +178,10 @@ class TextTab(Page):
         self.text_color.color_changed.connect(self._apply_text_color)
         self.pick_color = PickButton(self.ws, self._pick_text_color)
         f.row(tr("Kolor"), _hbox(self.text_color, self.pick_color, stretch=True))
+        self.script_style = QComboBox()                   # napis scenariusza (etap 24)
+        set_tip(self.script_style, "Styl scenariusza")
+        self.script_style.activated.connect(self._apply_script_style)
+        self._script_row = f.row(tr("Styl scenariusza"), self.script_style)
         f.row("", hint(tr("Położenie, skalę i obrót napisu zmienisz w zakładce Wideo albo uchwytami na podglądzie; "
                           "dwuklik na napisie na podglądzie też otwiera tę zakładkę.")))
         f.end()
@@ -194,6 +199,7 @@ class TextTab(Page):
                 self.text.setPlainText(txt["props"].get("text", ""))
             self.text_color.set_color(txt["props"].get("color", "#ffffff"))
             self._fill_styles()
+            self._fill_script_styles(ctx.visual)
         finally:
             self._loading = False
 
@@ -210,20 +216,43 @@ class TextTab(Page):
                 self.style.addItem(n)
         self.style.setCurrentIndex(0)
 
+    def _fill_script_styles(self, c) -> None:
+        from studio_hd.ui.video.script_window import style_icon
+        on = SC.is_script(c)
+        self.script_style.clear()
+        if on:
+            for st in SC.styles_of(self.ws.seq):
+                self.script_style.addItem(style_icon(st), st.get("name", ""), st["id"])
+            self.script_style.addItem(tr("Zwykły napis (poza scenariuszem)"), "")
+            i = self.script_style.findData(SC.style(self.ws.seq, SC.style_id(c))["id"])
+            self.script_style.setCurrentIndex(max(0, i))
+        else:
+            self.script_style.addItem(tr("— (zwykły napis)"), None)
+            for st in SC.styles_of(self.ws.seq):
+                self.script_style.addItem(style_icon(st), tr("Zmień w napis: {name}").format(name=st.get("name", "")),
+                                          st["id"])
+
+    def _apply_script_style(self, i: int) -> None:
+        sid = self.script_style.itemData(i)
+        if sid is None:
+            return
+
+        def fn(c):
+            if sid == "":
+                c.props.pop("script", None)
+            elif SC.style_id(c) != sid:
+                SC.restyle(self.ws.seq, c, SC.style(self.ws.seq, sid))
+        self._edit("script", fn, "Styl scenariusza", merge=False)
+
     def focus_text(self) -> None:
         self.text.setFocus()
         self.text.selectAll()
 
     def _replace_element(self, key: str, make, text: str = "Właściwości klipu", merge: bool = True) -> None:
         def fn(c):
-            data = c.props.get("element") or {}
-            new = make(data)
-            r = clip_rect(self.ws.seq, c, self.ws.doc.pool)
-            s = r[2] / float(data.get("w") or 1)               # skala elementu zostaje, środek też
-            cx, cy = r[0] + r[2] / 2, r[1] + r[3] / 2
-            w, h = new["w"] * s, new["h"] * s
-            c.props["element"] = new
-            c.props["rect"] = [cx - w / 2, cy - h / 2, w, h]
+            # skala elementu zostaje, środek też (napis scenariusza – krawędź ze stylu, etap 24)
+            new = make(c.props.get("element") or {})
+            SC.replace_element(self.ws.seq, self.ws.doc.pool, c, new)
             if key == "text":
                 txt = single_text(new)
                 c.name = (txt["props"]["text"].replace("\n", " ")[:40] if txt else c.name)

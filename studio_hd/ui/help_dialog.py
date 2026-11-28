@@ -42,6 +42,11 @@ FIRST_STEPS = [
                        "miejsce – nowa ścieżka), {paste_insert} wkleja z rozsunięciem, {duplicate} duplikuje, "
                        "{paste_attrs} przenosi efekty, kolor czy animacje na inne klipy. Wklejać można też między "
                        "projektami, a obraz ze schowka (zrzut ekranu) trafia na oś jako klip."),
+    ("Scenariusz", "Na osi czasu {script_line1} wstawia w miejscu głowicy napis narracji (biały), {script_line2} – "
+                   "napis o grze (żółty); działa też w trakcie odtwarzania, poprzedni napis kończy się w tej "
+                   "chwili. {script} otwiera Scenariusz: wszystkie napisy jako jeden tekst z blokami „## numer”. "
+                   "Popraw go, skopiuj albo przetłumacz i wklej z powrotem – „Zastosuj” (Ctrl+Enter) wpisze teksty "
+                   "do tych samych napisów. Wygląd zmienisz w „Style napisów”, napisy zapiszesz też do .srt."),
     ("Napisy, przejścia, efekty", "Zakładka „Tytuły” – napis z animacją jednym kliknięciem. Zakładki „Przejścia” i "
                                   "„Efekty” – przeciągnij kafelek na cięcie albo na klip. Ustawienia klipu otworzysz "
                                   "dwuklikiem na nim (panel „Właściwości”)."),

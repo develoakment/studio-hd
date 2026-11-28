@@ -47,6 +47,7 @@ from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
 from studio_hd.video import keyframes as KF
 from studio_hd.video import presets as P
+from studio_hd.video import script as SC
 from studio_hd.video import timemap as TM
 from studio_hd.video import transitions as TR
 from studio_hd.video import vfilters as VF
@@ -1488,6 +1489,7 @@ class TimelineCanvas(QWidget):
         self._header_hits, self._marker_hits, self._kf_hits, self._vol_hits = [], [], [], []
         self._trans_hits = []
         self._missing: dict[str, bool] = {}       # stan plików liczony raz na rysowanie (stat na dysku)
+        self._script_nums: dict[str, int] | None = None    # numery napisów scenariusza – raz na rysowanie
         if self.seq is None:
             p.setPen(QColor(_th().text_dim))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("Brak sekwencji"))
@@ -1626,6 +1628,14 @@ class TimelineCanvas(QWidget):
         c.setAlpha(alpha)
         p.fillRect(QRectF(a, top, max(1.0, b - a), bottom - top), c)
 
+    def _script_color(self, c: Clip) -> QColor:
+        return QColor(str((SC.style(self.seq, SC.style_id(c)).get("text") or {}).get("color", "#ffffff")))
+
+    def _script_num(self, c: Clip) -> int:
+        if getattr(self, "_script_nums", None) is None:
+            self._script_nums = {e.uid: e.n for e in SC.entries(self.seq)}
+        return self._script_nums.get(c.uid, 0)
+
     def _paint_clip(self, p: QPainter, row: Row, c: Clip, x0: float, x1: float, y: int, accent: QColor) -> None:
         r = QRectF(x0, y + 2, max(2.0, x1 - x0), row.h - 5)
         sel = c.uid in self.selection
@@ -1635,9 +1645,12 @@ class TimelineCanvas(QWidget):
         kind = "nested" if nested else kind
         kind = kind if c.enabled else "off"
         base, dark, title = _clip_colors(kind)
+        script = element and SC.is_script(c)
         if r.width() < 40:                       # oddalona oś: same prostokąty (setki klipów bez spadku płynności)
             p.fillRect(r, dark)
             p.fillRect(QRectF(r.x(), r.y(), r.width(), TITLE_H), base if sel else title)
+            if script:
+                p.fillRect(QRectF(r.x(), r.bottom() - 4, r.width(), 4), self._script_color(c))
             p.fillRect(QRectF(r.x(), r.y(), 1, r.height()), _WHITE if sel else _EDGE)
             if sel:
                 p.fillRect(QRectF(r.right() - 1, r.y(), 1, r.height()), _WHITE)
@@ -1649,7 +1662,16 @@ class TimelineCanvas(QWidget):
         p.setClipRect(r, Qt.ClipOperation.IntersectClip)        # prostokąt – dużo tańszy niż ścieżka z zaokrągleniem
         p.fillRect(r, dark)
         body = QRectF(r.x(), r.y() + TITLE_H, r.width(), r.height() - TITLE_H)
-        if element or nested:
+        if script:                                # napis scenariusza: kolor stylu + numer i tekst (etap 24)
+            col = self._script_color(c)
+            p.fillRect(QRectF(r.x(), r.bottom() - 4, r.width(), 4), col)
+            p.setPen(col)
+            p.setFont(self._small)
+            tx = body.adjusted(max(0.0, HEADER_W - body.x()) + 6, 0, -4, -4)
+            line = SC.text_of(c).replace("\n", " ⏎ ")
+            p.drawText(tx, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                       self._small_fm.elidedText(line, Qt.TextElideMode.ElideRight, int(max(0.0, tx.width()))))
+        elif element or nested:
             p.setPen(QColor(255, 255, 255, 150))
             p.setFont(self._small)
             icon_text = "▣" if nested else ("T" if kind == "text" else "◆")
@@ -1671,6 +1693,8 @@ class TimelineCanvas(QWidget):
             badge = _time_badge(c)
             if badge:
                 label = badge + "  " + label
+            if script:
+                label = f"{self._script_num(c)} · {SC.style(self.seq, SC.style_id(c)).get('name', '')}"
             if missing:
                 label = (tr("Brak sekwencji") if nested else tr("Brak pliku")) + " – " + label
             p.drawText(QRectF(tx, r.y(), r.right() - tx - 4, TITLE_H), Qt.AlignmentFlag.AlignVCenter,

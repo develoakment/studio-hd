@@ -2,6 +2,23 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.1 – 2026-11-28
+
+- **Scenariusz** (Tryb Wideo): napisy do opowiadania historii wstawiasz jednym klawiszem w miejscu głowicy – **T**
+  napis narracji (biały), **G** napis o grze (żółty). Działa też w trakcie odtwarzania: stukasz w rytm wypowiedzi,
+  poprzedni napis kończy się w tej chwili, a nowy ląduje na ścieżce „Napisy” na dole kadru.
+- Okno **Scenariusz** (Alt+S, menu Wideo → Scenariusz, przycisk na pasku): wszystkie napisy scenariusza jako jeden
+  tekst Markdown – blok `## numer · czas · styl`, pod nim treść z enterami. Numeracja idzie po kolejności na osi
+  (wstawienie napisu między 1 a 2 przenumerowuje resztę). Tekst można poprawić w oknie albo skopiować, przetłumaczyć /
+  sprawdzić na zewnątrz i wkleić z powrotem – **Zastosuj** (Ctrl+Enter) wpisuje teksty do tych samych napisów jednym
+  krokiem cofania; zmiana nazwy stylu w nagłówku zmienia styl napisu, nowe numery za ostatnim dodają nowe napisy.
+  „Pokaż też zwykłe napisy” dokłada pozostałe napisy z osi, „Śledź głowicę” przesuwa głowicę za kursorem, zapis do
+  **.md** i **.srt** (np. dla YouTube).
+- **Style napisów scenariusza** zapisane w projekcie: kolor, obrys, styl tekstu (gotowe z Grafiki i z biblioteki),
+  wielkość, położenie (dół / środek / góra), odstęp od krawędzi i szerokość z zawijaniem. Można dodać kolejne style;
+  zmiana stylu od razu poprawia wszystkie jego napisy. Na osi napisy scenariusza mają pasek w kolorze stylu i numer.
+- Właściwości → Tekst: pole „Styl scenariusza” – zmiana stylu napisu albo zamiana zwykłego napisu w napis scenariusza.
+
 ## 2.2.0 – 2026-11-28
 
 - Nowe okno **Ustawień** (Plik → Ustawienia…) w układzie jak w OBS: kategorie z ikonami po lewej (Ogólne, Wygląd,

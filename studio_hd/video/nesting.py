@@ -12,6 +12,8 @@ tłem, mikser miksuje rekurencyjnie (``video/compositor.py``).
 """
 from __future__ import annotations
 
+import copy
+
 from studio_hd.video import edit
 from studio_hd.video.timeline import (MAX_NEST_DEPTH, SEQ_AUDIO, SEQ_VIDEO, Clip, MediaPool, Sequence, Track, new_uid,
                                       snap_to_frame)
@@ -102,6 +104,7 @@ def nest(parent: Sequence, uids, pool: MediaPool | None = None, name: str = "Zag
     if vis_tracks and host_v is None or aud_tracks and host_a is None:
         raise NestError("W zakresie zaznaczenia na ścieżce leżą inne klipy – zaznacz je też albo przesuń.")
     sub = Sequence(new_uid(), name, parent.width, parent.height, parent.fps_num, parent.fps_den, parent.sample_rate)
+    sub.script_styles = copy.deepcopy(parent.script_styles)     # napisy scenariusza zachowują style (etap 24)
     host_vol = host_a.volume if host_a is not None else 1.0
     for t in parent.tracks:
         if t.uid not in used:
@@ -198,6 +201,9 @@ def unnest(parent: Sequence, uid: str, pool: MediaPool | None) -> tuple[list[str
         raise NestError("Nie znaleziono sekwencji zagnieżdżonej.")
     lossy = any(c.props for _t, c in group)
     part = extract_range(sub, ref.src_in, ref.src_out, sub.name)
+    if sub.script_styles:                      # style napisów scenariusza idą razem z napisami (etap 24)
+        from studio_hd.video.script import merge_styles
+        merge_styles(parent, sub.script_styles)
     span = (0, ref.src_out - ref.src_in)
     before = edit.trans_pairs(parent)
     gone = {c.uid for _t, c in group}

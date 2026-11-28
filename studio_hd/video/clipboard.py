@@ -98,7 +98,12 @@ def copy_clips(seq: Sequence, uids, pool: MediaPool | None = None, linked: bool 
     return {"app": "Studio-HD", "version": VERSION, "fps": [seq.fps_num, seq.fps_den], "t0": t0, "t1": t1,
             "source": dict(source or {}, seq=seq.uid), "anchor": anchor_i, "clips": items,
             "media": list(media.values()), "sequences": [{"uid": k, "name": v} for k, v in nested.items()],
-            "markers": mk}
+            "markers": mk, "script_styles": _script_styles(seq, [c for _t, c in found])}
+
+
+def _script_styles(seq: Sequence, clips) -> list[dict]:
+    from studio_hd.video.script import used_styles
+    return used_styles(seq, clips)
 
 
 def copied_marker_uids(data: dict) -> set[str]:
@@ -332,6 +337,9 @@ def paste_clips(seq: Sequence, data: dict, t: int, pool: MediaPool, target: str 
             rows[r].clips.append(c)
             res.uids.append(c.uid)
     edit.fix_transitions(seq, before)
+    if data.get("script_styles"):              # style napisów scenariusza, których tu nie ma (etap 24)
+        from studio_hd.video.script import merge_styles
+        merge_styles(seq, data["script_styles"])
     res.end = max(c.end for _e, c in entries)
     if markers:
         res.markers = _paste_markers(seq, data, t, t0)

@@ -723,3 +723,41 @@ TIPS.update({
     "Szybsze odtwarzanie podglądu": "Następna prędkość podglądu z listy (do 10×).",
     "Wolniejsze odtwarzanie podglądu": "Poprzednia prędkość podglądu z listy (od 0,25×).",
 })
+
+# Nowości 2.3, etap 24: Scenariusz
+TIPS.update({
+    "Napis scenariusza – 1. styl": "Wstawia napis scenariusza w miejscu głowicy w 1. stylu (domyślnie „Narracja” – "
+                                   "biały). Działa w trakcie odtwarzania: stukaj w rytm wypowiedzi, poprzedni napis "
+                                   "kończy się w tej chwili. Teksty wpiszesz w oknie Scenariusz.",
+    "Napis scenariusza – 2. styl": "Wstawia napis scenariusza w miejscu głowicy w 2. stylu (domyślnie „Gra” – żółty, "
+                                   "gdy mówisz o grze).",
+    "Scenariusz…": "Wszystkie napisy scenariusza jako jeden tekst (Markdown): blok „## numer · czas · styl”, pod nim "
+                   "treść z enterami. Popraw, skopiuj, przetłumacz i wklej z powrotem – teksty trafią do tych samych "
+                   "napisów po numerach.",
+    "Style napisów scenariusza…": "Wygląd napisów scenariusza: kolor, obrys, wielkość, położenie. Zmiana stylu "
+                                  "poprawia wszystkie jego napisy; kolejność to klawisze T i G.",
+    "Pokaż też zwykłe napisy": "Dokłada do scenariusza pozostałe napisy z osi (Dodaj napis, Tytuły) – w tej samej "
+                               "numeracji po kolejności na osi.",
+    "Śledź głowicę": "Przejście kursora do innego bloku przesuwa głowicę na początek jego napisu.",
+    "Odśwież z osi": "Wczytuje scenariusz od nowa z osi czasu (niezapisane zmiany w oknie przepadną).",
+    "Tekst scenariusza": "Każdy blok zaczyna linia „## numer” (po niej czas i nazwa stylu), pod nią treść napisu – "
+                         "entery zostają. Numer wiąże blok z napisem na osi; zmiana nazwy stylu zmienia styl napisu, "
+                         "nowy numer za ostatnim dodaje nowy napis. Ctrl+Enter – Zastosuj.",
+    "Kopiuj scenariusz": "Kopiuje cały tekst scenariusza do schowka (np. do sprawdzenia albo tłumaczenia).",
+    "Zapisz scenariusz (.md)": "Zapisuje tekst scenariusza do pliku Markdown.",
+    "Zapisz napisy (.srt)": "Zapisuje napisy w formacie SubRip (.srt) z czasami z osi – np. do YouTube.",
+    "Zastosuj scenariusz": "Zapisuje tekst w napisach na osi (jeden krok cofania). Skrót: Ctrl+Enter.",
+    "Style napisów scenariusza": "Style napisów tej sekwencji. 1. styl wstawia klawisz T, 2. – G.",
+    "Dodaj styl napisów": "Nowy styl na wzór zaznaczonego.",
+    "Usuń styl napisów": "Usuwa styl – jego napisy dostają 1. styl z listy.",
+    "Styl wyżej": "Przesuwa styl wyżej (kolejność = klawisze T i G).",
+    "Styl niżej": "Przesuwa styl niżej (kolejność = klawisze T i G).",
+    "Nazwa stylu napisów": "Nazwa stylu – w nagłówkach bloków scenariusza i w menu.",
+    "Kolor obrysu napisu": "Kolor pierwszego obrysu liter.",
+    "Wielkość napisu": "Wielkość liter w procentach krótszego boku kadru (taka sama w 16:9 i 9:16).",
+    "Położenie napisu": "Na dole, na środku albo na górze kadru (wieloliniowy napis rośnie od krawędzi).",
+    "Odstęp napisu od krawędzi": "Odstęp od dolnej / górnej krawędzi kadru w procentach wysokości.",
+    "Szerokość napisu": "Najszersza linia w procentach szerokości kadru – dłuższy tekst się zawija.",
+    "Styl scenariusza": "Styl napisu scenariusza (kolor, położenie). Zwykły napis można tu zamienić w napis "
+                        "scenariusza i odwrotnie.",
+})
