@@ -1,6 +1,7 @@
 """Obszar roboczy trybu Wideo: podgląd + transport, znaczniki, pasek narzędzi i oś czasu."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import tempfile
@@ -24,6 +25,7 @@ from studio_hd.ui.video.keymap import DEFAULT_SCHEME, KEYS, keys_for
 from studio_hd.ui.video.markers_panel import MarkersPanel
 from studio_hd.ui.video.preview import PLAY_RATE_KEY, FullscreenPreview, PreviewWidget, TransportBar, play_rate
 from studio_hd.ui.video.preview_edit import PreviewEditor
+from studio_hd.ui.video.script_window import style_icon
 from studio_hd.ui.video.proxy_jobs import HwCheckJob, ProxyJobs, hw_result, proxy_limit_gb
 from studio_hd.ui.video.timeline_view import NEW_AUDIO, NEW_VISUAL, TimelinePanel, track_label
 from studio_hd.ui.video.visuals import MediaVisuals, wave_scale, wave_style
@@ -33,6 +35,7 @@ from studio_hd.video import edit
 from studio_hd.video import nesting
 from studio_hd.video import hwcheck as HW
 from studio_hd.video import proxy
+from studio_hd.video import script as SC
 from studio_hd.video import export as vexport
 from studio_hd.video import elements as velements
 from studio_hd.video import timemap as TM
@@ -258,6 +261,7 @@ class VideoWorkspace(QWidget):
         self._hl_start: int | None = None        # początek highlightu po pierwszym H
         self.scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
         self.actions_by_id: dict[str, QAction] = {}
+        self.script_window = None              # okno Scenariusza (etap 24), tworzone przy pierwszym otwarciu
         self.denoise = DenoiseJobs(self)
         self.denoise.finished.connect(self._denoise_done)
         # etap 10: pliki podglądowe i ocena sprzętu w tle
@@ -518,6 +522,10 @@ class VideoWorkspace(QWidget):
         V("frame_to_thumb", self.frame_to_thumbnail, "image")
         V("export_voice", self.export_voice, "mic")
         V("add_text", self.add_text, "text")
+        V("script_line1", lambda: None if self._text_focus() else self.add_script_line(0), "text")
+        V("script_line2", lambda: None if self._text_focus() else self.add_script_line(1), "text")
+        V("script", self.show_script, "section")
+        V("script_styles", lambda: self.show_script_styles(), "palette")
         V("vertical", self.make_vertical, "phone")
         V("sync_audio", self.sync_audio, "waves")
         V("freeze", self.freeze_frame, "freeze")
@@ -577,7 +585,7 @@ class VideoWorkspace(QWidget):
         A = self.actions_by_id
         for aid in ("split", "delete", "unlink", None, "marker", "highlight", "mark_in", "mark_out", None, "snapping",
                     "linking",
-                    None, "add_text"):
+                    None, "add_text", "script"):
             tb.addSeparator() if aid is None else tb.addAction(A[aid])
         self.shape_btn = QToolButton()
         self.shape_btn.setIcon(icon("shape"))
@@ -602,6 +610,11 @@ class VideoWorkspace(QWidget):
         A = self.actions_by_id
         for aid in ("export", "batch_export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
+        sm = m.addMenu(icon("section"), tr("Scenariusz"))
+        for aid in ("script", "script_styles", None, "script_line1", "script_line2"):
+            sm.addSeparator() if aid is None else sm.addAction(A[aid])
+        more = sm.addMenu(icon("text"), tr("Wstaw napis scenariusza"))
+        more.aboutToShow.connect(lambda more=more: self._fill_script_menu(more))
         m.addMenu(self._shape_menu())
         for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
                     "nudge_left", "nudge_right"):
@@ -725,6 +738,8 @@ class VideoWorkspace(QWidget):
         self.timeline.set_hl_pending(None)
         self.timeline.set_document(self.doc)
         self.markers.set_document(self.doc)
+        if self.script_window is not None:
+            self.script_window.set_document(self.doc)
         self.inspector.refresh()
         self.show_library()
         self.library.schedule_refresh()              # sekwencje do zagnieżdżenia zależą od bieżącej
@@ -1047,6 +1062,100 @@ class VideoWorkspace(QWidget):
                                   tr("Napis"))
         if new:
             self._edit_text(new[0].uid)
+
+    # ================================================================ scenariusz (etap 24)
+    def add_script_line(self, which: int | str = 0, at: int | None = None) -> Clip | None:
+        """Napis scenariusza w miejscu głowicy (T – 1. styl, G – 2. styl; ``which`` – numer albo id stylu).
+        Odtwarzanie trwa, Właściwości się nie otwierają – stuka się w rytm wypowiedzi, teksty wpisuje w Scenariuszu."""
+        if self.doc is None:
+            return None
+        styles = SC.styles_of(self.seq)
+        if isinstance(which, int):
+            if not 0 <= which < len(styles):
+                self.status.emit(tr("Sekwencja nie ma {n}. stylu napisów scenariusza.").format(n=which + 1))
+                return None
+            st = styles[which]
+        else:
+            st = SC.style(self.seq, which)
+        t = self._t() if at is None else at
+        c = self.doc.edit(tr("Napis scenariusza"), lambda: SC.insert_line(self.seq, t, st["id"]))
+        if c is not None:
+            self.timeline.select([c.uid])
+            n = next((e.n for e in SC.entries(self.seq) if e.uid == c.uid), 0)
+            self.status.emit(tr("Napis scenariusza {n}: {style}").format(n=n, style=st.get("name", "")))
+        return c
+
+    def _fill_script_menu(self, m: QMenu, at: int | None = None) -> None:
+        m.clear()
+        if self.seq is None:
+            return
+        for i, st in enumerate(SC.styles_of(self.seq)):
+            a = m.addAction(style_icon(st), st.get("name", ""), lambda sid=st["id"]: self.add_script_line(sid, at))
+            act = self.actions_by_id.get(f"script_line{i + 1}")
+            if act is not None:
+                a.setShortcut(act.shortcut())
+                a.setShortcutVisibleInContextMenu(True)
+        m.addSeparator()
+        m.addAction(icon("palette"), tr("Style napisów scenariusza…"), self.show_script_styles)
+
+    def _update_script_actions(self) -> None:
+        styles = SC.styles_of(self.seq) if self.seq is not None else SC.DEFAULT_STYLES
+        for i in (0, 1):
+            a = self.actions_by_id.get(f"script_line{i + 1}")
+            if a is None:
+                continue
+            if i < len(styles):
+                a.setText(tr("Napis scenariusza: {style}").format(style=styles[i].get("name", "")))
+                a.setIcon(style_icon(styles[i]))
+            a.setEnabled(self.doc is not None and i < len(styles))
+
+    def show_script(self) -> None:
+        """Okno Scenariusza (niemodalne, jedno na workspace)."""
+        if self.doc is None:
+            return
+        from studio_hd.ui.video.script_window import ScriptWindow
+        if self.script_window is None:
+            self.script_window = ScriptWindow(self)
+        self.script_window.set_document(self.doc)
+        self.script_window.show()
+        self.script_window.raise_()
+        self.script_window.activateWindow()
+
+    def show_script_styles(self, run: bool = True):
+        """Okno stylów napisów scenariusza; OK = jeden krok cofania. ``run=False`` – okno bez ``exec`` (testy)."""
+        if self.doc is None:
+            return None
+        from studio_hd.ui.video.script_window import ScriptStylesDialog
+        parent = self.script_window if self.script_window is not None and self.script_window.isVisible() else self
+        dlg = ScriptStylesDialog(self.seq, parent, lib=self.lib)
+        if run and dlg.exec() == QDialog.DialogCode.Accepted:
+            self.apply_script_styles(dlg.styles())
+        return dlg
+
+    def apply_script_styles(self, styles: list[dict]) -> int:
+        """Nowe style sekwencji; napisy stylów, które się zmieniły, dostają nowy wygląd (usunięty styl → pierwszy).
+        Zwraca liczbę zmienionych napisów."""
+        if self.doc is None or not styles:
+            return 0
+        seq = self.seq
+        old = {s["id"]: s for s in SC.styles_of(seq)}
+
+        def fn():
+            seq.script_styles = copy.deepcopy(styles)
+            new = {s["id"]: s for s in seq.script_styles}
+            n = 0
+            for _t, c in edit.all_clips(seq):
+                if not SC.is_script(c):
+                    continue
+                sid = SC.style_id(c)
+                st = new.get(sid)
+                if st is None or st != old.get(sid):
+                    SC.restyle(seq, c, st or seq.script_styles[0])
+                    n += 1
+            return n
+        n = self.doc.edit(tr("Style napisów"), fn) or 0
+        self._update_script_actions()
+        return n
 
     def _text_style(self) -> dict:
         """Ostatnio użyty styl napisu z Grafiki, inaczej „YouTube klasyk”."""
@@ -1825,6 +1934,7 @@ class VideoWorkspace(QWidget):
         self.timeline.linked = on
 
     def _update_actions(self) -> None:
+        self._update_script_actions()
         has = bool(self.timeline.selection)
         for aid in ("delete", "ripple_delete", "unlink", "toggle_clip", "mute_clip", "normalize_clip", "copy", "cut",
                     "duplicate", "paste_attrs"):
@@ -1959,6 +2069,7 @@ class VideoWorkspace(QWidget):
             self._add_track_actions(m, self.doc.track(track_uid))
             m.addAction(icon("flag"), tr("Dodaj znacznik tutaj"), lambda: self.add_marker(t))
             m.addAction(icon("flag"), tr("Dodaj rozdział tutaj"), lambda: self.add_marker(t, chapter=True))
+            self._fill_script_menu(m.addMenu(icon("text"), tr("Wstaw napis scenariusza tutaj")), t)
             im = m.addMenu(icon("film"), tr("Wstaw sekwencję"))
             self._fill_insert_menu(im, t)
         return m

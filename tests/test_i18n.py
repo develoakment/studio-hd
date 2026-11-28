@@ -49,7 +49,7 @@ def ui_tables() -> dict[str, list[str]]:
     from studio_hd.ui.video import fx_browser as FB, keymap as K, library_panel as LP, timeline_view as TV
     from studio_hd.ui.video import inspector as INS, titles_panel as TP
     from studio_hd.video import export as E, hwcheck as HW, keyframes as KF, layouts as L, presets as P
-    from studio_hd.video import clipboard as CB, transitions as TR, vfx as VFX
+    from studio_hd.video import clipboard as CB, script as SC, transitions as TR, vfx as VFX
     return {
         "TIPS (klucze)": list(T.TIPS),
         "TIPS (opisy)": list(T.TIPS.values()),
@@ -79,6 +79,7 @@ def ui_tables() -> dict[str, list[str]]:
         "themes": [t.name for t in TH.THEMES.values()] + list(TH.ACCENTS),               # etap 17
         "settings pages": [p[1] for p in SD.PAGES],
         "paste attributes": [g[0] for g in CB.ATTR_GROUPS.values()],                   # etap 20
+        "script": list(SC.POSITIONS.values()) + [SC.PLAIN],                           # etap 24
     }
 
 
@@ -184,6 +185,31 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
         nd.grab()
     nd.formats.cw.setValue(777)
     dialogs.append(nd)
+    w.set_mode("video")                                                                     # etap 24
+    from PySide6.QtWidgets import QMenu
+    from studio_hd.video.timeline import s_to_ticks
+    sc = ws.add_script_line(0, at=0)
+    ws.add_script_line(1, at=s_to_ticks(1))
+    ws.timeline.select([sc.uid])
+    ws.show_properties("text")
+    ws.props_page.grab()
+    ws.show_library()
+    ws.show_script()
+    sw = ws.script_window
+    sw.text.setPlainText(sw.text.toPlainText() + "\n## 9\nx\n## 1\ny\n## bez\n")
+    sw.update_status()
+    sw.grab()
+    sw.text.setPlainText(sw.loaded.replace("…", "z", 1) + "\n## 9 · Coś\nx\n")
+    sw.update_status()
+    sw.banner.setVisible(True)
+    sw.copy()
+    dialogs.append(sw)
+    dialogs.append(ws.show_script_styles(run=False))
+    ws.build_context_menu(None, ws.seq.tracks[0].uid, 0)
+    m = QMenu()
+    ws.fill_menu(m)
+    ws._fill_script_menu(QMenu())
+    w.set_mode("graphics")
     report_text(SyncReport("x", added=[1], changed=[2], removed=[3], failed=[("a", "b")]), "x")
     for d in dialogs:
         if d is not None:
