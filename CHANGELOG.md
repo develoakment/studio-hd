@@ -39,6 +39,22 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   kształt, znacznik i wstawianie „na głowicę” trafiają w to miejsce. Spacja za końcem odtwarza od początku, „Na
   koniec” (End) dalej skacze na ostatnią klatkę, a „Zapisz klatkę” / „Wyślij klatkę do miniatury” za końcem pokazują
   komunikat zamiast czarnego obrazu.
+- Tryb Wideo: **kopiuj, wytnij i wklej klipy** – Ctrl+C / Ctrl+X / Ctrl+V (oba schematy skrótów), menu Edycja i
+  menu klipu. Kopia zabiera połączony dźwięk, przejścia między kopiowanymi klipami, efekty, kolor, animacje, klatki
+  kluczowe i prędkość. Wklejanie idzie **w miejsce głowicy** na ostatnio klikniętą ścieżkę (albo tę, z której
+  skopiowano); gdy miejsce jest zajęte – na nową ścieżkę nad nią (dźwięk – pod nią). Kilka klipów zachowuje odstępy i
+  układ ścieżek, a głowica przechodzi na koniec wklejonego fragmentu, więc kolejne Ctrl+V wkleja dalej. Wycięcie
+  zostawia lukę (jak „Usuń klip”). Kopiowany fragment materiału zabiera też swoje znaczniki i highlighty.
+- **Wklej z rozsunięciem** (Ctrl+Shift+V): klip pod głowicą jest dzielony, a dalsza część filmu przesuwa się w prawo
+  o długość wklejki. **Duplikuj** (Ctrl+D): kopia zaraz za zaznaczonymi klipami. **Wklej atrybuty…** (Ctrl+Alt+V):
+  okno z wyborem, co przenieść z klipu w schowku na zaznaczone klipy – położenie / skala / kadr, efekty, kolor,
+  animacje, prędkość, dźwięk.
+- Schowek klipów działa **między sekwencjami, projektami i dwoma oknami programu** – pliki nagrań są dopisywane do
+  projektu (ten sam plik nie pojawia się dwa razy). Sekwencji zagnieżdżonej nie da się wkleić do niej samej ani do
+  innego projektu (komunikat zamiast błędu).
+- Ctrl+V w Trybie Wideo wkleja też **obraz ze schowka** (zrzut ekranu Win+Shift+S, obraz z przeglądarki) jako klip
+  obrazu – trafia do biblioteki jako „Wklejony obraz”, **obiekty skopiowane w Grafice** (tekst zostaje edytowalny),
+  pliki skopiowane w Eksploratorze i **tekst** (nowy napis). W polach tekstowych Ctrl+C / V / X działają jak zwykle.
 
 ## 2.1.1 – 2026-11-27
 

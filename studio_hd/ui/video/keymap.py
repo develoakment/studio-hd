@@ -44,6 +44,13 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "normalize_clip": ("Normalizuj głośność klipu", "", ""),
     "toggle_clip": ("Włącz / wyłącz klip", "Shift+E", "Shift+E"),
     "select_all": ("Zaznacz wszystkie klipy", "Ctrl+A", "Ctrl+A"),
+    # etap 20: schowek klipów – w obu schematach te same skróty
+    "copy": ("Kopiuj", "Ctrl+C", "Ctrl+C"),
+    "cut": ("Wytnij", "Ctrl+X", "Ctrl+X"),
+    "paste": ("Wklej", "Ctrl+V", "Ctrl+V"),
+    "paste_insert": ("Wklej z rozsunięciem", "Ctrl+Shift+V", "Ctrl+Shift+V"),
+    "paste_attrs": ("Wklej atrybuty…", "Ctrl+Alt+V", "Ctrl+Alt+V"),
+    "duplicate": ("Duplikuj", "Ctrl+D", "Ctrl+D"),
     "fullscreen": ("Pełny ekran", "Alt+Return", "Alt+Return"),
     "export": ("Eksportuj wideo…", "Ctrl+E", ("Ctrl+E", "Ctrl+Shift+P")),
     "save_frame": ("Zapisz klatkę jako PNG…", "Ctrl+Alt+S", "Ctrl+Alt+S"),

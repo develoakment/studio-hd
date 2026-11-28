@@ -49,7 +49,7 @@ def ui_tables() -> dict[str, list[str]]:
     from studio_hd.ui.video import fx_browser as FB, keymap as K, library_panel as LP, timeline_view as TV
     from studio_hd.ui.video import inspector as INS, titles_panel as TP
     from studio_hd.video import export as E, hwcheck as HW, keyframes as KF, layouts as L, presets as P
-    from studio_hd.video import transitions as TR, vfx as VFX
+    from studio_hd.video import clipboard as CB, transitions as TR, vfx as VFX
     return {
         "TIPS (klucze)": list(T.TIPS),
         "TIPS (opisy)": list(T.TIPS.values()),
@@ -78,6 +78,7 @@ def ui_tables() -> dict[str, list[str]]:
         "property tabs": list(INS.TAB_LABELS.values()) + list(INS.KF_LABELS.values()),   # etap 16
         "themes": [t.name for t in TH.THEMES.values()] + list(TH.ACCENTS),               # etap 17
         "settings pages": [p[1] for p in SD.PAGES],
+        "paste attributes": [g[0] for g in CB.ATTR_GROUPS.values()],                   # etap 20
     }
 
 
@@ -169,6 +170,9 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
         start._go(step)
         start.grab()
     dialogs.append(start)
+    from studio_hd.ui.video.workspace import PasteAttributesDialog
+    from studio_hd.video import clipboard as CB
+    dialogs.append(PasteAttributesDialog({k: True for k in CB.ATTR_GROUPS}, ws))   # etap 20
     for d in dialogs:
         if d is not None:
             d.grab()

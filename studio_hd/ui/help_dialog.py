@@ -33,6 +33,10 @@ FIRST_STEPS = [
                     "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę."),
     ("Cięcie", "{split} dzieli klip w miejscu głowicy, {delete} usuwa klip, {ripple_delete} usuwa i zamyka lukę. "
                "Krawędzie klipu przeciągnij myszą, aby go przyciąć; {snapping} włącza przyciąganie."),
+    ("Kopiuj i wklej", "{copy} / {cut} kopiuje / wycina zaznaczone klipy, {paste} wkleja je w miejscu głowicy (zajęte "
+                       "miejsce – nowa ścieżka), {paste_insert} wkleja z rozsunięciem, {duplicate} duplikuje, "
+                       "{paste_attrs} przenosi efekty, kolor czy animacje na inne klipy. Wklejać można też między "
+                       "projektami, a obraz ze schowka (zrzut ekranu) trafia na oś jako klip."),
     ("Napisy, przejścia, efekty", "Zakładka „Tytuły” – napis z animacją jednym kliknięciem. Zakładki „Przejścia” i "
                                   "„Efekty” – przeciągnij kafelek na cięcie albo na klip. Ustawienia klipu otworzysz "
                                   "dwuklikiem na nim (panel „Właściwości”)."),

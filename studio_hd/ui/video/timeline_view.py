@@ -181,6 +181,7 @@ class TimelineCanvas(QWidget):
         self.playhead = 0
         self.selection: set[str] = set()
         self.anchor: str | None = None           # ostatnio kliknięty klip w zaznaczeniu
+        self.active_track: str | None = None     # etap 20: ostatnio kliknięta ścieżka – cel wklejania (Ctrl+V)
         self.snapping = True
         self.linked = True
         self.in_point: int | None = None
@@ -228,6 +229,7 @@ class TimelineCanvas(QWidget):
                 pass
         self.doc = doc
         self.selection.clear()
+        self.active_track = None
         self.scroll_x, self.scroll_y = 0.0, 0
         self._was_empty = doc is None or doc.seq.duration <= 0
         if doc is not None:
@@ -704,6 +706,9 @@ class TimelineCanvas(QWidget):
                 self.scrub_active.emit(True)
                 self.seek_requested.emit(self._scrub_time(pos.x()))
             return
+        row = self.row_at(pos.y())
+        if row is not None and row.track is not None and row.track.uid != self.ghost:
+            self.active_track = row.track.uid
         if pos.x() < HEADER_W:
             for r, uid, attr, _tip in self._header_hits:
                 if r.contains(pos) and left:

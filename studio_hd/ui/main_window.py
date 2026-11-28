@@ -340,7 +340,8 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_quick_export)
         m.addSeparator()
         m.addAction(tr("Zakończ"), self.close)
-        m = mb.addMenu(tr("Edycja"))
+        m = self.edit_menu = mb.addMenu(tr("Edycja"))
+        self.video_edit_actions: list = []          # etap 20: schowek klipów – widoczne tylko w Trybie Wideo
         for a in (self.a_undo, self.a_redo, None, self.a_cut, self.a_copy, self.a_paste, self.a_dup, self.a_del, None,
                   self.a_all):
             m.addSeparator() if a is None else m.addAction(a)
@@ -706,6 +707,9 @@ class MainWindow(QMainWindow):
             self.video.dirty_changed.connect(self._update_title)
             self.video.sequences_changed.connect(self._update_title)
             self.video.fill_menu(self.video_menu)
+            self.video_edit_actions = self.video.fill_edit_menu(self.edit_menu)
+            for a in self.video_edit_actions:
+                a.setVisible(self.mode == "video")
             self.video.frame_to_graphics.connect(self._frame_to_graphics)
             self.video.library.remove_bg_requested.connect(self.remove_bg_asset)
             vexp = QToolButton()
@@ -755,6 +759,8 @@ class MainWindow(QMainWindow):
         self.mode = mode
         for a in self._gfx_actions():
             a.setVisible(not video)
+        for a in self.video_edit_actions:
+            a.setVisible(video)
         self.opts_bar.setVisible(not video)
         self.tools_bar.setVisible(not video)
         self.zoom_label.setVisible(not video)

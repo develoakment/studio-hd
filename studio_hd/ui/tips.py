@@ -37,10 +37,24 @@ TIPS: dict[str, str] = {
     # --- edycja
     "Cofnij": "Cofa ostatnią zmianę.",
     "Ponów": "Przywraca cofniętą zmianę.",
-    "Kopiuj": "Kopiuje zaznaczone elementy do schowka.",
-    "Wytnij": "Wycina zaznaczone elementy do schowka.",
-    "Wklej": "Wkleja elementy albo obraz ze schowka.",
-    "Duplikuj": "Tworzy kopię zaznaczonych elementów obok oryginału.",
+    "Kopiuj": "Kopiuje zaznaczone elementy do schowka. W Trybie Wideo – zaznaczone klipy razem z połączonym "
+              "dźwiękiem, przejściami, efektami i animacjami (można je wkleić też w innym projekcie).",
+    "Wytnij": "Wycina zaznaczone elementy do schowka. W Trybie Wideo klipy znikają z osi, a luka zostaje.",
+    "Wklej": "Wkleja elementy albo obraz ze schowka. W Trybie Wideo – w miejscu głowicy, na ostatnio klikniętej "
+             "ścieżce; gdy miejsce jest zajęte, na nowej ścieżce nad nią (dźwięk – pod nią).",
+    "Duplikuj": "Tworzy kopię zaznaczonych elementów obok oryginału. W Trybie Wideo – zaraz za zaznaczonymi "
+                "klipami.",
+    "Wklej z rozsunięciem": "Wkleja klipy ze schowka w miejscu głowicy i przesuwa dalszą część filmu w prawo "
+                            "(klip pod głowicą zostaje podzielony).",
+    "Wklej atrybuty…": "Przenosi wybrane właściwości klipu ze schowka (efekty, kolor, animacje, położenie, "
+                       "prędkość, dźwięk) na zaznaczone klipy.",
+    "Wklej tutaj": "Wkleja klipy albo obraz ze schowka w klikniętym miejscu tej ścieżki.",
+    "Położenie, skala i kadr": "Prostokąt, obrót, kadr, krycie, maska, obrys i cień (z klatkami kluczowymi).",
+    "Efekty klipu": "Lista efektów (trzęsienie, błysk, glitch, rozmycie, kluczowanie koloru) z parametrami.",
+    "Kolor klipu": "Filtry koloru i przyciemnienie.",
+    "Animacje klipu": "Animacje wejścia, wyjścia i w trakcie.",
+    "Prędkość i odwrócenie": "Prędkość odtwarzania i odwrócenie klipu (długość na osi się zmienia).",
+    "Dźwięk klipu": "Głośność (z obwiednią), wyciszenie, panorama, wejście / wyjście, odszumianie.",
     "Usuń": "Usuwa zaznaczone elementy z artboardu.",
     "Zaznacz wszystko": "Zaznacza wszystkie elementy na artboardzie.",
     # --- obiekt
