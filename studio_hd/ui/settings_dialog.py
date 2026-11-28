@@ -27,6 +27,7 @@ def _defaults() -> dict:
         "snap": True, "rulers": True,
         "video/keymap": DEFAULT_SCHEME, "video/trans_dur": 0.5, "video/normalize": "1", "video/limit_mb": 0,
         "video/wave_style": "bottom", "video/wave_scale": "linear",          # etap 19
+        "video/play_rate": 1.0,                                              # etap 18
         "video/proxy_mode": None, "video/proxy_cache_gb": None,     # None = wartość domyślna z proxy_jobs
     }
 
@@ -452,6 +453,16 @@ class PreviewPage(SettingsPage):
     def build(self) -> None:
         from studio_hd.ui.video.proxy_jobs import HwCheckJob, hw_result
         from studio_hd.video import proxy as P
+        from studio_hd.video.playback import RATES, rate_label
+        from studio_hd.i18n import language
+        fp = self.group(tr("Odtwarzanie"))               # etap 18: prędkość podglądu (Spacja / Odtwórz)
+        self.play_rate = QComboBox()
+        for r in RATES:
+            self.play_rate.addItem(rate_label(r, language() == "pl"), r)
+        set_tip(self.play_rate, "Prędkość odtwarzania")
+        fp.addRow(tr("Prędkość odtwarzania"), self.play_rate)
+        fp.addRow(_hint(tr("Zmienia się też przyciskiem „1×” pod podglądem. Do 2× dźwięk gra z zachowaną "
+                           "wysokością, przy większej prędkości jest wyciszony. J / L działają jak dotąd.")))
         f = self.group(tr("Pliki podglądowe (proxy)"))
         self.proxy_mode = QComboBox()
         for m in P.MODES:
@@ -488,14 +499,17 @@ class PreviewPage(SettingsPage):
         self.hwjob.finished.connect(self._hw_finished)
         self._update_cache_label()
         self._show_hw(hw_result(self.dlg.settings))
-        self.watch(self.proxy_mode, self.proxy_limit)
+        self.watch(self.play_rate, self.proxy_mode, self.proxy_limit)
 
     def load(self, s) -> None:
+        from studio_hd.ui.video.preview import play_rate
         from studio_hd.ui.video.proxy_jobs import proxy_limit_gb, proxy_mode
+        _combo_set(self.play_rate, play_rate(s))
         _combo_set(self.proxy_mode, proxy_mode(s))
         self.proxy_limit.setValue(int(round(proxy_limit_gb(s))))
 
     def save(self, s) -> None:
+        s.setValue("video/play_rate", float(self.play_rate.currentData()))
         s.setValue("video/proxy_mode", self.proxy_mode.currentData())
         s.setValue("video/proxy_cache_gb", self.proxy_limit.value())
 

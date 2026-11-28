@@ -664,3 +664,12 @@ TIPS.update({
                     "ciche fragmenty) albo symetrycznie wokół środka.",
     "Skala fali": "Liniowa – wysokość fali jak głośność; Decybele – ciche dźwięki są lepiej widoczne.",
 })
+
+# Poprawki 2.2, etap 18: prędkość podglądu
+TIPS.update({
+    "Prędkość odtwarzania": "Prędkość podglądu dla Spacji i przycisku Odtwórz (0,25×–10×) – do szybkiego przeglądania "
+                            "długich nagrań. Do 2× dźwięk gra z zachowaną wysokością, szybciej – bez dźwięku. Nie "
+                            "zmienia filmu ani eksportu. Skróty: Ctrl+Shift+. szybciej, Ctrl+Shift+, wolniej.",
+    "Szybsze odtwarzanie podglądu": "Następna prędkość podglądu z listy (do 10×).",
+    "Wolniejsze odtwarzanie podglądu": "Poprzednia prędkość podglądu z listy (od 0,25×).",
+})

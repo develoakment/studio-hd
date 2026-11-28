@@ -290,7 +290,8 @@ class TimelineCanvas(QWidget):
         return max(1, self.height() - RULER_H)
 
     def content_width(self) -> float:
-        dur = ticks_to_s(self.seq.duration) if self.seq else 0.0
+        """Oś kończy się pół ekranu za ostatnim klipem albo za głowicą, jeśli stoi dalej (etap 18)."""
+        dur = ticks_to_s(max(self.seq.duration, self.playhead)) if self.seq else 0.0
         return max(dur * self.pps + self.viewport_w() * 0.5, self.viewport_w())
 
     def max_scroll_x(self) -> float:
@@ -376,7 +377,11 @@ class TimelineCanvas(QWidget):
     def set_playhead(self, t: int) -> None:
         if t != self.playhead:
             old = self.t_to_x(self.playhead)
+            dur = self.seq.duration if self.seq else 0
+            past = max(t, self.playhead) > dur           # głowica za końcem – zmienia się długość osi
             self.playhead = t
+            if past:
+                self.view_changed.emit()
             new = self.t_to_x(t)
             lo, hi = int(min(old, new)) - 8, int(max(old, new)) + 9
             self.update(lo, 0, hi - lo, self.height())
@@ -898,7 +903,7 @@ class TimelineCanvas(QWidget):
         t = self.x_to_t(x)
         if self.snapping and self.seq is not None and QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
             t, _ = self._snap(t, ())
-        return min(t, self.seq.duration) if self.seq else t
+        return t                                         # etap 18: także za końcem (granica – Player.seek)
 
     def mouseMoveEvent(self, e):
         pos = e.position()
@@ -907,7 +912,7 @@ class TimelineCanvas(QWidget):
             self._update_cursor(pos)
             return
         self._last_pos = QPointF(pos)
-        if d["mode"] in ("move", "trim") and self._edge_speed(pos) != (0.0, 0.0):
+        if d["mode"] in ("move", "trim", "scrub") and self._edge_speed(pos, d["mode"] == "scrub") != (0.0, 0.0):
             if not self._auto.isActive():
                 self._auto.start()
         else:
@@ -915,15 +920,18 @@ class TimelineCanvas(QWidget):
         self._drag_step(pos)
 
     # --- autoprzewijanie (etap 14): kursor przy krawędzi osi w czasie przeciągania klipu / krawędzi
-    def _edge_speed(self, pos: QPointF) -> tuple[float, float]:
-        """Prędkość przewijania (px na krok) w poziomie i pionie – rośnie, im bliżej (i dalej za) krawędzią."""
+    def _edge_speed(self, pos: QPointF, scrub: bool = False) -> tuple[float, float]:
+        """Prędkość przewijania (px na krok) w poziomie i pionie – rośnie, im bliżej (i dalej za) krawędzią.
+        ``scrub`` – przeciąganie głowicy (etap 18): tylko w poziomie, w prawo także za koniec sekwencji."""
         def ramp(dist: float) -> float:
             return min(40.0, 4.0 + (AUTO_EDGE - dist) * 0.8) if dist < AUTO_EDGE else 0.0
         vx = vy = 0.0
         if pos.x() < HEADER_W + AUTO_EDGE and self.scroll_x > 0:
             vx = -ramp(pos.x() - HEADER_W)
-        elif pos.x() > self.width() - AUTO_EDGE and self.scroll_x < self.max_scroll_x():
+        elif pos.x() > self.width() - AUTO_EDGE and (scrub or self.scroll_x < self.max_scroll_x()):
             vx = ramp(self.width() - pos.x())
+        if scrub:
+            return vx, 0.0
         if pos.y() < RULER_H + AUTO_EDGE // 2 and self.scroll_y > 0:
             vy = -ramp((pos.y() - RULER_H) * 2)
         elif pos.y() > self.height() - AUTO_EDGE // 2 and self.scroll_y < self.max_scroll_y():
@@ -932,14 +940,15 @@ class TimelineCanvas(QWidget):
 
     def _auto_scroll(self) -> None:
         d, pos = self._drag, self._last_pos
-        if d is None or pos is None or d["mode"] not in ("move", "trim"):
+        if d is None or pos is None or d["mode"] not in ("move", "trim", "scrub"):
             self._auto.stop()
             return
-        vx, vy = self._edge_speed(pos)
+        scrub = d["mode"] == "scrub"
+        vx, vy = self._edge_speed(pos, scrub)
         if vx == 0 and vy == 0:
             self._auto.stop()
             return
-        self.set_scroll_x(self.scroll_x + vx)
+        self.set_scroll_x(self.scroll_x + vx)       # głowica za końcem: content_width rośnie razem z nią
         self.set_scroll_y(int(self.scroll_y + vy))
         self._drag_step(pos)
 

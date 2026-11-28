@@ -21,7 +21,7 @@ from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.inspector import ClipInspector
 from studio_hd.ui.video.keymap import DEFAULT_SCHEME, KEYS, keys_for
 from studio_hd.ui.video.markers_panel import MarkersPanel
-from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, TransportBar
+from studio_hd.ui.video.preview import PLAY_RATE_KEY, FullscreenPreview, PreviewWidget, TransportBar, play_rate
 from studio_hd.ui.video.preview_edit import PreviewEditor
 from studio_hd.ui.video.proxy_jobs import HwCheckJob, ProxyJobs, hw_result, proxy_limit_gb
 from studio_hd.ui.video.timeline_view import NEW_AUDIO, NEW_VISUAL, TimelinePanel, track_label
@@ -38,7 +38,7 @@ from studio_hd.video.compositor import Compositor
 from studio_hd.video.transform import is_visual
 from studio_hd.video.document import SequenceDocument
 from studio_hd.video.media import MediaError, format_duration
-from studio_hd.video.playback import Player
+from studio_hd.video.playback import Player, step_rate
 from studio_hd.video.timeline import Clip, MediaRef, Sequence, frame_ticks, s_to_ticks, snap_to_frame, ticks_to_s
 
 # presety sekwencji – w lekkim module (okno startowe nie importuje workspace.py)
@@ -263,6 +263,8 @@ class VideoWorkspace(QWidget):
         self.transport.go_start.connect(lambda: self.seek(0))
         self.transport.go_end.connect(self.go_end)
         self.transport.quality_changed.connect(lambda s: self.player and self.player.set_scale(s))
+        self.transport.rate_changed.connect(self.set_play_rate)
+        self.transport.set_rate(play_rate(self.settings))
         self.transport.fullscreen.connect(self.toggle_fullscreen)
         pl.addWidget(self.preview, 1)
         pl.addWidget(self.transport)
@@ -443,6 +445,8 @@ class VideoWorkspace(QWidget):
         V("shuttle_back", lambda: self.player and self.player.shuttle(-1))
         V("shuttle_stop", lambda: self.player and self.player.shuttle(0))
         V("shuttle_fwd", lambda: self.player and self.player.shuttle(1))
+        V("play_faster", lambda: self.set_play_rate(step_rate(self.transport.rate, 1)))
+        V("play_slower", lambda: self.set_play_rate(step_rate(self.transport.rate, -1)))
         V("prev_frame", lambda: self.player and self.player.step(-1))
         V("next_frame", lambda: self.player and self.player.step(1))
         V("prev_edit", lambda: self.jump_edit(-1))
@@ -570,7 +574,7 @@ class VideoWorkspace(QWidget):
         m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
         m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
         m.addSeparator()
-        for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", None, "split", "delete", "ripple_delete",
+        for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower", "play_faster", None, "split", "delete", "ripple_delete",
                     "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "highlight",
                     "save_highlight", "next_marker", "prev_marker", "mark_in", "mark_out", "clear_range", None, "prev_edit", "next_edit",
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
@@ -608,6 +612,7 @@ class VideoWorkspace(QWidget):
             return
         self.player = Player(project.media, self, audio=self.audio)
         self.player.set_scale(self.transport.quality.currentData())
+        self.player.set_rate(self.transport.rate)
         self.player.position_changed.connect(self._on_position)
         self.player.frame_ready.connect(self._on_frame)
         self.player.playing_changed.connect(self.transport.set_playing)
@@ -1180,9 +1185,24 @@ class VideoWorkspace(QWidget):
             self.player.seek(t)
 
     def go_end(self) -> None:
+        """Ostatnia klatka projektu (nie za koniec – etap 18)."""
         if self.player and self.seq:
             self.player.pause()
-            self.player.seek(self.seq.duration)
+            self.player.seek(self.player.last_frame())
+
+    def set_play_rate(self, rate: float) -> None:
+        """Prędkość podglądu (Spacja / Odtwórz, etap 18) – przycisk „1×”, skróty, Ustawienia; pamiętana."""
+        from studio_hd.video.playback import nearest_rate, rate_label
+        from studio_hd.i18n import language
+        rate = nearest_rate(rate)
+        changed = rate != self.transport.rate
+        self.transport.set_rate(rate)
+        if self.player is not None:
+            self.player.set_rate(rate)
+        if play_rate(self.settings) != rate:
+            self.settings.setValue(PLAY_RATE_KEY, rate)
+        if changed:
+            self.status.emit(tr("Prędkość odtwarzania: {rate}").format(rate=rate_label(rate, language() == "pl")))
 
     def _on_position(self, t: int) -> None:
         self.timeline.set_playhead(t)
@@ -1720,8 +1740,10 @@ class VideoWorkspace(QWidget):
 
     def apply_video_settings(self) -> None:
         """Po zmianie Ustawień: tryb plików podglądowych (Nigdy odpina, Automatycznie/Zawsze – kolejka), limit cache,
-        schemat skrótów i domyślna długość przejścia (etap 17), wygląd fali na osi (etap 19)."""
+        schemat skrótów i domyślna długość przejścia (etap 17), wygląd fali na osi (etap 19), prędkość podglądu
+        (etap 18)."""
         self.timeline.set_wave_style(wave_style(self.settings), wave_scale(self.settings))
+        self.set_play_rate(play_rate(self.settings))
         scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
         if scheme != self.scheme:
             self.apply_scheme(scheme)
@@ -2128,8 +2150,7 @@ class VideoWorkspace(QWidget):
     def render_frame(self, t: int | None = None):
         """Klatka sekwencji w pełnej rozdzielczości (QImage) – tak jak w eksporcie."""
         seq = self.seq
-        t = snap_to_frame(self._t() if t is None else t, seq.fps)
-        t = min(t, max(0, seq.duration - frame_ticks(seq.fps)))
+        t = max(0, snap_to_frame(self._t() if t is None else t, seq.fps))    # za końcem – czarna klatka
         comp = Compositor(self.project.media, export=True)
         try:
             return comp.render(seq, t, size=(seq.width, seq.height))
@@ -2142,10 +2163,20 @@ class VideoWorkspace(QWidget):
         base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
         return safe_name(f"{base} - {tc}")
 
+    def _past_end(self, title: str) -> bool:
+        """Głowica za końcem projektu (etap 18) – klatka byłaby czarna: komunikat zamiast zapisu."""
+        if self.seq is not None and self._t() >= self.seq.duration:
+            self.status.emit(tr("{what}: głowica jest za końcem projektu – ustaw ją na klipie.").format(
+                what=tr(title)))
+            return True
+        return False
+
     def save_frame(self) -> None:
         if not self.doc:
             return
         self._pause()
+        if self._past_end("Zapisz klatkę jako PNG"):
+            return
         from studio_hd.ui.video.export_dialog import default_dir
         d = self.settings.value("video/frame_dir", "") or default_dir(self.settings)
         path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz klatkę jako PNG"),
@@ -2168,6 +2199,8 @@ class VideoWorkspace(QWidget):
         if not self.doc or self.lib is None:
             return
         self._pause()
+        if self._past_end("Wyślij klatkę do miniatury"):
+            return
         fd, tmp = tempfile.mkstemp(suffix=".png", prefix="studiohd_frame_")
         os.close(fd)
         try:

@@ -1962,5 +1962,15 @@
   "Przeciągnij, aby zmienić długość animacji wejścia": "Drag to change the in animation length",
   "Przeciągnij, aby zmienić długość animacji wyjścia": "Drag to change the out animation length",
   "Dwuklik – zakładka Animacja": "Double-click – Animation tab",
-  "Oś czasu": "Timeline"
+  "Oś czasu": "Timeline",
+  "Prędkość odtwarzania": "Playback speed",
+  "(normalna)": "(normal)",
+  "Szybsze odtwarzanie podglądu": "Faster preview playback",
+  "Wolniejsze odtwarzanie podglądu": "Slower preview playback",
+  "Prędkość odtwarzania: {rate}": "Playback speed: {rate}",
+  "{what}: głowica jest za końcem projektu – ustaw ją na klipie.": "{what}: the playhead is past the end of the project – move it onto a clip.",
+  "Zmienia się też przyciskiem „1×” pod podglądem. Do 2× dźwięk gra z zachowaną wysokością, przy większej prędkości jest wyciszony. J / L działają jak dotąd.": "Also changed with the “1×” button below the preview. Up to 2× the sound keeps its pitch; at higher speeds it is muted. J / L work as before.",
+  "Prędkość podglądu dla Spacji i przycisku Odtwórz (0,25×–10×) – do szybkiego przeglądania długich nagrań. Do 2× dźwięk gra z zachowaną wysokością, szybciej – bez dźwięku. Nie zmienia filmu ani eksportu. Skróty: Ctrl+Shift+. szybciej, Ctrl+Shift+, wolniej.": "Preview speed for Space and the Play button (0.25×–10×) – for skimming long recordings quickly. Up to 2× the sound keeps its pitch; faster plays without sound. Does not change the video or the export. Shortcuts: Ctrl+Shift+. faster, Ctrl+Shift+, slower.",
+  "Następna prędkość podglądu z listy (do 10×).": "Next preview speed from the list (up to 10×).",
+  "Poprzednia prędkość podglądu z listy (od 0,25×).": "Previous preview speed from the list (down to 0.25×)."
 }

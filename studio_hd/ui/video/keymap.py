@@ -23,6 +23,8 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "shuttle_back": ("Odtwarzaj do tyłu (J)", "J", "J"),
     "shuttle_stop": ("Zatrzymaj (K)", "K", "K"),
     "shuttle_fwd": ("Odtwarzaj / przyspiesz (L)", "L", "L"),
+    "play_faster": ("Szybsze odtwarzanie podglądu", "Ctrl+Shift+.", "Ctrl+Shift+."),
+    "play_slower": ("Wolniejsze odtwarzanie podglądu", "Ctrl+Shift+,", "Ctrl+Shift+,"),
     "prev_frame": ("Poprzednia klatka", "Left", "Left"),
     "next_frame": ("Następna klatka", "Right", "Right"),
     "prev_edit": ("Poprzednie cięcie", "Up", "Ctrl+Left"),

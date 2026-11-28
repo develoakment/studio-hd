@@ -28,6 +28,17 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   0,50 s (30 kl.)”, wyrównaniem do klatki i przyciąganiem; Esc anuluje. Dwuklik na strefie otwiera zakładkę Animacja.
 - Zakładka Animacja: długość w sekundach z dwoma miejscami po przecinku, strzałka zmienia ją o **1 klatkę**, obok
   liczba klatek; bez dawnego limitu 10 s – wejście i wyjście razem do długości klipu.
+- Tryb Wideo: **prędkość odtwarzania podglądu** od 0,25× do 10× – przycisk „1×” pod podglądem (obok jakości
+  podglądu, wyróżniony kolorem, gdy prędkość jest inna niż 1×), menu Trybu Wideo, skróty Ctrl+Shift+. (szybciej) i
+  Ctrl+Shift+, (wolniej) oraz Ustawienia → Podgląd i sprzęt. Do 2× dźwięk gra z **zachowaną wysokością** (jak na
+  YouTube), szybciej – bez dźwięku. Wybrana prędkość dotyczy Spacji i przycisku Odtwórz i jest pamiętana; J / L
+  działają jak dotąd (1×, 2×, 4×, 8×). Nie zmienia filmu ani eksportu. Przy dużych prędkościach podgląd pokazuje
+  ok. 30 klatek na sekundę (1080p60: płynnie także przy 10×).
+- Tryb Wideo: **głowicę można postawić za końcem projektu** – kliknięciem i przeciąganiem na linijce (oś rośnie i
+  przewija się razem z głowicą), strzałką w prawo / „Następna klatka”. Za końcem podgląd jest czarny; napis (Ctrl+T),
+  kształt, znacznik i wstawianie „na głowicę” trafiają w to miejsce. Spacja za końcem odtwarza od początku, „Na
+  koniec” (End) dalej skacze na ostatnią klatkę, a „Zapisz klatkę” / „Wyślij klatkę do miniatury” za końcem pokazują
+  komunikat zamiast czarnego obrazu.
 
 ## 2.1.1 – 2026-11-27
 
