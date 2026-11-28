@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtGui import QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 _P = {
@@ -124,8 +124,22 @@ def svg(name: str, color: str = "#e7e7ee", size: int = 24, stroke: float = 1.7) 
             f'{body}</svg>')
 
 
-@lru_cache(maxsize=512)
-def pixmap(name: str, color: str = "#e7e7ee", size: int = 22) -> QPixmap:
+# Kolory „z motywu” (etap 17): None / "text" = kolor ikon motywu, "dim" = przygaszony. Ikony z takim kolorem
+# rysują się przy każdym malowaniu w barwach bieżącego motywu (QIconEngine) – zmiana motywu nie wymaga
+# ponownego ustawiania ikon na przyciskach.
+THEMED = (None, "text", "dim")
+
+
+def _resolve(color: str | None) -> str:
+    if color not in THEMED:
+        return color
+    from studio_hd.ui.theme import current
+    t = current()
+    return t.icon_dim if color == "dim" else t.icon
+
+
+@lru_cache(maxsize=1024)
+def _pixmap(name: str, color: str, size: int) -> QPixmap:
     ratio = 2
     pm = QPixmap(size * ratio, size * ratio)
     pm.fill(Qt.GlobalColor.transparent)
@@ -137,10 +151,55 @@ def pixmap(name: str, color: str = "#e7e7ee", size: int = 22) -> QPixmap:
     return pm
 
 
+def pixmap(name: str, color: str | None = None, size: int = 22) -> QPixmap:
+    """Pixmapa ikony; ``color`` None / "text" / "dim" = kolor z bieżącego motywu (w chwili wywołania)."""
+    return _pixmap(name, _resolve(color), size)
+
+
+class _ThemedEngine(QIconEngine):
+    """Ikona malowana w kolorach bieżącego motywu (normalna / wyłączona / aktywna)."""
+
+    def __init__(self, name: str, role: str | None):
+        super().__init__()
+        self.name = name
+        self.role = role
+
+    def _color(self, mode) -> str:
+        from studio_hd.ui.theme import current
+        t = current()
+        if mode == QIcon.Mode.Disabled:
+            return t.menu_disabled
+        if mode == QIcon.Mode.Active:
+            return t.icon_active
+        return t.icon_dim if self.role == "dim" else t.icon
+
+    def pixmap(self, size, mode, state):
+        return _pixmap(self.name, self._color(mode), max(1, min(size.width(), size.height())))
+
+    def scaledPixmap(self, size, mode, state, scale):
+        return self.pixmap(size, mode, state)
+
+    def paint(self, painter, rect, mode, state):
+        painter.drawPixmap(rect, _pixmap(self.name, self._color(mode), max(1, min(rect.width(), rect.height()))))
+
+    def clone(self):
+        return _ThemedEngine(self.name, self.role)
+
+    def key(self):
+        return "studio-themed"
+
+
 @lru_cache(maxsize=512)
-def icon(name: str, color: str = "#e7e7ee") -> QIcon:
+def icon(name: str, color: str | None = None) -> QIcon:
+    """Ikona; ``color`` None / "text" / "dim" – w barwach motywu (zmienia się z motywem), inny – stały kolor."""
+    if color in THEMED:
+        return QIcon(_ThemedEngine(name, "dim" if color == "dim" else None))
     ic = QIcon()
-    ic.addPixmap(pixmap(name, color), QIcon.Mode.Normal)
-    ic.addPixmap(pixmap(name, "#5d5d6b"), QIcon.Mode.Disabled)
-    ic.addPixmap(pixmap(name, "#ffffff"), QIcon.Mode.Active)
+    ic.addPixmap(_pixmap(name, color, 22), QIcon.Mode.Normal)
+    ic.addPixmap(_pixmap(name, "#5d5d6b", 22), QIcon.Mode.Disabled)
+    ic.addPixmap(_pixmap(name, "#ffffff", 22), QIcon.Mode.Active)
     return ic
+
+
+def theme_changed() -> None:
+    """Po zmianie motywu: pixmapy w kolorach motywu liczą się od nowa (stare zostają w LRU – nie szkodzą)."""

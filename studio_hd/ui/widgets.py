@@ -220,11 +220,9 @@ class Collapsible(QWidget):
         self.btn.setCheckable(True)
         self.btn.setChecked(expanded)
         self.btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.btn.setStyleSheet("QToolButton{border:none;font-weight:700;font-size:11px;color:#9a9aab;padding:6px 2px;}"
-                               "QToolButton:checked{background:transparent;border:none;}"
-                               "QToolButton:hover{color:#e7e7ee;background:transparent;}")
+        self.btn.setObjectName("SectionToggle")                 # wygląd w theme.qss (etap 17)
         self.btn.setProperty("collapsible", title)
-        self.btn.setIcon(icon("chevron_down" if expanded else "chevron_up", "#9a9aab"))
+        self.btn.setIcon(icon("chevron_down" if expanded else "chevron_up", "dim"))
         # body musi mieć rodzica zanim zmienimy widoczność – inaczej Qt pokazuje go jako osobne okno
         self.body = QWidget(self)
         lay = QVBoxLayout(self)
@@ -241,7 +239,7 @@ class Collapsible(QWidget):
 
     def _toggle(self, on: bool):
         self.body.setVisible(on)
-        self.btn.setIcon(icon("chevron_down" if on else "chevron_up", "#9a9aab"))
+        self.btn.setIcon(icon("chevron_down" if on else "chevron_up", "dim"))
 
 
 def hint(text: str) -> QLabel:

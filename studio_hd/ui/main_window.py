@@ -35,8 +35,8 @@ from studio_hd.ui.progress import Progress
 from studio_hd.paths import work_dir
 from studio_hd.ui.asset_browser import AssetBrowser
 from studio_hd.ui.dialogs import (BatchToolsDialog, EmojiDialog, ExportDialog, FeedPreviewDialog, SaveElementDialog,
-                                  SettingsDialog,
                                   StartDialog, VariantsDialog, render_emoji)
+from studio_hd.ui.settings_dialog import SettingsDialog, show_start_dialog
 from studio_hd.ui.filters_panel import FiltersPanel
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
@@ -51,8 +51,6 @@ ITEMS_MIME = "application/x-studiohd-items"
 # komunikat powitalny na pasku stanu – zależnie od trybu, w którym program wystartował (etap 13)
 WELCOME = {"graphics": "Witaj w Studio-HD! Przeciągnij zdjęcie na płótno albo wybierz layout po lewej.",
            "video": "Przeciągnij nagranie na oś czasu albo zaimportuj je do biblioteki."}
-EXPORT_BTN_CSS = ("QToolButton{background:#7c5cff;color:white;font-weight:600;padding:5px 12px;}"
-                  "QToolButton:hover{background:#8f74ff;}")
 
 SHORTCUTS_HELP = [
     ("V", "Zaznaczanie"), ("H / Spacja", "Rączka (przesuwanie widoku)"), ("U", "Kształty"), ("T", "Tekst"),
@@ -127,7 +125,7 @@ class MainWindow(QMainWindow):
         self.view = self.canvas.view
         lay.addWidget(self.canvas, 1)
         tabs_row = QWidget()
-        tabs_row.setStyleSheet("background:#1b1b21;")
+        tabs_row.setObjectName("TabsRow")
         tl = QVBoxLayout(tabs_row)
         tl.setContentsMargins(8, 4, 8, 0)
         self.tabs = QTabBar()
@@ -442,7 +440,7 @@ class MainWindow(QMainWindow):
         exp = QToolButton()
         exp.setDefaultAction(self.a_export)
         exp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        exp.setStyleSheet(EXPORT_BTN_CSS)
+        exp.setObjectName("ExportBtn")              # akcent z motywu (theme.qss)
         self.export_btn_action = top.addWidget(exp)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, top)
         self.addToolBarBreak()
@@ -497,7 +495,7 @@ class MainWindow(QMainWindow):
         lab = QLabel("  " + tr({"select": "Zaznaczanie", "hand": "Rączka", "shape": "Kształty", "text": "Tekst",
                                 "pen": "Pisak", "eraser": "Gumka", "eyedropper": "Pipeta", "section": "Sekcja",
                                 "crop": "Kadrowanie"}.get(tool, tool)) + "  ")
-        lab.setStyleSheet("font-weight:700;color:#9a9aab;")
+        lab.setObjectName("OptionsTitle")
         bar.addWidget(lab)
         if tool == "shape":
             for k, label in SHAPE_KINDS.items():
@@ -594,8 +592,18 @@ class MainWindow(QMainWindow):
         self._build_options(tool)
 
     # ================================================================ project
-    def start(self) -> bool:
-        """Okno powitalne (tryb → format). False = zamknięte bez wyboru (przy uruchamianiu: wyjście z programu)."""
+    def start(self, startup: bool = False) -> bool:
+        """Okno powitalne (tryb → format). False = zamknięte bez wyboru (przy uruchamianiu: wyjście z programu).
+
+        ``startup`` i wyłączone „Pokazuj okno powitalne przy starcie” (Ustawienia → Ogólne): od razu nowy projekt w
+        ostatnio używanym trybie – chyba że jest autozapis do odzyskania."""
+        if startup and not show_start_dialog(self.settings) and not pending_autosaves():
+            if str(self.settings.value("start/mode", "graphics")) == "video":
+                payload = {"mode": "video", "seq": None, "name": tr("Sekwencja 1")}
+            else:
+                payload = {"mode": "graphics", "format": "yt_thumb"}
+            if self._handle_start("new", payload):
+                return True
         while True:
             parent = self if self.isVisible() else None     # przed pokazaniem okna głównego – własne okno w pasku zadań
             dlg = StartDialog(self._recent(), pending_autosaves(), parent, settings=self.settings,
@@ -704,7 +712,7 @@ class MainWindow(QMainWindow):
             vexp.setDefaultAction(self.video.actions_by_id["export"])
             vexp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             vexp.setText(tr("Eksportuj wideo"))
-            vexp.setStyleSheet(EXPORT_BTN_CSS)
+            vexp.setObjectName("ExportBtn")              # akcent z motywu (theme.qss)
             set_tip(vexp, "Eksportuj wideo…")
             self.video_export_btn_action = self.top_bar.insertWidget(self.export_btn_action, vexp)
             self.video_export_btn_action.setVisible(self.mode == "video")
@@ -2045,18 +2053,20 @@ class MainWindow(QMainWindow):
         self._on_selection()
 
     # ================================================================ misc dialogs
-    def settings_dialog(self):
+    def settings_dialog(self, page: str | None = None):
+        """Okno Ustawień (etap 17): Zastosuj / OK wołają ``apply_settings_now``."""
         dlg = SettingsDialog(self.settings, self)
-        if dlg.exec():
-            old_lang = self.settings.value("language", "pl")
-            dlg.apply()
-            from studio_hd.ui.theme import apply_theme
-            apply_theme(QApplication.instance(), self.settings.value("accent", "#7c5cff"))
-            self._apply_settings()
-            if self.video is not None:                  # pliki podglądowe: tryb i limit cache (etap 10)
-                self.video.apply_video_settings()
-            if self.settings.value("language", "pl") != old_lang:
-                QMessageBox.information(self, tr("Język"), tr("Zmiana języka zostanie zastosowana po ponownym uruchomieniu."))
+        if page:
+            dlg.show_page(page)
+        dlg.exec()
+
+    def apply_settings_now(self) -> None:
+        """Ustawienia zapisane w QSettings → motyw, płótno, autozapis, Tryb Wideo (bez restartu)."""
+        from studio_hd.ui.theme import apply_from_settings
+        apply_from_settings(QApplication.instance(), self.settings)
+        self._apply_settings()
+        if self.video is not None:                  # pliki podglądowe, schemat skrótów, długość przejścia
+            self.video.apply_video_settings()
 
     def show_shortcuts(self, page: str | None = None):
         """F1: pomoc – skróty trybu Grafika i Trybu Wideo (Filmora / Camtasia), pierwsze kroki w Trybie Wideo."""

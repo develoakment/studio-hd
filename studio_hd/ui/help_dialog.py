@@ -49,8 +49,11 @@ FIRST_STEPS = [
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "
-                         "Ustawieniach → „Tryb Wideo – podgląd i sprzęt”. Eksport zawsze używa oryginałów."),
-    ("Skróty jak w Filmorze lub Camtasii", "Menu Wideo → „Schemat skrótów”. Pełna lista jest w zakładce obok."),
+                         "Ustawieniach → „Podgląd i sprzęt”. Eksport zawsze używa oryginałów."),
+    ("Skróty jak w Filmorze lub Camtasii", "Menu Wideo → „Schemat skrótów” albo Ustawienia → „Tryb Wideo”. Pełna "
+                                           "lista jest w zakładce obok."),
+    ("Wygląd", "Ustawienia → „Wygląd”: motyw (Ciemny, Grafitowy, Jasny, Wysoki kontrast), kolor akcentu i wielkość "
+               "czcionki – zmiana od razu, bez ponownego uruchamiania."),
 ]
 
 

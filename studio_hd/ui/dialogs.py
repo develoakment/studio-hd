@@ -13,10 +13,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from studio_hd.core.formats import FORMATS, get_format
 from studio_hd.core.project import read_mode
-from studio_hd.i18n import LANGUAGES, tr
+from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.ui.layouts_gallery import LayoutsGallery
-from studio_hd.ui.theme import ACCENTS
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import SliderSpin, hint
 
@@ -715,154 +714,6 @@ class FeedPreviewDialog(QDialog):
 
 
 # ---------------------------------------------------------------- settings
-class SettingsDialog(QDialog):
-    def __init__(self, settings, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(tr("Ustawienia"))
-        self.settings = settings
-        lay = QVBoxLayout(self)
-        form = QFormLayout()
-        self.lang = QComboBox()
-        for k, v in LANGUAGES.items():
-            self.lang.addItem(v, k)
-        self.lang.setCurrentIndex(max(0, self.lang.findData(settings.value("language", "pl"))))
-        form.addRow(tr("Język (po restarcie)"), self.lang)
-        self.accent = QComboBox()
-        for name, col in ACCENTS.items():
-            self.accent.addItem(tr(name), col)
-        self.accent.setCurrentIndex(max(0, self.accent.findData(settings.value("accent", "#7c5cff"))))
-        form.addRow(tr("Kolor akcentu"), self.accent)
-        self.autosave = QSpinBox()
-        self.autosave.setRange(0, 60)
-        self.autosave.setSuffix(" min")
-        self.autosave.setValue(int(settings.value("autosave_min", 2)))
-        form.addRow(tr("Autozapis co (0 = wył.)"), self.autosave)
-        self.snap = QCheckBox(tr("Przyciąganie do krawędzi i środków"))
-        self.snap.setChecked(settings.value("snap", True) in (True, "true"))
-        form.addRow("", self.snap)
-        self.rulers = QCheckBox(tr("Pokaż linijki"))
-        self.rulers.setChecked(settings.value("rulers", True) in (True, "true"))
-        form.addRow("", self.rulers)
-        self.video_limit = QSpinBox()
-        self.video_limit.setRange(0, 100_000)
-        self.video_limit.setSingleStep(50)
-        self.video_limit.setSuffix(" MB")
-        self.video_limit.setSpecialValueText(tr("bez limitu"))
-        self.video_limit.setValue(int(float(settings.value("video/limit_mb", 0) or 0)))
-        self.video_limit.setToolTip(tr("Domyślny limit rozmiaru pliku przy eksporcie wideo (0 = bez limitu). "
-                                       "Można go zmienić w oknie eksportu."))
-        form.addRow(tr("Eksport wideo – limit rozmiaru"), self.video_limit)
-        lay.addLayout(form)
-        lay.addWidget(self._video_box(settings))
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
-
-    # ---------------------------------------------------------------- Tryb Wideo (etap 10)
-    def _workspace(self):
-        par = self.parent()
-        return getattr(par, "video", None) if par is not None else None
-
-    def _video_box(self, settings) -> QWidget:
-        """Pliki podglądowe (proxy) i ocena sprzętu."""
-        from PySide6.QtWidgets import QGroupBox
-        from studio_hd.ui.tips import set_tip
-        from studio_hd.ui.video.proxy_jobs import HwCheckJob, hw_result, proxy_limit_gb, proxy_mode
-        from studio_hd.video import proxy as P
-        box = QGroupBox(tr("Tryb Wideo – podgląd i sprzęt"))
-        f = QFormLayout(box)
-        self.proxy_mode = QComboBox()
-        for m in P.MODES:
-            self.proxy_mode.addItem(tr(P.MODE_LABELS[m]), m)
-        self.proxy_mode.setCurrentIndex(max(0, self.proxy_mode.findData(proxy_mode(settings))))
-        set_tip(self.proxy_mode, "Pliki podglądowe")
-        f.addRow(tr("Pliki podglądowe (proxy)"), self.proxy_mode)
-        row = QHBoxLayout()
-        self.proxy_limit = QSpinBox()
-        self.proxy_limit.setRange(1, 2000)
-        self.proxy_limit.setSuffix(" GB")
-        self.proxy_limit.setValue(int(round(proxy_limit_gb(settings))))
-        set_tip(self.proxy_limit, "Limit cache plików podglądowych")
-        row.addWidget(self.proxy_limit)
-        self.cache_label = QLabel()
-        self.cache_label.setStyleSheet("color:#9a9aab;")
-        row.addWidget(self.cache_label, 1)
-        self.b_clear_cache = QPushButton(icon("trash"), tr("Wyczyść cache"))
-        set_tip(self.b_clear_cache, "Wyczyść cache plików podglądowych")
-        self.b_clear_cache.clicked.connect(self._clear_proxy_cache)
-        row.addWidget(self.b_clear_cache)
-        f.addRow(tr("Limit cache"), row)
-        self.hw_label = QLabel()
-        self.hw_label.setWordWrap(True)
-        self.hw_label.setMinimumWidth(380)
-        self.b_hwcheck = QPushButton(tr("Oceń ponownie"))
-        set_tip(self.b_hwcheck, "Oceń sprzęt ponownie")
-        self.b_hwcheck.clicked.connect(self._rerun_hwcheck)
-        hw_row = QVBoxLayout()
-        hw_row.addWidget(self.hw_label)
-        hw_row.addWidget(self.b_hwcheck, 0, Qt.AlignmentFlag.AlignLeft)
-        f.addRow(tr("Ocena sprzętu"), hw_row)
-        self.hwjob = HwCheckJob(settings, self)
-        self.hwjob.stage.connect(lambda text, frac: self.hw_label.setText(f"{tr(text)}  {int(100 * frac)} %"))
-        self.hwjob.finished.connect(self._hw_finished)
-        self._update_cache_label()
-        self._show_hw(hw_result(settings))
-        return box
-
-    def _update_cache_label(self) -> None:
-        from studio_hd.video import proxy as P
-        n = P.cache_size()
-        self.cache_label.setText(tr("zajęte: {size}").format(
-            size=f"{n / 1024 ** 3:.1f} GB".replace(".", ",") if n >= 1024 ** 3 else f"{n / 1024 ** 2:.0f} MB"))
-
-    def _clear_proxy_cache(self) -> None:
-        from studio_hd.video import proxy as P
-        ws = self._workspace()
-        done, skipped = ws.clear_proxy_cache() if ws is not None else P.clear()
-        self._update_cache_label()
-        msg = tr("Usunięto plików podglądowych: {n}.").format(n=done)
-        if skipped:
-            msg += " " + tr("Pominięte (w użyciu): {n}.").format(n=skipped)
-        self.cache_label.setToolTip(msg)
-        self.cache_label.setText(self.cache_label.text() + "  ·  " + msg)
-
-    def _show_hw(self, res) -> None:
-        from studio_hd.video import hwcheck as HW
-        self.hw_label.setText(HW.summary(res))
-
-    def _rerun_hwcheck(self) -> None:
-        from studio_hd.video import export as E
-        E.reset_encoder_state()                       # np. nowe sterowniki – zawodne kodery próbujemy znowu
-        if self.hwjob.start():
-            self.b_hwcheck.setEnabled(False)
-            self.hw_label.setText(tr("Ocena w toku…"))
-
-    def _hw_finished(self, res) -> None:
-        self.b_hwcheck.setEnabled(True)
-        self._show_hw(res)
-        ws = self._workspace()
-        if ws is not None and res:
-            ws._apply_hw_defaults(res)
-            ws.proxies.evaluate()
-
-    def done(self, r):
-        if getattr(self, "hwjob", None) is not None:
-            self.hwjob.stop()
-        super().done(r)
-
-    def apply(self):
-        s = self.settings
-        s.setValue("language", self.lang.currentData())
-        s.setValue("accent", self.accent.currentData())
-        s.setValue("autosave_min", self.autosave.value())
-        s.setValue("snap", self.snap.isChecked())
-        s.setValue("rulers", self.rulers.isChecked())
-        s.setValue("video/limit_mb", self.video_limit.value())
-        s.setValue("video/proxy_mode", self.proxy_mode.currentData())
-        s.setValue("video/proxy_cache_gb", self.proxy_limit.value())
-
-
 # ---------------------------------------------------------------- batch tools
 class BatchToolsDialog(QDialog):
     def __init__(self, parent=None):
@@ -1042,3 +893,11 @@ def render_emoji(e: str, size: int = 512) -> QImage:
     p.drawText(QRectF(0, 0, size, size), Qt.AlignmentFlag.AlignCenter, e)
     p.end()
     return img
+
+
+def __getattr__(name):
+    """Zgodność: okno Ustawień przeniesione do ``ui/settings_dialog.py`` (etap 17)."""
+    if name == "SettingsDialog":
+        from studio_hd.ui.settings_dialog import SettingsDialog
+        return SettingsDialog
+    raise AttributeError(name)

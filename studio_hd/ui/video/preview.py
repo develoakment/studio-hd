@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QToolButton, QWidget
 
 from studio_hd.i18n import tr
+from studio_hd.ui import theme as _theme
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.video.timeline import ticks_to_timecode
@@ -25,6 +26,7 @@ class PreviewWidget(QWidget):
         self.aspect = 16 / 9
         self.overlay = None                      # funkcja(painter) – uchwyty edycji klipów (PreviewEditor)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        _theme.notifier.changed.connect(self.update)
 
     def set_aspect(self, w: int, h: int) -> None:
         self.aspect = w / max(1, h)
@@ -42,7 +44,7 @@ class PreviewWidget(QWidget):
 
     def paintEvent(self, _e):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#101014"))
+        p.fillRect(self.rect(), QColor(_theme.current().preview_bg))
         r = self.frame_rect()
         p.fillRect(r, QColor("black"))
         if self.image is not None and not self.image.isNull():
@@ -95,9 +97,9 @@ class TransportBar(QWidget):
         lay.setContentsMargins(8, 4, 8, 4)
         lay.setSpacing(4)
         self.time_label = QLabel("00:00:00:00")
-        self.time_label.setStyleSheet("font-family: Consolas, monospace; font-size: 13px; color: #e7e7ee;")
+        self.time_label.setObjectName("TimeLabel")             # wygląd w theme.qss (etap 17)
         self.dur_label = QLabel("/ 00:00:00:00")
-        self.dur_label.setStyleSheet("font-family: Consolas, monospace; font-size: 12px; color: #9a9aab;")
+        self.dur_label.setObjectName("DurLabel")
         lay.addWidget(self.time_label)
         lay.addWidget(self.dur_label)
         lay.addStretch(1)

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QHBoxLayout, QLabel, Q
 from studio_hd.core.assets_db import IMAGE_EXT, KINDS, Asset
 from studio_hd.i18n import tr
 from studio_hd.ui.asset_browser import AssetGrid, AssetView, reveal_in_explorer
+from studio_hd.ui import theme as _theme
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.fx_browser import Tile, TilePanel
@@ -46,6 +47,9 @@ def _grid(icon_size: QSize) -> QSize:
 
 
 # ---------------------------------------------------------------- strona z kategoriami
+
+_th = _theme.current
+
 
 class LibraryPage(QWidget):
     """Kategorie po lewej + pasek (Importuj, Szukaj, rozmiar kafelków) + treść. Treść ma ``apply_filter(kat,
@@ -94,7 +98,7 @@ class LibraryPage(QWidget):
             bar.addWidget(self.import_btn)
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Szukaj…"))
-        act = self.search.addAction(icon("search", "#9a9aab"), QLineEdit.ActionPosition.LeadingPosition)
+        act = self.search.addAction(icon("search", "dim"), QLineEdit.ActionPosition.LeadingPosition)
         set_tip(act, "Szukaj w bibliotece")
         act.triggered.connect(lambda: self.search.setFocus())
         self.search.setClearButtonEnabled(True)
@@ -284,9 +288,10 @@ class AudioPreview(QObject):
 
 # ---------------------------------------------------------------- kafelki assetów
 
-def _canvas(w: int, h: int, color: str = "#2c2c36") -> QPixmap:
+def _canvas(w: int, h: int, color: str | None = None) -> QPixmap:
+    """Tło kafelka – domyślnie kolor kafelków bieżącego motywu (etap 17)."""
     pm = QPixmap(w, h)
-    pm.fill(QColor(color))
+    pm.fill(QColor(color or _th().tile))
     return pm
 
 
@@ -507,21 +512,21 @@ class VideoAssetView(AssetView):
     # -------------------------------------------------------- kafelki
     def _special_icon(self, name: str, line1: str, line2: str = "", badge: str = "") -> QIcon:
         cw, ch = self.CANVAS
-        pm = _canvas(cw, ch, "#25252e")
+        pm = _canvas(cw, ch, _th().tile2)
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.drawPixmap(QRect((cw - 52) // 2, 22, 52, 52), pixmap(name, "#b9b9c8", 52))
+        p.drawPixmap(QRect((cw - 52) // 2, 22, 52, 52), pixmap(name, "#b9b9c8" if _th().dark else _th().icon_dim, 52))
         f = QFont("Segoe UI")
         f.setPixelSize(19)
         f.setBold(True)
         p.setFont(f)
-        p.setPen(QColor("#e7e7ee"))
+        p.setPen(QColor(_th().text))
         p.drawText(QRect(8, 82, cw - 16, 26), Qt.AlignmentFlag.AlignCenter, line1)
         if line2:
             f.setBold(False)
             f.setPixelSize(16)
             p.setFont(f)
-            p.setPen(QColor("#9a9aab"))
+            p.setPen(QColor(_th().text_dim))
             p.drawText(QRect(8, 108, cw - 16, 22), Qt.AlignmentFlag.AlignCenter, line2)
         if badge:
             _badge_text(p, cw, ch, badge)
@@ -582,7 +587,7 @@ class VideoAssetView(AssetView):
             li.setFlags(li.flags() & ~Qt.ItemFlag.ItemIsDragEnabled)
             why = tr("bieżąca sekwencja") if s is cur else tr("pusta") if s.duration <= 0 else \
                 tr("zawiera bieżącą sekwencję")
-            li.setForeground(QColor("#6b6b78"))
+            li.setForeground(QColor("#6b6b78" if _th().dark else _th().menu_disabled))
             li.setToolTip(f"{s.name}\n" + tr("Nie można wstawić") + f" ({why})")
         else:
             li.setToolTip(f"{s.name}\n" + tr("Przeciągnij na oś czasu albo kliknij dwukrotnie, aby wstawić jako "
@@ -591,7 +596,7 @@ class VideoAssetView(AssetView):
 
     def _shape_item(self, kind: str, label: str) -> QListWidgetItem:
         cw, ch = self.CANVAS
-        pm = _canvas(cw, ch, "#25252e")
+        pm = _canvas(cw, ch, _th().tile2)
         try:
             from studio_hd.canvas.items.shape import shape_path
             w, h = (100, 34) if kind in ("arrow", "double_arrow", "line") else (100, 100)
@@ -606,7 +611,7 @@ class VideoAssetView(AssetView):
             p.drawPath(path)
             p.end()
         except Exception:  # noqa: BLE001 – miniatura to tylko podpowiedź
-            pm = _canvas(cw, ch, "#25252e")
+            pm = _canvas(cw, ch, _th().tile2)
         li = QListWidgetItem(QIcon(pm), tr(label))
         li.setData(Qt.ItemDataRole.UserRole, f"shape:{kind}")
         li.setToolTip(tr(label) + "\n" + tr("Przeciągnij na oś czasu albo kliknij dwukrotnie – kształt jako klip "
@@ -860,7 +865,7 @@ class VideoLibraryPanel(QWidget):
         lay.addLayout(row)
         line = QWidget()
         line.setFixedHeight(1)
-        line.setStyleSheet("background:#34343f;")
+        line.setObjectName("Line")
         lay.addWidget(line)
         lay.addWidget(self.stack, 1)
         self._refresh_timer = QTimer(self)
@@ -941,7 +946,7 @@ class PropertiesPage(QWidget):
         lay.addWidget(inspector, 1)
         line = QWidget()
         line.setFixedHeight(1)
-        line.setStyleSheet("background:#34343f;")
+        line.setObjectName("Line")
         lay.addWidget(line)
         foot = QHBoxLayout()
         foot.setContentsMargins(8, 6, 8, 8)

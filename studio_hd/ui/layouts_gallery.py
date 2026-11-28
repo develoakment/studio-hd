@@ -38,7 +38,8 @@ def layout_icon(layout: dict, w: int = 220) -> QIcon:
             p.restore()
     p.end()
     pm = QPixmap(w, w)
-    pm.fill(QColor("#23232b"))
+    from studio_hd.ui.theme import current
+    pm.fill(QColor(current().bg2))
     pp = QPainter(pm)
     pix = QPixmap.fromImage(img)
     pp.drawPixmap((w - pix.width()) // 2, (w - pix.height()) // 2, pix)

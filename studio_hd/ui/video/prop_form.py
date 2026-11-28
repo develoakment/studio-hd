@@ -15,7 +15,6 @@ from studio_hd.ui.tips import set_tip
 from studio_hd.video import audiofx as AFX
 
 LABEL_W = 118                    # kolumna etykiet formularza
-DIM = "#9a9aab"
 
 
 def spin(mn: float, mx: float, step: float = 1.0, decimals: int = 0, suffix: str = "") -> QDoubleSpinBox:
@@ -31,7 +30,7 @@ def spin(mn: float, mx: float, step: float = 1.0, decimals: int = 0, suffix: str
 def hint(text: str) -> QLabel:
     lab = QLabel(text)
     lab.setWordWrap(True)
-    lab.setStyleSheet(f"color:{DIM};")
+    lab.setObjectName("Dim")
     return lab
 
 
@@ -78,7 +77,7 @@ class PropForm(QWidget):
         hl.addWidget(lab)
         line = QWidget()
         line.setFixedHeight(1)
-        line.setStyleSheet("background:#34343f;")
+        line.setObjectName("Line")
         line.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         hl.addWidget(line, 1)
         self.grid.addWidget(head, self.row_n, 0, 1, 2 * self.columns)
@@ -92,7 +91,7 @@ class PropForm(QWidget):
             return None
         lab = QLabel(text)
         lab.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        lab.setStyleSheet(f"color:{DIM};")
+        lab.setObjectName("Dim")
         return lab
 
     def row(self, label: str, w) -> QWidget:
@@ -162,7 +161,7 @@ class PanDial(QWidget):
         row.setSpacing(2)
         left, right = QLabel(tr("L")), QLabel(tr("P"))
         for lab in (left, right):
-            lab.setStyleSheet(f"color:{DIM};")
+            lab.setObjectName("Dim")
         self.dial = _Dial()
         self.dial.setRange(-100, 100)
         self.dial.setNotchesVisible(True)
@@ -327,7 +326,7 @@ class SpeedSlider(QWidget):
         lay.addWidget(QLabel(tr("Szybciej")))
         lay.addWidget(self.spin)
         for i in (0, 2):
-            lay.itemAt(i).widget().setStyleSheet(f"color:{DIM};")
+            lay.itemAt(i).widget().setObjectName("Dim")
         self._block = False
         self.slider.valueChanged.connect(self._from_slider)
         self.slider.sliderReleased.connect(lambda: self.value_changed.emit(self.spin.value()))

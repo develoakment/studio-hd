@@ -33,7 +33,9 @@ from PySide6.QtWidgets import QApplication, QGridLayout, QMenu, QScrollBar, QToo
 from studio_hd.canvas.view import ASSET_MIME
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import pixmap
-from studio_hd.ui.theme import BG, BG2, BG3, BORDER, TEXT, TEXT_DIM
+from studio_hd.ui import theme as _theme
+
+_th = _theme.current
 from studio_hd.ui.video.fx_browser import FX_MIME, decode as decode_fx, decode_items
 from studio_hd.ui.video.visuals import MediaVisuals
 from studio_hd.video import audiofx as AFX
@@ -202,6 +204,7 @@ class TimelineCanvas(QWidget):
         self._auto.setInterval(30)
         self._auto.timeout.connect(self._auto_scroll)
         self._pix: dict[tuple, object] = {}
+        _theme.notifier.changed.connect(self._theme_changed)     # etap 17: kolory osi z motywu
         self._font = QFont(self.font())
         self._font.setPixelSize(11)
         self._small = QFont(self.font())
@@ -1296,6 +1299,10 @@ class TimelineCanvas(QWidget):
             self.media_dropped.emit(payload, t, target)
 
     # ------------------------------------------------------------------ rysowanie
+    def _theme_changed(self) -> None:
+        self._pix.clear()
+        self.update()
+
     def _icon(self, name: str, color: str, size: int = 15):
         key = (name, color, size)
         pm = self._pix.get(key)
@@ -1306,12 +1313,12 @@ class TimelineCanvas(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         w, h = self.width(), self.height()
-        p.fillRect(self.rect(), QColor(BG))
+        p.fillRect(self.rect(), QColor(_th().timeline_bg))
         self._header_hits, self._marker_hits, self._kf_hits, self._vol_hits = [], [], [], []
         self._trans_hits = []
         self._missing: dict[str, bool] = {}       # stan plików liczony raz na rysowanie (stat na dysku)
         if self.seq is None:
-            p.setPen(QColor(TEXT_DIM))
+            p.setPen(QColor(_th().text_dim))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("Brak sekwencji"))
             return
         accent = QApplication.palette().highlight().color()
@@ -1322,8 +1329,8 @@ class TimelineCanvas(QWidget):
             y = self.row_y(row)
             if y > h or y + row.h < RULER_H:
                 continue
-            p.fillRect(HEADER_W, y, w - HEADER_W, row.h, QColor(BG2 if i % 2 else "#1f1f26"))
-            p.fillRect(HEADER_W, y + row.h - 1, w - HEADER_W, 1, QColor(BORDER))
+            p.fillRect(HEADER_W, y, w - HEADER_W, row.h, QColor(_th().lane if i % 2 else _th().lane_alt))
+            p.fillRect(HEADER_W, y + row.h - 1, w - HEADER_W, 1, QColor(_th().grid))
             for c in row.track.clips:
                 x0, x1 = self.t_to_x(c.start), self.t_to_x(c.end)
                 if x1 < HEADER_W or x0 > w:
@@ -1336,7 +1343,7 @@ class TimelineCanvas(QWidget):
         self._paint_drop_hints(p, rows, w, accent)
         if rows and self.seq.tracks_of("audio"):
             ay = self.row_y(next(r for r in rows if r.track.kind == "audio")) - GAP_H
-            p.fillRect(HEADER_W, ay, w - HEADER_W, GAP_H, QColor(BG))
+            p.fillRect(HEADER_W, ay, w - HEADER_W, GAP_H, QColor(_th().timeline_bg))
         self._paint_range(p, RULER_H, h, accent, 28)
         if self._snap_line is not None:
             x = self.t_to_x(self._snap_line)
@@ -1395,7 +1402,7 @@ class TimelineCanvas(QWidget):
             c = QColor(accent)
             c.setAlpha(70 if active else 18)
             p.fillRect(band, c)
-            p.setPen(QColor(TEXT) if active else QColor(TEXT_DIM))
+            p.setPen(QColor(_th().text) if active else QColor(_th().text_dim))
             p.setFont(self._small)
             p.drawText(band.adjusted(10, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                        tr("Nowa ścieżka") if active else tr("Przeciągnij tutaj – nowa ścieżka"))
@@ -1691,18 +1698,18 @@ class TimelineCanvas(QWidget):
     def _paint_headers(self, p: QPainter, rows: list[Row], h: int, accent: QColor) -> None:
         p.save()
         p.setClipRect(0, RULER_H, HEADER_W, h - RULER_H)
-        p.fillRect(0, RULER_H, HEADER_W, h - RULER_H, QColor(BG))
+        p.fillRect(0, RULER_H, HEADER_W, h - RULER_H, QColor(_th().timeline_bg))
         p.setFont(self._font)
         for row in rows:
             y = self.row_y(row)
             if y > h or y + row.h < RULER_H:
                 continue
             r = QRectF(0, y, HEADER_W - 1, row.h - 1)
-            p.fillRect(r, QColor(BG3 if row.track.kind != "audio" else BG2))
+            p.fillRect(r, QColor(_th().track_header if row.track.kind != "audio" else _th().track_header_audio))
             ghost = row.track.uid == self.ghost
             p.fillRect(QRectF(0, y, 3, row.h - 1), accent if ghost else
                        QColor(CLIP_COLORS["audio" if row.track.kind == "audio" else "video"]))
-            p.setPen(accent if ghost else QColor(TEXT))
+            p.setPen(accent if ghost else QColor(_th().text))
             name = tr("Nowa ścieżka") if ghost else track_label(self.seq, row.track)
             p.drawText(QRectF(10, y + 4, HEADER_W - 26, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                        QFontMetrics(self._font).elidedText(name, Qt.TextElideMode.ElideRight, HEADER_W - 26))
@@ -1714,7 +1721,7 @@ class TimelineCanvas(QWidget):
                 if attr == "solo":               # „S” jak w mikserach: żółte, gdy włączone
                     if val:
                         p.fillRect(br, QColor("#ffd43b"))
-                    p.setPen(QColor("#1a1a1f") if val else QColor(TEXT_DIM))
+                    p.setPen(QColor("#1a1a1f") if val else QColor(_th().text_dim))
                     f = QFont(self._font)
                     f.setBold(True)
                     p.setFont(f)
@@ -1723,9 +1730,10 @@ class TimelineCanvas(QWidget):
                 else:
                     if attr in ("hidden", "muted", "locked"):
                         name = off_icon if val else on_icon
-                        color = "#ff8787" if (val and attr != "locked") else ("#ffd43b" if val else TEXT_DIM)
+                        color = "#ff8787" if (val and attr != "locked") else ("#ffd43b" if val else _th().text_dim)
                     else:                        # głos / muzyka: podświetlone, gdy włączone
-                        name, color = on_icon, (accent.name() if val else "#5c5f66")
+                        name, color = on_icon, (accent.name() if val else
+                                                ("#5c5f66" if _th().key == "dark" else _th().menu_disabled))
                     if val and attr in ("voice", "music"):
                         bg = QColor(accent)
                         bg.setAlpha(60)
@@ -1736,8 +1744,8 @@ class TimelineCanvas(QWidget):
             if row.track.kind == "audio":
                 self._paint_track_volume(p, row, y)
                 self._paint_meter(p, row, y)
-            p.fillRect(QRectF(0, y + row.h - 1, HEADER_W, 1), QColor(BORDER))
-        p.fillRect(HEADER_W - 1, RULER_H, 1, h - RULER_H, QColor(BORDER))
+            p.fillRect(QRectF(0, y + row.h - 1, HEADER_W, 1), QColor(_th().border))
+        p.fillRect(HEADER_W - 1, RULER_H, 1, h - RULER_H, QColor(_th().border))
         p.restore()
 
     def _paint_track_volume(self, p: QPainter, row: Row, y: int) -> None:
@@ -1746,17 +1754,17 @@ class TimelineCanvas(QWidget):
         cy = y + 27
         r = QRectF(x0, cy - 4, x1 - x0, 8)
         f = db_frac(row.track.volume)
-        p.fillRect(QRectF(x0, cy - 1.5, x1 - x0, 3), QColor(BORDER))
+        p.fillRect(QRectF(x0, cy - 1.5, x1 - x0, 3), QColor(_th().border))
         p.fillRect(QRectF(x0, cy - 1.5, (x1 - x0) * f, 3), QColor("#2f9e44"))
         zx = x0 + (x1 - x0) * db_frac(1.0)                 # kreska 0 dB
-        p.fillRect(QRectF(zx, cy - 4, 1, 8), QColor(TEXT_DIM))
+        p.fillRect(QRectF(zx, cy - 4, 1, 8), QColor(_th().text_dim))
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setPen(QPen(QColor(0, 0, 0, 160), 1))
         p.setBrush(QColor("white"))
         p.drawEllipse(QPointF(x0 + (x1 - x0) * f, cy), 4.5, 4.5)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         p.setFont(self._small)
-        p.setPen(QColor(TEXT_DIM))
+        p.setPen(QColor(_th().text_dim))
         p.drawText(QRectF(x1 + 6, cy - 8, HEADER_W - METER_W - 10 - x1 - 6, 16),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, AFX.format_db(row.track.volume))
         p.setFont(self._font)
@@ -1798,12 +1806,12 @@ class TimelineCanvas(QWidget):
         return alive
 
     def _paint_ruler(self, p: QPainter, w: int, accent: QColor) -> None:
-        p.fillRect(0, 0, w, RULER_H, QColor(BG2))
-        p.fillRect(0, RULER_H - 1, w, 1, QColor(BORDER))
+        p.fillRect(0, 0, w, RULER_H, QColor(_th().ruler_bg))
+        p.fillRect(0, RULER_H - 1, w, 1, QColor(_th().border))
         fps = float(self.seq.fps)
         # timecode głowicy w rogu
         p.setFont(self._font)
-        p.setPen(QColor(TEXT))
+        p.setPen(QColor(_th().text))
         p.drawText(QRectF(8, 0, HEADER_W - 12, RULER_H), Qt.AlignmentFlag.AlignVCenter,
                    format_ruler(ticks_to_s(self.playhead), fps, True))
         p.save()
@@ -1813,7 +1821,7 @@ class TimelineCanvas(QWidget):
         minor = step / (5 if not frames or step * fps >= 5 else max(1, int(step * fps)))
         t0 = self.scroll_x / self.pps
         t1 = t0 + self.viewport_w() / self.pps
-        p.setPen(QColor(TEXT_DIM))
+        p.setPen(QColor(_th().text_dim))
         p.setFont(self._small)
         k = math.floor(t0 / minor)
         while k * minor <= t1 + minor:

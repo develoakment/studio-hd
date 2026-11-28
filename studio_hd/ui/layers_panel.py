@@ -20,7 +20,7 @@ class _Row(QWidget):
         lay.setContentsMargins(4, 1, 2, 1)
         lay.setSpacing(6)
         ic = QLabel()
-        ic.setPixmap(pixmap(TYPE_ICONS.get(type(item), "rect"), "#9a9aab", 16))
+        ic.setPixmap(pixmap(TYPE_ICONS.get(type(item), "rect"), "dim", 16))
         lay.addWidget(ic)
         name = QLabel(item.display_name())
         name.setStyleSheet("background:transparent;")
@@ -32,7 +32,7 @@ class _Row(QWidget):
             lay.addWidget(tag)
         eye = QToolButton()
         eye.setIcon(icon("eye" if item.props.get("visible", True) else "eye_off",
-                         "#c8c8d2" if item.props.get("visible", True) else "#5d5d6b"))
+                         "text" if item.props.get("visible", True) else "#5d5d6b"))
         eye.setIconSize(QSize(15, 15))
         eye.setToolTip(tr("Pokaż / ukryj"))
         eye.clicked.connect(lambda: panel.toggle(item, "visible"))

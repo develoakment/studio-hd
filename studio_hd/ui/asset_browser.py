@@ -22,6 +22,7 @@ from studio_hd.core.assets_db import (AUDIO_KINDS, DATA_KINDS, IMAGE_EXT, IMAGE_
 from studio_hd.core.fonts import FONT_EXT, FONT_FORMATS, UNSUPPORTED_FONTS, font_filter_string
 from studio_hd.i18n import tr
 from studio_hd.core.imaging import pil_to_qimage
+from studio_hd.ui import theme as _theme
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.video.media import AUDIO_EXT, MEDIA_EXT, VIDEO_EXT, MediaCache, format_duration, load_strip
 from studio_hd.ui.progress import Progress
@@ -29,6 +30,7 @@ from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import ColorButton, hint
 
 _icon_cache: dict[tuple[int, float], QIcon] = {}
+_th = _theme.current
 _font_ids: dict[str, int] = {}          # ścieżka pliku -> id w QFontDatabase
 BIG_FILE = 8 * 1024 * 1024              # od tego rozmiaru okno postępu pojawia się od razu
 
@@ -68,17 +70,17 @@ def supported_formats_text() -> str:
 
 def _font_icon(family: str) -> QIcon:
     pm = QPixmap(200, 150)
-    pm.fill(QColor("#2c2c36"))
+    pm.fill(QColor(_th().tile))
     p = QPainter(pm)
     f = QFont(family)
     f.setPixelSize(64)
     p.setFont(f)
-    p.setPen(QColor("#ffffff"))
+    p.setPen(QColor(_th().tile_text))
     p.drawText(pm.rect().adjusted(0, -12, 0, 0), Qt.AlignmentFlag.AlignCenter, "Aa")
     f2 = QFont("Segoe UI")
     f2.setPixelSize(16)
     p.setFont(f2)
-    p.setPen(QColor("#9a9aab"))
+    p.setPen(QColor(_th().text_dim))
     p.drawText(pm.rect().adjusted(6, 0, -6, -8), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter, family[:20])
     p.end()
     return QIcon(pm)
@@ -86,7 +88,7 @@ def _font_icon(family: str) -> QIcon:
 
 def _palette_icon(colors: list[str]) -> QIcon:
     pm = QPixmap(200, 150)
-    pm.fill(QColor("#2c2c36"))
+    pm.fill(QColor(_th().tile))
     p = QPainter(pm)
     n = max(1, len(colors))
     w = 200 / n
@@ -99,7 +101,7 @@ def _palette_icon(colors: list[str]) -> QIcon:
 def _style_icon(style: dict) -> QIcon:
     from studio_hd.canvas.items import TextItem
     pm = QPixmap(200, 150)
-    pm.fill(QColor("#2c2c36"))
+    pm.fill(QColor(_th().tile))
     t = TextItem({**style, "text": "Abc", "font_size": 64, "box_width": 0})
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -399,6 +401,7 @@ class AssetView(QWidget):
         self._lib_timer.timeout.connect(self._reload)
         self.lib_changed.connect(self._lib_timer.start)
         self._notify = self.lib_changed.emit
+        _theme.notifier.changed.connect(self._theme_changed)     # etap 17: kafelki w barwach motywu
         if library is not None:                  # widok bez biblioteki (narzędzia pomiarowe) – same kafelki specjalne
             library.subscribe(self._notify)
             self.destroyed.connect(lambda *_a, lib=library, fn=self._notify: lib.unsubscribe(fn))
@@ -421,6 +424,10 @@ class AssetView(QWidget):
         self._stale = False
         self.refresh_collections()
         self.refresh()
+
+    def _theme_changed(self) -> None:
+        _icon_cache.clear()
+        self._reload()
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
@@ -491,7 +498,7 @@ class AssetView(QWidget):
             if tp:
                 src = QPixmap(tp)
                 pm = QPixmap(cw, ch)
-                pm.fill(QColor("#2c2c36"))
+                pm.fill(QColor(_th().tile))
                 p = QPainter(pm)
                 p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                 sc = src.scaled(cw, ch, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -502,10 +509,10 @@ class AssetView(QWidget):
                 ic = QIcon(pm)
             elif a.is_media:
                 pm = QPixmap(cw, ch)
-                pm.fill(QColor("#2c2c36"))
+                pm.fill(QColor(_th().tile))
                 p = QPainter(pm)
                 p.drawPixmap(QRect((cw - 56) // 2, (ch - 56) // 2 - 10, 56, 56),
-                             pixmap("film" if a.kind == "video" else "music", "#9a9aab", 56))
+                             pixmap("film" if a.kind == "video" else "music", "dim", 56))
                 p.end()
                 _media_badge(pm, a)
                 ic = QIcon(pm)
@@ -920,7 +927,7 @@ class AssetBrowser(AssetView):
         row = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Szukaj… (nazwa, #tag)"))
-        search_act = self.search.addAction(icon("search", "#9a9aab"), QLineEdit.ActionPosition.LeadingPosition)
+        search_act = self.search.addAction(icon("search", "dim"), QLineEdit.ActionPosition.LeadingPosition)
         set_tip(search_act, "Szukaj w bibliotece")
         search_act.triggered.connect(lambda: self.search.setFocus())
         self.search.setClearButtonEnabled(True)

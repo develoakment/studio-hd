@@ -212,7 +212,9 @@ class ArtboardScene(QGraphicsScene):
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
         if self.no_background:
             return
-        painter.fillRect(rect, QColor("#17171c"))
+        from studio_hd.ui.theme import current as _theme
+        th = _theme()
+        painter.fillRect(rect, QColor(th.canvas_bg))
         ab = self.artboard_rect()
         if not self.exporting:
             # cień artboardu
@@ -223,8 +225,8 @@ class ArtboardScene(QGraphicsScene):
             s = 16
             painter.save()
             painter.setClipRect(ab)
-            painter.fillRect(ab, QColor("#3a3a40"))
-            c2 = QColor("#2c2c31")
+            painter.fillRect(ab, QColor(th.checker[0]))
+            c2 = QColor(th.checker[1])
             x0 = int(max(ab.left(), rect.left()) // s * s)
             y0 = int(max(ab.top(), rect.top()) // s * s)
             for y in range(y0, int(min(ab.bottom(), rect.bottom())) + s, s):
@@ -240,7 +242,9 @@ class ArtboardScene(QGraphicsScene):
             return
         ab = self.artboard_rect()
         # przyciemnienie obszaru poza artboardem (wizualne przycięcie)
-        dim = QColor(23, 23, 28, 200)
+        from studio_hd.ui.theme import current as _theme
+        dim = QColor(_theme().canvas_bg)                 # kolor tła płótna z motywu (etap 17)
+        dim.setAlpha(200)
         sr = self.sceneRect()
         painter.fillRect(QRectF(sr.left(), sr.top(), sr.width(), ab.top() - sr.top()), dim)
         painter.fillRect(QRectF(sr.left(), ab.bottom(), sr.width(), sr.bottom() - ab.bottom()), dim)

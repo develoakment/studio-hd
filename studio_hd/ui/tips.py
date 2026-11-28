@@ -118,7 +118,28 @@ TIPS: dict[str, str] = {
     "Usuń tło zaznaczonego obrazu (AI)": "Automatycznie wycina tło zaznaczonego obrazu (np. zostawia samą osobę).",
     "Lupa – powiększenie fragmentu": "Tworzy powiększony wycinek obrazu w okrągłej ramce – do pokazania detalu.",
     "Wyciągnij paletę z obrazu": "Dodaje najważniejsze kolory zaznaczonego obrazu do palety projektu.",
-    "Ustawienia": "Język, kolor akcentu, autozapis i inne ustawienia programu.",
+    "Ustawienia": "Ustawienia programu: język, autozapis, motyw wyglądu i kolor akcentu, płótno Grafiki, Tryb "
+                  "Wideo, podgląd i sprzęt, biblioteka.",
+    # --- okno Ustawień (etap 17)
+    "Język interfejsu": "Język menu, przycisków i podpowiedzi. Zmiana działa po ponownym uruchomieniu programu.",
+    "Autozapis": "Co ile minut zapisywać kopię otwartego projektu (0 = wyłączony). Po awarii program zaproponuje "
+                 "jej odzyskanie.",
+    "Pokazuj okno powitalne przy starcie": "Wyłączone: program od razu otwiera nowy projekt w ostatnio używanym "
+                                           "trybie (Grafika albo Wideo).",
+    "Motyw wyglądu": "Kolory okien, paneli, osi czasu i tła płótna. Zmianę widać od razu.",
+    "Kolor akcentu": "Kolor zaznaczeń, aktywnych przycisków, suwaków i głównych przycisków.",
+    "Wielkość czcionki interfejsu": "Wielkość tekstu w menu, panelach i oknach programu.",
+    "Schemat skrótów": "Skróty klawiszowe Trybu Wideo jak w Filmorze albo jak w Camtasii (to samo co w menu "
+                       "Trybu Wideo).",
+    "Folder biblioteki": "Gdzie program przechowuje pliki dodane do biblioteki.",
+    "Otwórz folder biblioteki": "Otwiera folder biblioteki w Eksploratorze.",
+    "Folder danych programu": "Folder z biblioteką, layoutami, autozapisem, cache i logami programu.",
+    "Otwórz folder danych programu": "Otwiera folder danych programu w Eksploratorze.",
+    "Otwórz folder z logami": "Otwiera folder z logami i raportami błędów – przydatne przy zgłaszaniu problemu.",
+    "Kopiuj informacje o systemie": "Kopiuje do schowka wersję programu, system, biblioteki i stan koderów wideo – "
+                                    "do wklejenia w zgłoszeniu błędu.",
+    "Przywróć ustawienia domyślne": "Wraca do domyślnych wartości ustawień z tego okna. Lista ostatnich projektów, "
+                                    "układ okna i biblioteka zostają.",
     "Konwerter / kompresja obrazów": "Zmienia rozmiar i format oraz kompresuje wiele obrazów naraz.",
     "Skróty klawiszowe": "Pomoc: skróty trybu Grafika i Trybu Wideo (schemat Filmora i Camtasia) oraz pierwsze kroki "
                          "w Trybie Wideo.",
@@ -537,7 +558,8 @@ def _clean_title(text: str) -> str:
 def tip_html(title: str, desc: str, shortcut: str = "") -> str:
     head = f"<b>{html.escape(title)}</b>"
     if shortcut:
-        head += f"&nbsp;&nbsp;<span style='color:#9a9aab'>{html.escape(shortcut)}</span>"
+        from studio_hd.ui.theme import current
+        head += f"&nbsp;&nbsp;<span style='color:{current().text_dim}'>{html.escape(shortcut)}</span>"
     if not desc:
         return head
     body = html.escape(desc)

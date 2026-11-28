@@ -2,6 +2,25 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.0 – (w przygotowaniu)
+
+- Nowe okno **Ustawień** (Plik → Ustawienia…) w układzie jak w OBS: kategorie z ikonami po lewej (Ogólne, Wygląd,
+  Grafika, Tryb Wideo, Podgląd i sprzęt, Biblioteka, Zaawansowane), po prawej grupy ustawień, na dole OK / Anuluj /
+  Zastosuj. Okno pamięta ostatnią kategorię i rozmiar.
+- **Motywy wyglądu**: Ciemny (dotychczasowy), Grafitowy (neutralnie szary), Jasny i Wysoki kontrast – do wyboru na
+  kafelkach z miniaturą, razem z kolorem akcentu i wielkością czcionki interfejsu (12 / 13 / 14 px). Zmianę widać od
+  razu, bez ponownego uruchamiania; „Anuluj” przywraca poprzedni wygląd. Motyw obejmuje też oś czasu, nagłówki
+  ścieżek, linijki, tło płótna Grafiki, podgląd wideo, kafelki biblioteki i ikony (kolory klipów i znaczników się nie
+  zmieniają).
+- Kolor akcentu działa teraz także na przycisku „Eksportuj” i na linijkach / uchwytach płótna (wcześniej zawsze
+  fioletowe).
+- Ogólne: „Pokazuj okno powitalne przy starcie” – po wyłączeniu program od razu otwiera nowy projekt w ostatnio
+  używanym trybie (okno powitalne i tak pojawi się, gdy jest autozapis do odzyskania).
+- Tryb Wideo w Ustawieniach: schemat skrótów Filmora / Camtasia (zostaje też w menu Trybu Wideo), domyślna długość
+  przejścia, normalizacja głośności i limit rozmiaru pliku przy eksporcie.
+- Zaawansowane: folder danych programu, folder z logami, „Kopiuj informacje o systemie” (do zgłoszeń błędów) i
+  „Przywróć ustawienia domyślne…” (tylko ustawienia z okna – ostatnie projekty, układ okna i biblioteka zostają).
+
 ## 2.1.1 – 2026-11-27
 
 - Tryb Wideo: prawy przycisk na klipie na osi czasu nie wywraca już programu (błąd `SHD-E-F41586` w 2.1.0).

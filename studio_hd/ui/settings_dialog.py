@@ -1,0 +1,765 @@
+"""Okno Ustawień jak w OBS (etap 17): kategorie po lewej, przewijane strony z grupami, OK / Anuluj / Zastosuj.
+
+Nowe ustawienie dopisuje się w jednym miejscu: pole na właściwej stronie (``load`` / ``save``), domyślna wartość w
+``DEFAULTS``, podpowiedź w ``tips.TIPS``, tłumaczenie w ``i18n/en.json``. Rejestr stron: ``PAGES``.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
+                               QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
+                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+                               QScrollArea, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+
+from studio_hd.i18n import LANGUAGES, tr
+from studio_hd.ui import theme as T
+from studio_hd.ui.icons import icon
+from studio_hd.ui.tips import set_tip
+
+
+# ---------------------------------------------------------------- domyślne wartości („Przywróć domyślne”)
+def _defaults() -> dict:
+    from studio_hd.ui.video.keymap import DEFAULT_SCHEME
+    return {
+        "language": "pl", "autosave_min": 2, "start/show_dialog": True,
+        "theme": T.DEFAULT_THEME, "accent": T.DEFAULT_ACCENT, "ui/font_px": T.DEFAULT_FONT_PX,
+        "snap": True, "rulers": True,
+        "video/keymap": DEFAULT_SCHEME, "video/trans_dur": 0.5, "video/normalize": "1", "video/limit_mb": 0,
+        "video/proxy_mode": None, "video/proxy_cache_gb": None,     # None = wartość domyślna z proxy_jobs
+    }
+
+
+class _DefaultsView:
+    """Udaje QSettings z samymi wartościami domyślnymi – strony wczytują z niego „Przywróć domyślne”."""
+
+    def __init__(self):
+        self.d = _defaults()
+
+    def value(self, key, default=None, type=None):  # noqa: A002 - sygnatura jak QSettings.value
+        v = self.d.get(key)
+        return default if v is None else v
+
+
+def _bool(v) -> bool:
+    return v in (True, "true", "True", "1", 1)
+
+
+def show_start_dialog(settings) -> bool:
+    """Ogólne → „Pokazuj okno powitalne przy starcie” (domyślnie tak)."""
+    return _bool(settings.value("start/show_dialog", True))
+
+
+# ---------------------------------------------------------------- strona – baza
+class SettingsPage(QWidget):
+    """Strona okna Ustawień: grupy z formularzem. ``changed`` włącza „Zastosuj”."""
+
+    changed = Signal()
+    key = ""
+
+    def __init__(self, dlg: "SettingsDialog"):
+        super().__init__()
+        self.dlg = dlg
+        self.setObjectName("SettingsPageBody")
+        self._lay = QVBoxLayout(self)
+        self._lay.setContentsMargins(4, 0, 10, 8)
+        self._lay.setSpacing(10)
+        self.build()
+        self._lay.addStretch(1)
+
+    def build(self) -> None:
+        raise NotImplementedError
+
+    def group(self, title: str) -> QFormLayout:
+        box = QGroupBox(title)
+        box.setObjectName("SettingsGroup")
+        f = QFormLayout(box)
+        f.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        f.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        f.setContentsMargins(14, 14, 14, 12)
+        f.setHorizontalSpacing(14)
+        f.setVerticalSpacing(9)
+        self._lay.addWidget(box)
+        return f
+
+    def watch(self, *widgets) -> None:
+        """Zmiana pola = sygnał ``changed``."""
+        emit = lambda *_a: self.changed.emit()  # noqa: E731 - sygnały pól niosą wartość, changed – nie
+        for w in widgets:
+            if isinstance(w, QComboBox):
+                w.currentIndexChanged.connect(emit)
+            elif isinstance(w, (QSpinBox, QDoubleSpinBox)):
+                w.valueChanged.connect(emit)
+            elif isinstance(w, QAbstractButton):
+                w.toggled.connect(emit)
+
+    def load(self, s) -> None:
+        pass
+
+    def save(self, s) -> None:
+        pass
+
+
+def _hint(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName("Hint")
+    lab.setWordWrap(True)
+    return lab
+
+
+def _combo_set(cb: QComboBox, data) -> None:
+    cb.setCurrentIndex(max(0, cb.findData(data)))
+
+
+# ---------------------------------------------------------------- Ogólne
+class GeneralPage(SettingsPage):
+    key = "general"
+
+    def build(self) -> None:
+        f = self.group(tr("Ogólne"))
+        self.lang = QComboBox()
+        for k, v in LANGUAGES.items():
+            self.lang.addItem(v, k)
+        set_tip(self.lang, "Język interfejsu")
+        f.addRow(tr("Język (po restarcie)"), self.lang)
+        self.autosave = QSpinBox()
+        self.autosave.setRange(0, 60)
+        self.autosave.setSuffix(" min")
+        set_tip(self.autosave, "Autozapis")
+        f.addRow(tr("Autozapis co (0 = wył.)"), self.autosave)
+        f2 = self.group(tr("Uruchamianie"))
+        self.show_start = QCheckBox(tr("Pokazuj okno powitalne przy starcie"))
+        set_tip(self.show_start, "Pokazuj okno powitalne przy starcie")
+        f2.addRow(self.show_start)
+        f2.addRow(_hint(tr("Wyłączone: program od razu otwiera nowy projekt w ostatnio używanym trybie (Grafika "
+                           "albo Wideo). Gdy jest autozapis do odzyskania, okno powitalne pojawi się i tak.")))
+        self.watch(self.lang, self.autosave, self.show_start)
+
+    def load(self, s) -> None:
+        _combo_set(self.lang, s.value("language", "pl"))
+        self.autosave.setValue(int(s.value("autosave_min", 2)))
+        self.show_start.setChecked(show_start_dialog(s))
+
+    def save(self, s) -> None:
+        s.setValue("language", self.lang.currentData())
+        s.setValue("autosave_min", self.autosave.value())
+        s.setValue("start/show_dialog", self.show_start.isChecked())
+
+
+# ---------------------------------------------------------------- Wygląd
+def theme_preview(t: T.Theme, accent: str, w: int = 128, h: int = 80) -> QPixmap:
+    """Miniatura okna w barwach motywu: pasek menu, panel boczny, płótno, przycisk w akcencie."""
+    ratio = 2
+    pm = QPixmap(w * ratio, h * ratio)
+    pm.setDevicePixelRatio(ratio)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(0, 0, w, h), 7, 7)
+    p.setClipPath(clip)
+    p.fillRect(QRectF(0, 0, w, h), QColor(t.bg))
+    p.fillRect(QRectF(0, 0, w, 12), QColor(t.bg))
+    p.fillRect(QRectF(0, 12, w, 1), QColor(t.border))
+    for i in range(3):
+        p.fillRect(QRectF(7 + i * 18, 4.5, 12, 3), QColor(t.text_dim))
+    p.fillRect(QRectF(0, 13, 38, h - 13), QColor(t.bg2))
+    p.fillRect(QRectF(38, 13, 1, h - 13), QColor(t.border))
+    for i in range(4):
+        p.fillRect(QRectF(6, 20 + i * 11, 26 - (i % 2) * 8, 4), QColor(t.text if i == 0 else t.text_dim))
+    p.fillRect(QRectF(39, 13, w - 39, h - 13 - 24), QColor(t.canvas_bg))
+    p.fillRect(QRectF(56, 21, w - 74, h - 13 - 24 - 16), QColor("#ffffff") if t.dark else QColor(t.bg2))
+    p.fillRect(QRectF(39, h - 24, w - 39, 24), QColor(t.timeline_bg))
+    p.fillRect(QRectF(39, h - 24, w - 39, 1), QColor(t.border))
+    p.fillRect(QRectF(46, h - 18, 34, 6), QColor("#4c6ef5"))
+    p.fillRect(QRectF(82, h - 18, 22, 6), QColor("#ae3ec9"))
+    p.fillRect(QRectF(46, h - 10, 58, 5), QColor("#2f9e44"))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(accent))
+    p.drawRoundedRect(QRectF(w - 40, 17, 32, 9), 3, 3)
+    p.setClipping(False)
+    p.setPen(QColor(t.border))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 7, 7)
+    p.end()
+    return pm
+
+
+class ThemeTile(QFrame):
+    """Kafelek motywu: miniatura + podpis. Klik wybiera motyw."""
+
+    clicked = Signal(str)
+
+    def __init__(self, t: T.Theme, accent: str):
+        super().__init__()
+        self.theme = t
+        self.setObjectName("ThemeTile")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.setSpacing(4)
+        self.pic = QLabel()
+        self.pic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.pic)
+        self.label = QLabel(tr(t.name))
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.label)
+        self.setToolTip(tr(t.name))
+        self.set_accent(accent)
+
+    def set_accent(self, accent: str) -> None:
+        self.pic.setPixmap(theme_preview(self.theme, accent))
+
+    def set_selected(self, on: bool) -> None:
+        self.setProperty("selected", "true" if on else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(self.theme.key)
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.clicked.emit(self.theme.key)
+            return
+        super().keyPressEvent(e)
+
+
+def _swatch(color: str, size: int = 22) -> QPixmap:
+    ratio = 2
+    pm = QPixmap(size * ratio, size * ratio)
+    pm.setDevicePixelRatio(ratio)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(color))
+    p.drawEllipse(QRectF(1, 1, size - 2, size - 2))
+    p.end()
+    return pm
+
+
+class AppearancePage(SettingsPage):
+    key = "appearance"
+
+    def build(self) -> None:
+        self._loading = True
+        f = self.group(tr("Motyw"))
+        row = QHBoxLayout()
+        row.setSpacing(2)
+        self.tiles: dict[str, ThemeTile] = {}
+        for k, t in T.THEMES.items():
+            tile = ThemeTile(t, T.current_accent())
+            tile.clicked.connect(self._pick_theme)
+            self.tiles[k] = tile
+            row.addWidget(tile)
+        row.addStretch(1)
+        f.addRow(row)
+        self.theme_key = T.current().key
+        for tile in self.tiles.values():
+            set_tip(tile, "Motyw wyglądu")
+        f2 = self.group(tr("Kolor akcentu"))
+        arow = QHBoxLayout()
+        arow.setSpacing(4)
+        self.accent_group = QButtonGroup(self)
+        self.accent_group.setExclusive(True)
+        self.accent_btns: dict[str, QToolButton] = {}
+        for name, col in T.ACCENTS.items():
+            b = QToolButton()
+            b.setCheckable(True)
+            b.setIcon(_swatch(col))
+            b.setIconSize(QSize(22, 22))
+            b.setToolTip(tr(name))
+            set_tip(b, "Kolor akcentu")
+            b.setProperty("accent", col)
+            b.setText(tr(name))
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            self.accent_group.addButton(b)
+            self.accent_btns[col] = b
+            arow.addWidget(b)
+        self.accent_name = QLabel()
+        self.accent_name.setObjectName("Hint")
+        arow.addSpacing(8)
+        arow.addWidget(self.accent_name)
+        arow.addStretch(1)
+        f2.addRow(arow)
+        self.accent_group.buttonToggled.connect(self._accent_toggled)
+        f3 = self.group(tr("Tekst"))
+        self.font = QComboBox()
+        for px in T.FONT_SIZES:
+            self.font.addItem(tr("{px} px").format(px=px) + ("  " + tr("(domyślnie)") if px == T.DEFAULT_FONT_PX
+                                                              else ""), px)
+        set_tip(self.font, "Wielkość czcionki interfejsu")
+        self.font.currentIndexChanged.connect(lambda *_a: self._live())
+        f3.addRow(tr("Wielkość czcionki interfejsu"), self.font)
+        self._lay.addWidget(_hint(tr("Zmiany widać od razu. „Anuluj” przywraca wygląd sprzed otwarcia okna.")))
+        self.watch(self.font)
+        self._loading = False
+
+    def accent(self) -> str:
+        b = self.accent_group.checkedButton()
+        return str(b.property("accent")) if b is not None else T.DEFAULT_ACCENT
+
+    def _pick_theme(self, key: str) -> None:
+        if key == self.theme_key:
+            return
+        self._set_theme(key)
+        self.changed.emit()
+        self._live()
+
+    def _set_theme(self, key: str) -> None:
+        self.theme_key = key if key in T.THEMES else T.DEFAULT_THEME
+        for k, tile in self.tiles.items():
+            tile.set_selected(k == self.theme_key)
+
+    def _accent_toggled(self, b, on: bool) -> None:
+        if not on:
+            return
+        self.accent_name.setText(b.text())
+        for tile in self.tiles.values():
+            tile.set_accent(self.accent())
+        if not self._loading:
+            self.changed.emit()
+            self._live()
+
+    def _live(self) -> None:
+        """Podgląd na żywo – cała aplikacja w wybranym motywie (Anuluj wraca do poprzedniego)."""
+        if self._loading:
+            return
+        T.apply_theme(QApplication.instance(), self.accent(), self.theme_key, int(self.font.currentData()))
+
+    def load(self, s) -> None:
+        self._loading = True
+        try:
+            self._set_theme(T.theme_key(s))
+            acc = T.accent_of(s)
+            b = self.accent_btns.get(acc) or self.accent_btns.get(T.DEFAULT_ACCENT)
+            b.setChecked(True)
+            self.accent_name.setText(b.text())
+            for tile in self.tiles.values():
+                tile.set_accent(self.accent())
+            _combo_set(self.font, T.font_px(s))
+        finally:
+            self._loading = False
+
+    def save(self, s) -> None:
+        s.setValue("theme", self.theme_key)
+        s.setValue("accent", self.accent())
+        s.setValue("ui/font_px", int(self.font.currentData()))
+
+
+# ---------------------------------------------------------------- Grafika
+class GraphicsPage(SettingsPage):
+    key = "graphics"
+
+    def build(self) -> None:
+        f = self.group(tr("Płótno"))
+        self.snap = QCheckBox(tr("Przyciąganie do krawędzi i środków"))
+        set_tip(self.snap, "Przyciąganie do krawędzi i środków")
+        f.addRow(self.snap)
+        self.rulers = QCheckBox(tr("Pokaż linijki"))
+        set_tip(self.rulers, "Pokaż linijki")
+        f.addRow(self.rulers)
+        self.watch(self.snap, self.rulers)
+
+    def load(self, s) -> None:
+        self.snap.setChecked(_bool(s.value("snap", True)))
+        self.rulers.setChecked(_bool(s.value("rulers", True)))
+
+    def save(self, s) -> None:
+        s.setValue("snap", self.snap.isChecked())
+        s.setValue("rulers", self.rulers.isChecked())
+
+
+# ---------------------------------------------------------------- Tryb Wideo
+class VideoPage(SettingsPage):
+    key = "video"
+
+    def build(self) -> None:
+        from studio_hd.ui.video.keymap import SCHEMES
+        f = self.group(tr("Montaż"))
+        self.scheme = QComboBox()
+        for k, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
+            if k in SCHEMES:
+                self.scheme.addItem(tr(label), k)
+        set_tip(self.scheme, "Schemat skrótów")
+        f.addRow(tr("Schemat skrótów"), self.scheme)
+        self.trans_dur = QDoubleSpinBox()
+        self.trans_dur.setRange(0.1, 5.0)
+        self.trans_dur.setSingleStep(0.1)
+        self.trans_dur.setDecimals(1)
+        self.trans_dur.setSuffix(" s")
+        set_tip(self.trans_dur, "Domyślna długość przejścia")
+        f.addRow(tr("Domyślna długość przejścia"), self.trans_dur)
+        f2 = self.group(tr("Eksport"))
+        self.normalize = QCheckBox(tr("Normalizuj głośność (−14 LUFS)"))
+        set_tip(self.normalize, "Normalizuj głośność (−14 LUFS)")
+        f2.addRow(self.normalize)
+        self.limit = QSpinBox()
+        self.limit.setRange(0, 100_000)
+        self.limit.setSingleStep(50)
+        self.limit.setSuffix(" MB")
+        self.limit.setSpecialValueText(tr("bez limitu"))
+        set_tip(self.limit, "Limit rozmiaru pliku wideo")
+        f2.addRow(tr("Limit rozmiaru pliku"), self.limit)
+        f2.addRow(_hint(tr("Domyślne wartości okna eksportu – można je zmienić przy każdym eksporcie.")))
+        self.watch(self.scheme, self.trans_dur, self.normalize, self.limit)
+
+    def load(self, s) -> None:
+        from studio_hd.ui.video.keymap import DEFAULT_SCHEME
+        _combo_set(self.scheme, str(s.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME))
+        try:
+            self.trans_dur.setValue(float(s.value("video/trans_dur", 0.5) or 0.5))
+        except (TypeError, ValueError):
+            self.trans_dur.setValue(0.5)
+        self.normalize.setChecked(str(s.value("video/normalize", "1")) not in ("0", "false", "False"))
+        self.limit.setValue(int(float(s.value("video/limit_mb", 0) or 0)))
+
+    def save(self, s) -> None:
+        s.setValue("video/keymap", self.scheme.currentData())
+        s.setValue("video/trans_dur", round(self.trans_dur.value(), 1))
+        s.setValue("video/normalize", "1" if self.normalize.isChecked() else "0")
+        s.setValue("video/limit_mb", self.limit.value())
+
+
+# ---------------------------------------------------------------- Podgląd i sprzęt (etap 10)
+class PreviewPage(SettingsPage):
+    key = "preview"
+
+    def build(self) -> None:
+        from studio_hd.ui.video.proxy_jobs import HwCheckJob, hw_result
+        from studio_hd.video import proxy as P
+        f = self.group(tr("Pliki podglądowe (proxy)"))
+        self.proxy_mode = QComboBox()
+        for m in P.MODES:
+            self.proxy_mode.addItem(tr(P.MODE_LABELS[m]), m)
+        set_tip(self.proxy_mode, "Pliki podglądowe")
+        f.addRow(tr("Pliki podglądowe (proxy)"), self.proxy_mode)
+        row = QHBoxLayout()
+        self.proxy_limit = QSpinBox()
+        self.proxy_limit.setRange(1, 2000)
+        self.proxy_limit.setSuffix(" GB")
+        set_tip(self.proxy_limit, "Limit cache plików podglądowych")
+        row.addWidget(self.proxy_limit)
+        self.cache_label = QLabel()
+        self.cache_label.setObjectName("Hint")
+        row.addWidget(self.cache_label, 1)
+        self.b_clear_cache = QPushButton(icon("trash"), tr("Wyczyść cache"))
+        set_tip(self.b_clear_cache, "Wyczyść cache plików podglądowych")
+        self.b_clear_cache.clicked.connect(self._clear_proxy_cache)
+        row.addWidget(self.b_clear_cache)
+        f.addRow(tr("Limit cache"), row)
+        f2 = self.group(tr("Sprzęt"))
+        self.hw_label = QLabel()
+        self.hw_label.setWordWrap(True)
+        self.hw_label.setMinimumWidth(320)
+        self.b_hwcheck = QPushButton(tr("Oceń ponownie"))
+        set_tip(self.b_hwcheck, "Oceń sprzęt ponownie")
+        self.b_hwcheck.clicked.connect(self._rerun_hwcheck)
+        hw_row = QVBoxLayout()
+        hw_row.addWidget(self.hw_label)
+        hw_row.addWidget(self.b_hwcheck, 0, Qt.AlignmentFlag.AlignLeft)
+        f2.addRow(tr("Ocena sprzętu"), hw_row)
+        self.hwjob = HwCheckJob(self.dlg.settings, self)
+        self.hwjob.stage.connect(lambda text, frac: self.hw_label.setText(f"{tr(text)}  {int(100 * frac)} %"))
+        self.hwjob.finished.connect(self._hw_finished)
+        self._update_cache_label()
+        self._show_hw(hw_result(self.dlg.settings))
+        self.watch(self.proxy_mode, self.proxy_limit)
+
+    def load(self, s) -> None:
+        from studio_hd.ui.video.proxy_jobs import proxy_limit_gb, proxy_mode
+        _combo_set(self.proxy_mode, proxy_mode(s))
+        self.proxy_limit.setValue(int(round(proxy_limit_gb(s))))
+
+    def save(self, s) -> None:
+        s.setValue("video/proxy_mode", self.proxy_mode.currentData())
+        s.setValue("video/proxy_cache_gb", self.proxy_limit.value())
+
+    def _update_cache_label(self) -> None:
+        from studio_hd.video import proxy as P
+        n = P.cache_size()
+        self.cache_label.setText(tr("zajęte: {size}").format(
+            size=f"{n / 1024 ** 3:.1f} GB".replace(".", ",") if n >= 1024 ** 3 else f"{n / 1024 ** 2:.0f} MB"))
+
+    def _clear_proxy_cache(self) -> None:
+        from studio_hd.video import proxy as P
+        ws = self.dlg.workspace()
+        done, skipped = ws.clear_proxy_cache() if ws is not None else P.clear()
+        self._update_cache_label()
+        msg = tr("Usunięto plików podglądowych: {n}.").format(n=done)
+        if skipped:
+            msg += " " + tr("Pominięte (w użyciu): {n}.").format(n=skipped)
+        self.cache_label.setToolTip(msg)
+        self.cache_label.setText(self.cache_label.text() + "  ·  " + msg)
+
+    def _show_hw(self, res) -> None:
+        from studio_hd.video import hwcheck as HW
+        self.hw_label.setText(HW.summary(res))
+
+    def _rerun_hwcheck(self) -> None:
+        from studio_hd.video import export as E
+        E.reset_encoder_state()                       # np. nowe sterowniki – zawodne kodery próbujemy znowu
+        if self.hwjob.start():
+            self.b_hwcheck.setEnabled(False)
+            self.hw_label.setText(tr("Ocena w toku…"))
+
+    def _hw_finished(self, res) -> None:
+        self.b_hwcheck.setEnabled(True)
+        self._show_hw(res)
+        ws = self.dlg.workspace()
+        if ws is not None and res:
+            ws._apply_hw_defaults(res)
+            ws.proxies.evaluate()
+
+    def stop(self) -> None:
+        self.hwjob.stop()
+
+
+# ---------------------------------------------------------------- Biblioteka
+class LibraryPage(SettingsPage):
+    key = "library"
+
+    def build(self) -> None:
+        f = self.group(tr("Biblioteka"))
+        self.lib_path = QLineEdit(self._path())
+        self.lib_path.setReadOnly(True)
+        set_tip(self.lib_path, "Folder biblioteki")
+        self.b_open = QPushButton(icon("open"), tr("Otwórz folder biblioteki"))
+        set_tip(self.b_open, "Otwórz folder biblioteki")
+        self.b_open.clicked.connect(self._open)
+        f.addRow(tr("Folder"), self.lib_path)
+        f.addRow("", self.b_open)
+        f.addRow(_hint(tr("Obrazy, nagrania i dźwięki dodane do biblioteki są przechowywane w tym folderze. "
+                          "Nagrania wideo w projektach są tylko linkowane.")))
+
+    def _path(self) -> str:
+        from studio_hd.paths import data_root
+        par = self.dlg.parent()
+        lib = getattr(par, "lib", None)
+        root = getattr(lib, "root", None)
+        return str(root) if root else str(data_root() / "library")
+
+    def _open(self) -> None:
+        from studio_hd.diagnostics import open_folder
+        open_folder(self._path())
+
+
+# ---------------------------------------------------------------- Zaawansowane
+class AdvancedPage(SettingsPage):
+    key = "advanced"
+
+    def build(self) -> None:
+        from studio_hd.paths import data_root
+        f = self.group(tr("Dane programu"))
+        self.data_path = QLineEdit(str(data_root()))
+        self.data_path.setReadOnly(True)
+        set_tip(self.data_path, "Folder danych programu")
+        self.b_data = QPushButton(icon("open"), tr("Otwórz"))
+        set_tip(self.b_data, "Otwórz folder danych programu")
+        self.b_data.clicked.connect(lambda: self._open(data_root()))
+        row = QHBoxLayout()
+        row.addWidget(self.data_path, 1)
+        row.addWidget(self.b_data)
+        f.addRow(tr("Folder danych"), row)
+        f2 = self.group(tr("Diagnostyka"))
+        self.b_logs = QPushButton(icon("folder_plus"), tr("Otwórz folder z logami"))
+        set_tip(self.b_logs, "Otwórz folder z logami")
+        self.b_logs.clicked.connect(self._open_logs)
+        self.b_copy = QPushButton(icon("duplicate"), tr("Kopiuj informacje o systemie"))
+        set_tip(self.b_copy, "Kopiuj informacje o systemie")
+        self.b_copy.clicked.connect(self.copy_info)
+        row2 = QHBoxLayout()
+        row2.addWidget(self.b_logs)
+        row2.addWidget(self.b_copy)
+        row2.addStretch(1)
+        f2.addRow(row2)
+        self.copied = _hint("")
+        f2.addRow(self.copied)
+        f3 = self.group(tr("Przywracanie"))
+        self.b_reset = QPushButton(icon("refresh"), tr("Przywróć ustawienia domyślne…"))
+        set_tip(self.b_reset, "Przywróć ustawienia domyślne")
+        self.b_reset.clicked.connect(lambda: self.dlg.restore_defaults())
+        f3.addRow(self.b_reset)
+        f3.addRow(_hint(tr("Dotyczy tylko ustawień z tego okna – lista ostatnich projektów, układ okna i biblioteka "
+                           "zostają. Zmiany zapisują się po „Zastosuj” albo „OK”.")))
+
+    def _open(self, path) -> None:
+        from studio_hd.diagnostics import open_folder
+        open_folder(path)
+
+    def _open_logs(self) -> None:
+        from studio_hd.diagnostics import logs_dir
+        self._open(logs_dir())
+
+    def info_text(self) -> str:
+        from studio_hd import __version__
+        from studio_hd.diagnostics import encoder_summary, format_info, system_info
+        parts = [f"Studio-HD {__version__}", format_info(system_info())]
+        try:
+            enc = encoder_summary()
+            if enc:
+                parts.append(enc)
+        except Exception:  # noqa: BLE001 - informacja pomocnicza
+            pass
+        return "\n".join(parts)
+
+    def copy_info(self) -> None:
+        QGuiApplication.clipboard().setText(self.info_text())
+        self.copied.setText(tr("Skopiowano do schowka."))
+
+
+# ---------------------------------------------------------------- rejestr stron
+PAGES: list[tuple[str, str, str, type]] = [
+    ("general", "Ogólne", "settings", GeneralPage),
+    ("appearance", "Wygląd", "palette", AppearancePage),
+    ("graphics", "Grafika", "image", GraphicsPage),
+    ("video", "Tryb Wideo", "film", VideoPage),
+    ("preview", "Podgląd i sprzęt", "monitor", PreviewPage),
+    ("library", "Biblioteka", "layers", LibraryPage),
+    ("advanced", "Zaawansowane", "tools", AdvancedPage),
+]
+
+
+class SettingsDialog(QDialog):
+    """Ustawienia aplikacji. Zastosuj / OK zapisują strony i wołają ``parent.apply_settings_now()``."""
+
+    def __init__(self, settings, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Ustawienia"))
+        self.settings = settings
+        self._orig_look = (T.current().key, T.current_accent(), T.current_font())
+        self._lang = str(settings.value("language", "pl"))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 10)
+        body = QHBoxLayout()
+        body.setSpacing(10)
+        self.nav = QListWidget()
+        self.nav.setObjectName("SettingsNav")
+        self.nav.setIconSize(QSize(20, 20))
+        self.nav.setFixedWidth(200)
+        self.stack = QStackedWidget()
+        self.pages: dict[str, SettingsPage] = {}
+        for key, label, ic, cls in PAGES:
+            page = cls(self)
+            page.changed.connect(self._dirty)
+            self.pages[key] = page
+            sc = QScrollArea()
+            sc.setObjectName("SettingsPage")
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QFrame.Shape.NoFrame)
+            sc.setWidget(page)
+            self.stack.addWidget(sc)
+            it = QListWidgetItem(icon(ic), tr(label))
+            it.setData(Qt.ItemDataRole.UserRole, key)
+            it.setSizeHint(QSize(180, 34))
+            self.nav.addItem(it)
+        self.nav.currentRowChanged.connect(self._page_changed)
+        body.addWidget(self.nav)
+        body.addWidget(self.stack, 1)
+        lay.addLayout(body, 1)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+                                        | QDialogButtonBox.StandardButton.Apply)
+        self.b_apply = self.buttons.button(QDialogButtonBox.StandardButton.Apply)
+        self.b_apply.setText(tr("Zastosuj"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("OK"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Anuluj"))
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        self.b_apply.clicked.connect(self.apply_now)
+        lay.addWidget(self.buttons)
+        self.load(settings)
+        keys = [k for k, *_ in PAGES]
+        last = str(settings.value("settings/page", "general") or "general")
+        self.nav.setCurrentRow(keys.index(last) if last in keys else 0)
+        size = settings.value("settings/size")
+        try:
+            w, h = (int(v) for v in str(size).split("x")) if size else (880, 600)
+        except ValueError:
+            w, h = 880, 600
+        self.resize(max(640, w), max(440, h))
+
+    # ------------------------------------------------------------ strony
+    def page(self, key: str) -> SettingsPage:
+        return self.pages[key]
+
+    def workspace(self):
+        par = self.parent()
+        return getattr(par, "video", None) if par is not None else None
+
+    def _page_changed(self, row: int) -> None:
+        self.stack.setCurrentIndex(row)
+        it = self.nav.item(row)
+        if it is not None:
+            self.settings.setValue("settings/page", it.data(Qt.ItemDataRole.UserRole))
+
+    def show_page(self, key: str) -> None:
+        self.nav.setCurrentRow([k for k, *_ in PAGES].index(key))
+
+    def load(self, s) -> None:
+        for page in self.pages.values():
+            page.load(s)
+        self.b_apply.setEnabled(False)
+
+    def _dirty(self) -> None:
+        self.b_apply.setEnabled(True)
+
+    @property
+    def dirty(self) -> bool:
+        return self.b_apply.isEnabled()
+
+    # ------------------------------------------------------------ zapis
+    def apply(self) -> None:
+        """Zapis wszystkich stron do QSettings (bez stosowania – to robi ``apply_now``)."""
+        for page in self.pages.values():
+            page.save(self.settings)
+
+    def apply_now(self) -> None:
+        """„Zastosuj”: zapis + to samo, co po OK (motyw, płótno, Tryb Wideo)."""
+        self.apply()
+        par = self.parent()
+        if par is not None and hasattr(par, "apply_settings_now"):
+            par.apply_settings_now()
+        else:
+            T.apply_from_settings(QApplication.instance(), self.settings)
+        self._orig_look = (T.current().key, T.current_accent(), T.current_font())
+        self.b_apply.setEnabled(False)
+        lang = str(self.settings.value("language", "pl"))
+        if lang != self._lang:
+            self._lang = lang
+            QMessageBox.information(self, tr("Język"),
+                                    tr("Zmiana języka zostanie zastosowana po ponownym uruchomieniu."))
+
+    def restore_defaults(self, ask: bool = True) -> None:
+        if ask and QMessageBox.question(
+                self, tr("Przywróć ustawienia domyślne"),
+                tr("Przywrócić domyślne wartości wszystkich ustawień z tego okna? Zmiany zapiszą się po "
+                   "„Zastosuj” albo „OK”.")) != QMessageBox.StandardButton.Yes:
+            return
+        d = _DefaultsView()
+        for page in self.pages.values():
+            page.load(d)
+        self.pages["appearance"]._live()
+        self._dirty()
+
+    # ------------------------------------------------------------ zamykanie
+    def accept(self) -> None:
+        if self.dirty:
+            self.apply_now()
+        super().accept()
+
+    def reject(self) -> None:
+        look = (T.current().key, T.current_accent(), T.current_font())
+        if look != self._orig_look:                 # podgląd na żywo – wracamy do wyglądu sprzed otwarcia
+            k, a, f = self._orig_look
+            T.apply_theme(QApplication.instance(), a, k, f)
+        super().reject()
+
+    def done(self, r):
+        self.settings.setValue("settings/size", f"{self.width()}x{self.height()}")
+        self.pages["preview"].stop()
+        super().done(r)

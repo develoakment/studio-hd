@@ -1717,7 +1717,21 @@ class VideoWorkspace(QWidget):
         self.timeline.update()
 
     def apply_video_settings(self) -> None:
-        """Po zmianie Ustawień: tryb plików podglądowych (Nigdy odpina, Automatycznie/Zawsze – kolejka), limit cache."""
+        """Po zmianie Ustawień: tryb plików podglądowych (Nigdy odpina, Automatycznie/Zawsze – kolejka), limit cache,
+        schemat skrótów i domyślna długość przejścia (etap 17)."""
+        scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
+        if scheme != self.scheme:
+            self.apply_scheme(scheme)
+        try:
+            dur = float(self.settings.value("video/trans_dur", self.trans_dur_s) or self.trans_dur_s)
+        except (TypeError, ValueError):
+            dur = self.trans_dur_s
+        if abs(dur - self.trans_dur_s) > 1e-9:
+            self.trans_dur_s = dur
+            spin = self.transitions.duration
+            spin.blockSignals(True)
+            spin.setValue(dur)
+            spin.blockSignals(False)
         self.proxies.evaluate()
         proxy.cleanup(proxy.limit_bytes(proxy_limit_gb(self.settings)), self.proxies.in_use())
 

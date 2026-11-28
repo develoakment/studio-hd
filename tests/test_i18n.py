@@ -45,7 +45,7 @@ def ui_tables() -> dict[str, list[str]]:
     """Teksty z tabel tłumaczonych w locie (``tr(zmienna)``): podpowiedzi, skróty, efekty, przejścia, formaty…"""
     from studio_hd.canvas.items import base as B, shape as SH
     from studio_hd.core import assets_db as A, filters as F, formats as FM
-    from studio_hd.ui import help_dialog as H, main_window as MW, tips as T
+    from studio_hd.ui import help_dialog as H, main_window as MW, settings_dialog as SD, theme as TH, tips as T
     from studio_hd.ui.video import fx_browser as FB, keymap as K, library_panel as LP, timeline_view as TV
     from studio_hd.ui.video import inspector as INS, titles_panel as TP
     from studio_hd.video import export as E, hwcheck as HW, keyframes as KF, layouts as L, presets as P
@@ -76,6 +76,8 @@ def ui_tables() -> dict[str, list[str]]:
         "library categories": [c[1] for cls in (FB.EffectsPanel, TP.TitlesPanel, LP.LayoutsPanel)
                                for c in cls.CATEGORIES],
         "property tabs": list(INS.TAB_LABELS.values()) + list(INS.KF_LABELS.values()),   # etap 16
+        "themes": [t.name for t in TH.THEMES.values()] + list(TH.ACCENTS),               # etap 17
+        "settings pages": [p[1] for p in SD.PAGES],
     }
 
 
@@ -126,7 +128,8 @@ def english(monkeypatch):
 def test_runtime_texts_have_english(qapp, tmp_path, english):
     """Teksty składane w locie (nazwy, etykiety z tabel) w działającym oknie: Grafika, Tryb Wideo z klipem,
     okna eksportu, rozdziałów, ustawień, pomocy i „O programie”."""
-    from studio_hd.ui.dialogs import SettingsDialog, StartDialog
+    from studio_hd.ui.dialogs import StartDialog
+    from studio_hd.ui.settings_dialog import PAGES, SettingsDialog
     from studio_hd.ui.help_dialog import AboutDialog, HelpDialog
     from studio_hd.ui.main_window import SHORTCUTS_HELP
     from studio_hd.ui.video.chapters_dialog import ChaptersDialog
@@ -156,6 +159,11 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     ws.timeline.grab()
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
                SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, "camtasia", "video", w), AboutDialog("x", "y", w)]
+    settings_dlg = dialogs[2]                            # etap 17: każda strona okna Ustawień
+    for key, *_r in PAGES:
+        settings_dlg.show_page(key)
+        settings_dlg.grab()
+    settings_dlg.page("advanced").info_text()
     start = StartDialog([], [{"name": "x"}], w, settings=w.settings)   # okno startowe – oba kroki (etap 13)
     for step in ("mode", "graphics", "video"):
         start._go(step)

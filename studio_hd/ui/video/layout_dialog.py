@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from studio_hd.i18n import tr
+from studio_hd.ui.theme import set_role
 from studio_hd.ui.tips import set_tip
 from studio_hd.video.layouts import DEFAULT_FACECAM, FACECAM_SHARE, TEMPLATES, TITLE_STYLE
 
@@ -237,10 +238,10 @@ class VerticalDialog(QDialog):
         txt = f"{b - a:.1f} s".replace(".", ",")
         if b - a > self.warn_s:
             self.range_len.setText(txt + "  ·  " + tr("ponad 60 s – za długi na klasycznego Shorta"))
-            self.range_len.setStyleSheet("color:#ffb020;")
+            set_role(self.range_len, "Warn")
         else:
             self.range_len.setText(txt)
-            self.range_len.setStyleSheet("color:#9a9aab;")
+            set_role(self.range_len, "Dim")
 
     def set_facecam_state(self, ok: bool) -> None:
         self.cam_state.setText(tr("ustawiona") if ok else tr("domyślnie: prawy górny róg"))
