@@ -164,7 +164,27 @@ TIPS: dict[str, str] = {
     # --- biblioteka
     "Importuj pliki do biblioteki": "Dodaje do biblioteki obrazy, czcionki, wideo, audio, cały folder albo nową paletę kolorów.",
     "Importuj pliki": "Wybierz obrazy, czcionki, wideo lub audio z dysku i dodaj je do biblioteki. Wideo jest tylko połączone (nie kopiowane).",
-    "Importuj cały folder": "Dodaje wszystkie obrazy, czcionki, wideo i audio z folderu (z podfolderami), opcjonalnie do kolekcji.",
+    "Importuj cały folder": "Dodaje wszystkie obrazy, czcionki, wideo i audio z folderu (z podfolderami lub bez), "
+                            "opcjonalnie do kolekcji. Folder można zsynchronizować – nowe pliki dojdą same.",
+    # --- foldery synchronizowane (etap 22)
+    "Folder do importu": "Folder, z którego pliki trafią do biblioteki.",
+    "Kolekcja folderu": "Kolekcja, do której trafiają pliki z tego folderu (pusta – bez kolekcji). Domyślnie nazwa "
+                        "folderu.",
+    "Synchronizuj ten folder": "Program pilnuje folderu: nowe pliki (np. nagrania OBS) trafiają do biblioteki same, gdy "
+                               "skończy się ich zapis, a pliki usunięte z dysku znikają z biblioteki. Lista folderów: "
+                               "Ustawienia → Biblioteka.",
+    "Z podfolderami": "Razem z plikami z podfolderów. Wyłączone – tylko pliki leżące bezpośrednio w folderze.",
+    "Foldery synchronizowane": "Foldery pilnowane przez program – nowe pliki dochodzą do biblioteki same, usunięte z "
+                               "dysku znikają. Dwuklik zmienia kolekcję i podfoldery.",
+    "Dodaj folder synchronizowany": "Wybierz folder, którego pliki mają same trafiać do biblioteki.",
+    "Zmień folder synchronizowany": "Zmienia kolekcję i podfoldery wybranego folderu. Pliki z folderu przechodzą do "
+                                    "nowej kolekcji.",
+    "Usuń folder z listy": "Przestaje synchronizować folder. Zapyta, czy jego pliki zostają w bibliotece.",
+    "Synchronizuj teraz": "Od razu sprawdza folder: dodaje nowe pliki, usuwa z biblioteki te, których nie ma już na "
+                          "dysku.",
+    "Synchronizuj od nowa": "Synchronizuje folder i przywraca pliki wcześniej usunięte z biblioteki ręcznie (zwykle "
+                            "nie wracają).",
+    "Otwórz w Eksploratorze": "Otwiera folder w Eksploratorze Windows.",
     "Odszukaj brakujące pliki": "Pokazuje pliki wideo/audio projektu, których nie ma pod zapisaną ścieżką, i pozwala je odnaleźć.",
     "Szukaj w folderze": "Przeszukuje folder (z podfolderami) i odnajduje brakujące pliki po nazwie i zawartości.",
     "Wskaż plik": "Wybierz ręcznie nowe położenie zaznaczonego pliku. Inne brakujące pliki z tego folderu odnajdą się same.",

@@ -8,9 +8,10 @@ from __future__ import annotations
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
-                               QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
+                               QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
-                               QScrollArea, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+                               QScrollArea, QSpinBox, QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from studio_hd.i18n import LANGUAGES, tr
 from studio_hd.ui import theme as T
@@ -569,6 +570,185 @@ class LibraryPage(SettingsPage):
         f.addRow("", self.b_open)
         f.addRow(_hint(tr("Obrazy, nagrania i dźwięki dodane do biblioteki są przechowywane w tym folderze. "
                           "Nagrania wideo w projektach są tylko linkowane.")))
+        self._build_synced()
+
+    # ------------------------------------------------------------ foldery synchronizowane (etap 22)
+    def _build_synced(self) -> None:
+        f = self.group(tr("Foldery synchronizowane"))
+        self.folders = QTreeWidget()
+        self.folders.setRootIsDecorated(False)
+        self.folders.setUniformRowHeights(True)
+        self.folders.setHeaderLabels([tr("Folder"), tr("Kolekcja"), tr("Z podfolderami"),
+                                      tr("Ostatnia synchronizacja")])
+        self.folders.setMinimumHeight(150)
+        self.folders.setTextElideMode(Qt.TextElideMode.ElideMiddle)      # długie ścieżki skracane w środku
+        head = self.folders.header()
+        head.setStretchLastSection(False)
+        head.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col in (1, 2, 3):
+            head.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        set_tip(self.folders, "Foldery synchronizowane")
+        self.folders.itemDoubleClicked.connect(lambda *_a: self.edit_folder())
+        self.folders.currentItemChanged.connect(lambda *_a: self._update_buttons())
+        f.addRow(self.folders)
+        row = QHBoxLayout()
+        self.b_add = QPushButton(icon("folder_plus"), tr("Dodaj folder…"))
+        set_tip(self.b_add, "Dodaj folder synchronizowany")
+        self.b_add.clicked.connect(lambda: self.add_folder())
+        self.b_edit = QPushButton(icon("settings"), tr("Zmień…"))
+        set_tip(self.b_edit, "Zmień folder synchronizowany")
+        self.b_edit.clicked.connect(lambda: self.edit_folder())
+        self.b_remove = QPushButton(icon("trash"), tr("Usuń z listy…"))
+        set_tip(self.b_remove, "Usuń folder z listy")
+        self.b_remove.clicked.connect(lambda: self.remove_folder())
+        for b in (self.b_add, self.b_edit, self.b_remove):
+            row.addWidget(b)
+        row.addStretch(1)
+        f.addRow(row)
+        row2 = QHBoxLayout()
+        self.b_sync = QPushButton(icon("sync"), tr("Synchronizuj teraz"))
+        set_tip(self.b_sync, "Synchronizuj teraz")
+        self.b_sync.clicked.connect(self.sync_now)
+        self.b_resync = QPushButton(icon("refresh"), tr("Synchronizuj od nowa"))
+        set_tip(self.b_resync, "Synchronizuj od nowa")
+        self.b_resync.clicked.connect(self.resync)
+        self.b_reveal = QPushButton(icon("open"), tr("Otwórz w Eksploratorze"))
+        set_tip(self.b_reveal, "Otwórz w Eksploratorze")
+        self.b_reveal.clicked.connect(self.reveal)
+        for b in (self.b_sync, self.b_resync, self.b_reveal):
+            row2.addWidget(b)
+        row2.addStretch(1)
+        f.addRow(row2)
+        f.addRow(_hint(tr("Nowe pliki z tych folderów trafiają do biblioteki same, a pliki usunięte z dysku znikają z "
+                          "niej (w otwartym projekcie zostają jako brakujące). Plik usunięty z biblioteki nie wraca – "
+                          "„Synchronizuj od nowa” przywraca takie pliki. Zmiany na tej liście działają od razu.")))
+        w = self._watcher()
+        if w is not None:
+            w.finished.connect(self.refresh_folders)
+        self.refresh_folders()
+
+    def _lib(self):
+        return getattr(self.dlg.parent(), "lib", None)
+
+    def _watcher(self):
+        from studio_hd.ui.folder_watch import watcher_of
+        return watcher_of(self._lib())
+
+    def refresh_folders(self, *_a) -> None:
+        import time
+        lib = self._lib()
+        cur = self.current_path()
+        self.folders.clear()
+        for fo in (lib.synced_folders() if lib is not None else []):
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(fo.last_scan)) if fo.last_scan else "—"
+            it = QTreeWidgetItem([fo.path, fo.collection or "—", tr("tak") if fo.recursive else tr("nie"), when])
+            it.setData(0, Qt.ItemDataRole.UserRole, fo.path)
+            it.setToolTip(0, fo.path)
+            self.folders.addTopLevelItem(it)
+            if fo.path == cur:
+                self.folders.setCurrentItem(it)
+        if self.folders.currentItem() is None and self.folders.topLevelItemCount():
+            self.folders.setCurrentItem(self.folders.topLevelItem(0))
+        self.b_add.setEnabled(lib is not None)
+        self._update_buttons()
+
+    def _update_buttons(self) -> None:
+        on = self.current_path() is not None
+        for b in (self.b_edit, self.b_remove, self.b_sync, self.b_resync, self.b_reveal):
+            b.setEnabled(on)
+
+    def current_path(self) -> str | None:
+        it = self.folders.currentItem()
+        return it.data(0, Qt.ItemDataRole.UserRole) if it is not None else None
+
+    def add_folder(self, path: str | None = None, collection: str | None = None, recursive: bool | None = None):
+        """Dodaje folder; bez argumentów – okno wyboru folderu i jego ustawień. Pliki dochodzą w tle."""
+        from pathlib import Path
+        from PySide6.QtWidgets import QFileDialog
+        from studio_hd.ui.folder_watch import SyncFolderDialog
+        lib = self._lib()
+        if lib is None:
+            return None
+        if path is None:
+            path = QFileDialog.getExistingDirectory(self, tr("Wybierz folder"))
+            if not path:
+                return None
+        if collection is None or recursive is None:
+            dlg = SyncFolderDialog(path, lib.collections(), self, edit=True)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return None
+            collection, recursive = dlg.collection(), dlg.recursive.isChecked()
+        fo = lib.add_synced_folder(path, collection, recursive)
+        w = self._watcher()
+        if w is not None:
+            w.sync_now(fo.path)
+        self.refresh_folders()
+        for i in range(self.folders.topLevelItemCount()):
+            if self.folders.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole) == fo.path:
+                self.folders.setCurrentItem(self.folders.topLevelItem(i))
+        return Path(fo.path)
+
+    def edit_folder(self, collection: str | None = None, recursive: bool | None = None) -> bool:
+        from studio_hd.ui.folder_watch import SyncFolderDialog
+        lib, path = self._lib(), self.current_path()
+        fo = lib.synced_folder(path) if lib is not None and path else None
+        if fo is None:
+            return False
+        if collection is None or recursive is None:
+            dlg = SyncFolderDialog(fo.path, lib.collections(), self, collection=fo.collection,
+                                   recursive=fo.recursive, edit=True)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return False
+            collection, recursive = dlg.collection(), dlg.recursive.isChecked()
+        lib.update_synced_folder(fo.path, collection, recursive)
+        w = self._watcher()
+        if w is not None and recursive != fo.recursive:
+            w.sync_now(fo.path)
+        self.refresh_folders()
+        return True
+
+    def remove_folder(self, delete_assets: bool | None = None) -> bool:
+        """Usuwa folder z listy – pyta, czy jego pliki zostają w bibliotece."""
+        lib, path = self._lib(), self.current_path()
+        fo = lib.synced_folder(path) if lib is not None and path else None
+        if fo is None:
+            return False
+        if delete_assets is None:
+            n = len(lib.folder_assets(fo))
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setWindowTitle(tr("Usuń folder z listy"))
+            box.setText(tr("Przestać synchronizować folder") + f" „{fo.name}”?")
+            box.setInformativeText(tr("Plików z tego folderu w bibliotece") + f": {n}.")
+            keep = box.addButton(tr("Zostaw pliki w bibliotece"), QMessageBox.ButtonRole.AcceptRole)
+            drop = box.addButton(tr("Usuń je z biblioteki"), QMessageBox.ButtonRole.DestructiveRole) if n else None
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() is keep:
+                delete_assets = False
+            elif drop is not None and box.clickedButton() is drop:
+                delete_assets = True
+            else:
+                return False
+        lib.remove_synced_folder(fo.path, delete_assets)
+        self.refresh_folders()
+        return True
+
+    def sync_now(self) -> None:
+        w, path = self._watcher(), self.current_path()
+        if w is not None and path:
+            w.sync_now(path)
+
+    def resync(self) -> None:
+        w, path = self._watcher(), self.current_path()
+        if w is not None and path:
+            w.resync(path)
+
+    def reveal(self) -> None:
+        from studio_hd.diagnostics import open_folder
+        path = self.current_path()
+        if path:
+            open_folder(path)
 
     def _path(self) -> str:
         from studio_hd.paths import data_root

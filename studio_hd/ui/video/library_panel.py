@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QHBoxLayout, QLabel, Q
 
 from studio_hd.core.assets_db import IMAGE_EXT, KINDS, Asset
 from studio_hd.i18n import tr
-from studio_hd.ui.asset_browser import AssetGrid, AssetView, reveal_in_explorer
+from studio_hd.ui.asset_browser import AssetGrid, AssetView, reveal_folder, reveal_in_explorer
 from studio_hd.ui import theme as _theme
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.ui.tips import set_tip
@@ -72,6 +72,8 @@ class LibraryPage(QWidget):
         self.tree.setMinimumWidth(150)
         self.tree.setMaximumWidth(220)
         self.tree.setRootIsDecorated(True)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._tree_menu)
         lay.addWidget(self.tree)
         right = QWidget()
         rl = QVBoxLayout(right)
@@ -140,6 +142,10 @@ class LibraryPage(QWidget):
                 it = QTreeWidgetItem([f"{label} ({n})" if n is not None else label])
                 it.setData(0, Qt.ItemDataRole.UserRole, key)
                 it.setToolTip(0, label)
+                ic = getattr(self.content, "category_icon", lambda _k: None)(key)
+                if ic is not None:                   # etap 22: kolekcja folderu synchronizowanego
+                    it.setIcon(0, ic)
+                    it.setToolTip(0, getattr(self.content, "category_tip", lambda _k: label)(key))
                 if parent and parent in items:
                     items[parent].addChild(it)
                 else:
@@ -154,6 +160,13 @@ class LibraryPage(QWidget):
             self.tree.setCurrentItem(target or self.tree.topLevelItem(0))
         finally:
             self.tree.blockSignals(False)
+
+    def _tree_menu(self, pos) -> None:
+        it = self.tree.itemAt(pos)
+        fn = getattr(self.content, "category_menu", None)
+        m = fn(it.data(0, Qt.ItemDataRole.UserRole)) if it is not None and fn is not None else None
+        if m is not None and not m.isEmpty():
+            m.exec(self.tree.viewport().mapToGlobal(pos))
 
     def current_category(self) -> str | None:
         it = self.tree.currentItem()
@@ -457,6 +470,31 @@ class VideoAssetView(AssetView):
 
     def used_signatures(self) -> set[str]:
         return self.ws.used_signatures()
+
+    # -------------------------------------------------------- foldery synchronizowane (etap 22)
+    def _synced(self, key) -> str | None:
+        if self.lib is None or not isinstance(key, str) or not key.startswith("c:"):
+            return None
+        return self.lib.synced_collections().get(key[2:])
+
+    def category_icon(self, key) -> QIcon | None:
+        return icon("sync") if self._synced(key) else None
+
+    def category_tip(self, key) -> str:
+        return tr("Folder synchronizowany") + f": {self._synced(key) or ''}"
+
+    def category_menu(self, key) -> QMenu | None:
+        """Menu kategorii w drzewie: kolekcja folderu synchronizowanego – „Synchronizuj teraz”, folder."""
+        path = self._synced(key)
+        if not path:
+            return None
+        m = QMenu(self)
+        m.setToolTipsVisible(True)
+        a = m.addAction(icon("sync"), tr("Synchronizuj teraz"), lambda: self.sync_collection(key[2:]))
+        set_tip(a, "Synchronizuj teraz")
+        a = m.addAction(icon("folder_open"), tr("Otwórz w Eksploratorze"), lambda: reveal_folder(path))
+        set_tip(a, "Otwórz w Eksploratorze")
+        return m
 
     # -------------------------------------------------------- filtr i lista
     def apply_filter(self, category: str | None, text: str) -> None:

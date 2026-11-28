@@ -98,6 +98,10 @@ simply exports more slowly.
 - **Asset library** (SQLite): importing files/folders (progress window with cancel and an error report), dragging
   from Explorer, pasting from the clipboard, types (photos, cut-out PNGs, backgrounds, icons, fonts, palettes, text
   styles), tags (`#tag` in the search box), favorites, filtering by dominant color, drag & drop onto the canvas.
+- **Synced folders** (Studio-HD 2.2): *Import whole folder…* with *Sync this folder* – new files (e.g. OBS
+  recordings, once they are fully written) are added to the library automatically and files deleted from disk
+  disappear from it. A file you delete from the library does not come back (*Sync from scratch* restores it). The
+  list of folders (collection, subfolders, *Sync now*) is in *Settings → Library*.
 - **Video and audio in the library** (Studio-HD 2.0): import of MP4/MKV/MOV/WebM/…
   and MP3/WAV/FLAC/OGG/M4A/…, a thumbnail from a frame and the duration, **hover preview** (moving the mouse over the
   thumbnail scrubs through frames), details in the tooltip (resolution, fps, codec, all audio tracks – e.g. separate

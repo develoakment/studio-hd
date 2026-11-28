@@ -63,6 +63,17 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   zmienia.
 - Pipeta także przy innych kolorach Trybu Wideo – **kolor błysku**, **obrysu** i **cienia** klipu (nowe pole „Kolor
   cienia” w zakładce Wideo) oraz **kolor napisu** – tu próbka pochodzi z kadru, tak jak go widać na podglądzie.
+- Biblioteka: **folder synchronizowany** – „Importuj cały folder…” otwiera okno z kolekcją, polem **„Synchronizuj ten
+  folder”** i „Z podfolderami”. Program pilnuje takiego folderu (przy starcie i na bieżąco): nowe pliki – np.
+  nagrania OBS – trafiają do biblioteki same, **dopiero gdy skończy się ich zapis** (plik nagrywany w tej chwili nie
+  trafi do biblioteki uszkodzony), a pliki usunięte z dysku znikają z biblioteki (w otwartym projekcie zostają jako
+  brakujące). Zmieniony obraz czy dźwięk jest podmieniany z zachowaniem nazwy, tagów i kolekcji; przeniesienie pliku
+  w obrębie folderu nie tworzy duplikatu. Plik usunięty z biblioteki ręcznie nie wraca („Synchronizuj od nowa” go
+  przywraca). Krótki komunikat na pasku stanu, bez okien. Działa w obu trybach.
+- Ustawienia → Biblioteka: lista folderów synchronizowanych (folder, kolekcja, podfoldery, ostatnia synchronizacja)
+  z przyciskami Dodaj folder… / Zmień… / Usuń z listy… (pyta, czy pliki zostają w bibliotece) / Synchronizuj teraz /
+  Synchronizuj od nowa / Otwórz w Eksploratorze. Kolekcja folderu synchronizowanego ma w bibliotece znaczek ze
+  strzałkami i pozycję „Synchronizuj teraz” (menu kolekcji w Grafice, prawy przycisk na kategorii w Trybie Wideo).
 
 ## 2.1.1 – 2026-11-27
 

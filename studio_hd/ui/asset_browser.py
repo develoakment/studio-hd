@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
 
 from studio_hd.canvas.view import ASSET_MIME, ITEM_MIME
 from studio_hd.core.assets_db import (AUDIO_KINDS, DATA_KINDS, IMAGE_EXT, IMAGE_KINDS, KINDS, Asset, AssetLibrary,
-                                      ImportResult)
+                                      ImportResult, norm_path)
 from studio_hd.core.fonts import FONT_EXT, FONT_FORMATS, UNSUPPORTED_FONTS, font_filter_string
 from studio_hd.i18n import tr
 from studio_hd.core.imaging import pil_to_qimage
@@ -61,6 +61,12 @@ def reveal_in_explorer(path: str) -> None:
     else:
         from studio_hd.diagnostics import open_folder
         open_folder(Path(path).parent)
+
+
+def reveal_folder(path: str) -> None:
+    """Otwiera folder w Eksploratorze (folder synchronizowany)."""
+    from studio_hd.diagnostics import open_folder
+    open_folder(path)
 
 
 def supported_formats_text() -> str:
@@ -641,11 +647,53 @@ class AssetView(QWidget):
         return fams
 
     def import_folder_dialog(self) -> None:
+        """Wybór folderu → okno: kolekcja, „Synchronizuj ten folder”, „Z podfolderami” (etap 22)."""
+        from studio_hd.ui.folder_watch import SyncFolderDialog
         d = QFileDialog.getExistingDirectory(self, tr("Wybierz folder"))
-        if d:
-            coll, ok = QInputDialog.getText(self, tr("Kolekcja"), tr("Dodać do kolekcji (opcjonalnie):"), text=Path(d).name)
-            if ok:
-                self.import_paths([d], collection=coll.strip())
+        if not d:
+            return
+        dlg = SyncFolderDialog(d, self.lib.collections(), parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.import_folder(d, dlg.collection(), dlg.sync.isChecked(), dlg.recursive.isChecked())
+
+    def import_folder(self, path: str, collection: str = "", sync: bool = False, recursive: bool = True) -> list[int]:
+        """Import folderu bez okien wyboru. ``sync`` – folder trafia na listę synchronizowanych; pliki, które się
+        jeszcze zapisują, pomijamy (dojdą przy synchronizacji)."""
+        import time as _time
+        from studio_hd.core import folder_sync as FS
+        from studio_hd.core.assets_db import SyncedFolder
+        from studio_hd.ui.folder_watch import watcher_of
+        if sync:
+            folder = self.lib.add_synced_folder(path, collection, recursive)
+        else:
+            folder = SyncedFolder(str(Path(path).resolve()), collection, recursive)
+        files, _dirs = FS.list_files(folder, {norm_path(self.lib.root)})
+        if sync:
+            now = _time.time()
+            files = [f for f in files if now - f.stat().st_mtime >= FS.BUSY_S]
+        ids: list[int] = []
+        if files:
+            ids = self.import_paths([str(f) for f in files], collection=collection, report=not sync)
+        elif not sync:
+            QMessageBox.information(self, tr("Import do biblioteki"), tr("Brak obsługiwanych plików do importu."))
+        if sync:
+            w = watcher_of(self.lib)
+            if w is not None:
+                w.sync_now(folder.path)
+            self.refresh_collections()
+            self.status.emit(tr("Folder synchronizowany") + f": {folder.name}")
+        return ids
+
+    def sync_collection(self, name: str) -> bool:
+        """„Synchronizuj teraz” dla kolekcji folderu synchronizowanego."""
+        from studio_hd.ui.folder_watch import watcher_of
+        path = self.lib.synced_collections().get(name)
+        w = watcher_of(self.lib)
+        if not path or w is None:
+            return False
+        w.sync_now(path)
+        self.status.emit(tr("Synchronizuję folder") + f": {Path(path).name}")
+        return True
 
     def new_palette_dialog(self) -> None:
         txt, ok = QInputDialog.getText(self, tr("Nowa paleta"), tr("Kolory HEX oddzielone spacją:"),
@@ -668,6 +716,9 @@ class AssetView(QWidget):
         a = m.addAction(icon("trash", "#ff6b6b"), tr("Usuń bieżącą kolekcję…"), lambda: self.delete_collection_dialog(cur))
         set_tip(a, "Usuń kolekcję")
         a.setEnabled(bool(cur))
+        if cur and cur in self.lib.synced_collections():
+            a = m.addAction(icon("sync"), tr("Synchronizuj teraz"), lambda: self.sync_collection(cur))
+            set_tip(a, "Synchronizuj teraz")
         m.addSeparator()
         a = m.addAction(icon("settings"), tr("Zarządzaj kolekcjami…"), self.manage_collections)
         set_tip(a, "Zarządzaj kolekcjami")
@@ -1018,8 +1069,14 @@ class AssetBrowser(AssetView):
         self.coll.blockSignals(True)
         self.coll.clear()
         self.coll.addItem(tr("Wszystkie kolekcje"), "")
+        synced = self.lib.synced_collections()
         for c, n in self.lib.collection_counts().items():
-            self.coll.addItem(f"{c} ({n})", c)
+            if c in synced:                          # etap 22: kolekcja folderu synchronizowanego
+                self.coll.addItem(icon("sync"), f"{c} ({n})", c)
+                self.coll.setItemData(self.coll.count() - 1, tr("Folder synchronizowany") + f": {synced[c]}",
+                                      Qt.ItemDataRole.ToolTipRole)
+            else:
+                self.coll.addItem(f"{c} ({n})", c)
         idx = self.coll.findData(cur)
         self.coll.setCurrentIndex(max(0, idx))
         self.coll.blockSignals(False)

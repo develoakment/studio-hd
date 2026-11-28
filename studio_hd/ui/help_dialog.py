@@ -29,6 +29,9 @@ FIRST_STEPS = [
                               "nagranie z OBS na oś czasu. Pierwsze nagranie ustawia rozmiar i liczbę klatek "
                               "sekwencji. Każda ścieżka dźwięku z OBS (gra, mikrofon, Discord) trafia na osobną "
                               "ścieżkę audio. Znaczek ✓ na kafelku – plik jest już na osi."),
+    ("Folder nagrań OBS", "„Importuj” → „Importuj cały folder…” z polem „Synchronizuj ten folder” – nowe nagrania "
+                          "trafiają wtedy do biblioteki same (gdy OBS skończy zapis), a pliki usunięte z dysku znikają "
+                          "z biblioteki. Listę folderów zmienisz w Ustawieniach → Biblioteka."),
     ("Odtwarzanie", "{play} – odtwórz / pauza, J / K / L – do tyłu / stop / do przodu (kolejne L przyspiesza), "
                     "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę."),
     ("Cięcie", "{split} dzieli klip w miejscu głowicy, {delete} usuwa klip, {ripple_delete} usuwa i zamyka lukę. "

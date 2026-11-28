@@ -105,6 +105,12 @@ class MainWindow(QMainWindow):
         self._build_menus()
         self._build_toolbars()
         self._build_status()
+        # etap 22: foldery synchronizowane – jeden obiekt na bibliotekę, skan po pokazaniu okna
+        from studio_hd.ui.folder_watch import FolderWatcher
+        self.folder_sync = FolderWatcher(self.lib, self)
+        self.lib.folder_watcher = self.folder_sync
+        self.folder_sync.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
+        self._sync_started = False
         self._autosave_timer = QTimer(self)
         self._autosave_timer.timeout.connect(self._autosave)
         self._apply_settings()
@@ -961,10 +967,17 @@ class MainWindow(QMainWindow):
             except Exception:
                 log.exception("Autozapis nie powiódł się")
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not self._sync_started:              # skan folderów synchronizowanych w tle, gdy okno już widać
+            self._sync_started = True
+            QTimer.singleShot(1500, self.folder_sync.start)
+
     def closeEvent(self, e):
         if not self._confirm_discard():
             e.ignore()
             return
+        self.folder_sync.stop()
         if self.project:
             self.project.clear_autosave()
         if self.video is not None:

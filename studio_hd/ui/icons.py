@@ -116,6 +116,9 @@ _P = {
     "freeze": '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M10 9v6M14 9v6"/>',
     "speed": '<path d="M4 17a8 8 0 1116 0"/><path d="M12 17l4-6"/>',
     "reverse": '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 010 10h-2"/>',
+    # etap 22: folder synchronizowany – dwie strzałki w kółku
+    "sync": '<path d="M20 11a8 8 0 00-14.3-4.3L4 8.5"/><path d="M4 4v4.5h4.5"/>'
+            '<path d="M4 13a8 8 0 0014.3 4.3l1.7-1.8"/><path d="M20 20v-4.5h-4.5"/>',
 }
 _P["check_shape"] = _P["check"]
 

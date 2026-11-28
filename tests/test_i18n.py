@@ -173,6 +173,11 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     from studio_hd.ui.video.workspace import PasteAttributesDialog
     from studio_hd.video import clipboard as CB
     dialogs.append(PasteAttributesDialog({k: True for k in CB.ATTR_GROUPS}, ws))   # etap 20
+    from studio_hd.ui.folder_watch import SyncFolderDialog, report_text
+    from studio_hd.core.folder_sync import SyncReport
+    dialogs.append(SyncFolderDialog(str(tmp_path), ["Nagrania"], w))                        # etap 22
+    dialogs.append(SyncFolderDialog(str(tmp_path), [], w, edit=True))
+    report_text(SyncReport("x", added=[1], changed=[2], removed=[3], failed=[("a", "b")]), "x")
     for d in dialogs:
         if d is not None:
             d.grab()
