@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.0 – (w przygotowaniu)
+## 2.2.1 – 2026-11-28
 
 - **Scenariusz** (Tryb Wideo): napisy do opowiadania historii wstawiasz jednym klawiszem w miejscu głowicy – **T**
   napis narracji (biały), **G** napis o grze (żółty). Działa też w trakcie odtwarzania: stukasz w rytm wypowiedzi,
