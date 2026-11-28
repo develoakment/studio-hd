@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import time
@@ -68,7 +69,49 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT
 );
+CREATE TABLE IF NOT EXISTS synced_folders (
+    path TEXT PRIMARY KEY,
+    collection TEXT DEFAULT '',
+    recursive INTEGER DEFAULT 1,
+    added REAL,
+    last_scan REAL DEFAULT 0,
+    excluded TEXT DEFAULT '[]'
+);
 """
+# etap 22: źródło assetu na dysku (także dla kopiowanych obrazów / audio) i „rozmiar:mtime_ns” w chwili importu
+SCHEMA_VERSION = "2"
+_NEW_COLUMNS = (("src", "TEXT DEFAULT ''"), ("src_stat", "TEXT DEFAULT ''"))
+
+
+def norm_path(p) -> str:
+    """Klucz ścieżki do porównań (Windows: bez wielkości liter, ukośniki jednolite)."""
+    return os.path.normcase(os.path.normpath(os.path.abspath(str(p))))
+
+
+def stat_key(st: os.stat_result) -> str:
+    return f"{st.st_size}:{st.st_mtime_ns}"
+
+
+@dataclass
+class SyncedFolder:
+    """Folder synchronizowany (etap 22): nowe pliki dochodzą do biblioteki same, usunięte z dysku znikają."""
+    path: str
+    collection: str = ""
+    recursive: bool = True
+    added: float = 0.0
+    last_scan: float = 0.0
+    excluded: list[str] = field(default_factory=list)   # klucze ``norm_path`` plików usuniętych przez użytkownika
+
+    @property
+    def name(self) -> str:
+        return Path(self.path).name or self.path
+
+    def contains(self, path) -> bool:
+        """Czy plik należy do zakresu folderu (bez podfolderów – tylko pliki leżące bezpośrednio w nim)."""
+        root, key = norm_path(self.path), norm_path(path)
+        if not key.startswith(root.rstrip(os.sep) + os.sep):
+            return False
+        return self.recursive or os.path.dirname(key) == root
 
 
 @dataclass
@@ -93,6 +136,8 @@ class Asset:
     collection: str = ""
     data: str = ""
     added: float = 0.0
+    src: str = ""                  # etap 22: plik źródłowy na dysku ('' – nieznany, np. obraz ze schowka)
+    src_stat: str = ""
 
     @property
     def json(self):
@@ -126,9 +171,20 @@ class Asset:
 
 
 def _row_to_asset(r: sqlite3.Row) -> Asset:
+    keys = r.keys()
     return Asset(r["id"], r["name"], r["path"] or "", r["kind"], r["w"] or 0, r["h"] or 0,
                  [t for t in (r["tags"] or "").split(",") if t], bool(r["favorite"]), r["color"] or "",
-                 r["collection"] or "", r["data"] or "", r["added"] or 0)
+                 r["collection"] or "", r["data"] or "", r["added"] or 0,
+                 (r["src"] or "") if "src" in keys else "", (r["src_stat"] or "") if "src_stat" in keys else "")
+
+
+def _row_to_folder(r: sqlite3.Row) -> SyncedFolder:
+    try:
+        excl = [str(x) for x in json.loads(r["excluded"] or "[]")]
+    except ValueError:
+        excl = []
+    return SyncedFolder(r["path"], r["collection"] or "", bool(r["recursive"]), r["added"] or 0.0,
+                        r["last_scan"] or 0.0, excl)
 
 
 def _norm_tags(tags) -> str:
@@ -137,20 +193,48 @@ def _norm_tags(tags) -> str:
 
 
 class AssetLibrary:
-    def __init__(self, root: Path | None = None):
+    def __init__(self, root: Path | None = None, thumbs: Path | None = None, timeout: float = 5.0):
         self.root = Path(root) if root else library_dir()
         self.files = self.root / "files"
-        self.thumbs = self.root / "thumbs" if root else thumbs_dir()
+        self.thumbs = Path(thumbs) if thumbs else self.root / "thumbs" if root else thumbs_dir()
         self.files.mkdir(parents=True, exist_ok=True)
         self.thumbs.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(self.root / "library.db"))
+        self.db = sqlite3.connect(str(self.root / "library.db"), timeout=timeout)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._migrate()
         self.db.commit()
         self._listeners: list = []
 
+    def clone(self, timeout: float = 30.0) -> "AssetLibrary":
+        """Drugie połączenie z tą samą biblioteką – dla wątku tła (połączenia SQLite nie przechodzą między wątkami).
+        Zmiany z klonu widać w oryginale; widoki odświeża ``notify()`` wołane w wątku GUI."""
+        return AssetLibrary(self.root, self.thumbs, timeout=timeout)
+
+    def _migrate(self) -> None:
+        """Etap 22: kolumny ``src`` / ``src_stat``; linkowane nagrania dostają ``src = path``."""
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(assets)")}
+        for name, decl in _NEW_COLUMNS:
+            if name not in cols:
+                self.db.execute(f"ALTER TABLE assets ADD COLUMN {name} {decl}")
+        if self.meta("schema") != SCHEMA_VERSION:
+            rows = self.db.execute("SELECT id, path, data FROM assets WHERE (src IS NULL OR src = '') "
+                                   "AND path != '' AND data LIKE '%linked%'").fetchall()
+            for r in rows:
+                try:
+                    linked = bool(json.loads(r["data"] or "{}").get("linked"))
+                except ValueError:
+                    linked = False
+                if linked:
+                    self.db.execute("UPDATE assets SET src=? WHERE id=?", (r["path"], r["id"]))
+            self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', ?)", (SCHEMA_VERSION,))
+
     def close(self):
         self.db.close()
+
+    def notify(self) -> None:
+        """Powiadamia widoki o zmianach zrobionych przez inne połączenie (``clone`` w wątku tła)."""
+        self._commit()
 
     # ------------------------------------------------------------ powiadomienia o zmianach
     def subscribe(self, fn) -> None:
@@ -189,20 +273,39 @@ class AssetLibrary:
         return "image"
 
     def add_file(self, path: str, kind: str | None = None, tags=(), name: str | None = None,
-                 collection: str = "") -> int | None:
-        return self.import_file(path, kind, tags, name, collection).aid
+                 collection: str = "", src: str | None = None) -> int | None:
+        return self.import_file(path, kind, tags, name, collection, src=src).aid
 
     def import_file(self, path: str, kind: str | None = None, tags=(), name: str | None = None,
-                    collection: str = "") -> ImportResult:
-        """Kopiuje plik do biblioteki. Zwraca wynik z powodem ewentualnego odrzucenia."""
-        src = Path(path)
+                    collection: str = "", src: str | None = None) -> ImportResult:
+        """Kopiuje plik do biblioteki. Zwraca wynik z powodem ewentualnego odrzucenia.
+
+        ``src`` (etap 22) – plik źródłowy zapisywany przy nowym assecie: ``None`` = sam ``path``, ``""`` = brak
+        (plik tymczasowy, np. obraz ze schowka)."""
+        file = Path(path)
+        if not file.is_file():
+            return ImportResult(str(file), "failed", reason="Plik nie istnieje")
+        if src is None:
+            src = str(file.resolve())
+        try:
+            sstat = stat_key(file.stat()) if src else ""
+        except OSError:
+            sstat = ""
+        r = self._import(file, kind, tags, name, collection, (src, sstat))
+        if r.status == "exists" and r.aid is not None and src:
+            a = self.get(r.aid)                      # stare źródło zniknęło (plik przeniesiony) – bierzemy nowe
+            if a is not None and a.src and not Path(a.src).exists():
+                self.set_source(r.aid, src, sstat)
+        return r
+
+    def _import(self, src: Path, kind, tags, name, collection, source=("", "")) -> ImportResult:
+        """``source`` = (src, src_stat) zapisywane w tym samym INSERT – drugie połączenie (wątek synchronizacji)
+        nigdy nie widzi nowego assetu bez źródła."""
         ext = src.suffix.lower()
-        if not src.is_file():
-            return ImportResult(str(src), "failed", reason="Plik nie istnieje")
         if ext in UNSUPPORTED_FONTS:
             return ImportResult(str(src), "failed", reason=UNSUPPORTED_FONTS[ext])
         if ext in MEDIA_EXT:
-            return self._import_media(src, kind, tags, name, collection)
+            return self._import_media(src, kind, tags, name, collection, source)
         if ext not in IMAGE_EXT | FONT_EXT:
             return ImportResult(str(src), "failed", reason="Nieobsługiwany format pliku")
         payload: bytes | None = None
@@ -246,8 +349,9 @@ class AssetLibrary:
             return ImportResult(str(src), "failed", reason=check_font_path(dest))
         kind = kind or self.guess_kind(src, img)
         cur = self.db.execute(
-            "INSERT INTO assets(name, path, kind, w, h, tags, color, collection, sha, added) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (name or src.stem, str(dest), kind, w, h, _norm_tags(tags), color, collection, sha, time.time()))
+            "INSERT INTO assets(name, path, kind, w, h, tags, color, collection, sha, added, src, src_stat) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (name or src.stem, str(dest), kind, w, h, _norm_tags(tags), color, collection, sha, time.time()) + tuple(source))
         self._commit()
         aid = cur.lastrowid
         if img is not None:
@@ -256,7 +360,8 @@ class AssetLibrary:
             self.create_collection(collection)
         return ImportResult(str(src), "added", aid)
 
-    def _import_media(self, src: Path, kind: str | None, tags, name: str | None, collection: str) -> ImportResult:
+    def _import_media(self, src: Path, kind: str | None, tags, name: str | None, collection: str,
+                      source=("", "")) -> ImportResult:
         """Wideo/audio: analiza PyAV, miniatura z klatki (wideo) lub fali dźwięku (audio).
 
         Wideo jest linkowane (nagranie 2 h to kilka GB), audio do AUDIO_COPY_MAX kopiowane do biblioteki.
@@ -300,9 +405,10 @@ class AssetLibrary:
         w, h = info.display_size
         data = {"media": info.to_dict(), "signature": sig, "linked": not copy}
         cur = self.db.execute(
-            "INSERT INTO assets(name, path, kind, w, h, tags, collection, sha, data, added) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO assets(name, path, kind, w, h, tags, collection, sha, data, added, src, src_stat) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (name or src.stem, str(dest), kind, w, h, _norm_tags(tags), collection, sig,
-             json.dumps(data, ensure_ascii=False), time.time()))
+             json.dumps(data, ensure_ascii=False), time.time()) + tuple(source))
         self._commit()
         aid = cur.lastrowid
         try:
@@ -354,7 +460,7 @@ class AssetLibrary:
     def add_image(self, img: Image.Image, name: str, kind: str = "cutout", tags=(), collection: str = "") -> int:
         tmp = self.files / f"_tmp_{time.time_ns()}.png"
         img.save(tmp, "PNG")
-        aid = self.add_file(str(tmp), kind=kind, tags=tags, name=name, collection=collection)
+        aid = self.add_file(str(tmp), kind=kind, tags=tags, name=name, collection=collection, src="")
         tmp.unlink(missing_ok=True)
         return aid
 
@@ -543,16 +649,123 @@ class AssetLibrary:
             if a:
                 self.update(aid, tags=a.tags + tags)
 
-    def delete(self, aid: int) -> None:
+    def set_source(self, aid: int, src: str, src_stat: str = "") -> None:
+        """Plik źródłowy assetu (np. folder synchronizowany przejmuje asset, który już był w bibliotece)."""
+        self.db.execute("UPDATE assets SET src=?, src_stat=? WHERE id=?", (src, src_stat, aid))
+        self.db.commit()
+
+    def assets_with_source(self) -> list[Asset]:
+        return [_row_to_asset(r) for r in self.db.execute("SELECT * FROM assets WHERE src IS NOT NULL AND src != ''")]
+
+    def delete(self, aid: int, exclude: bool = True) -> None:
+        """Usuwa asset. ``exclude`` – plik z folderu synchronizowanego trafia na listę pominiętych tego folderu, żeby
+        synchronizacja go nie przywróciła (usunięcie przez użytkownika; skan woła z ``exclude=False``)."""
         a = self.get(aid)
         if not a:
             return
+        if exclude and a.src:
+            f = self.folder_of(a.src)
+            if f is not None and Path(a.src).exists():
+                key = norm_path(a.src)
+                if key not in f.excluded:
+                    self._set_excluded(f.path, f.excluded + [key])
         self.db.execute("DELETE FROM assets WHERE id=?", (aid,))
         self._commit()
         (self.thumbs / f"{aid}.png").unlink(missing_ok=True)
         # Plik zostaje na dysku: może być wciąż używany w otwartym projekcie (także w historii cofania).
         # Osierocone pliki usuwa cleanup_orphans() przy następnym starcie programu
         # (zapisane projekty .shd przechowują własne kopie obrazów).
+
+    # ------------------------------------------------------------ foldery synchronizowane (etap 22)
+    def synced_folders(self) -> list[SyncedFolder]:
+        return [_row_to_folder(r) for r in self.db.execute("SELECT * FROM synced_folders ORDER BY added")]
+
+    def synced_folder(self, path) -> SyncedFolder | None:
+        key = norm_path(path)
+        return next((f for f in self.synced_folders() if norm_path(f.path) == key), None)
+
+    def add_synced_folder(self, path, collection: str = "", recursive: bool = True) -> SyncedFolder:
+        """Dodaje folder do listy (istniejący – zmienia mu kolekcję i podfoldery)."""
+        if self.synced_folder(path) is not None:
+            self.update_synced_folder(path, collection, recursive)
+            return self.synced_folder(path)
+        p = str(Path(path).resolve())
+        collection = collection.strip()
+        self.db.execute("INSERT INTO synced_folders(path, collection, recursive, added, last_scan, excluded) "
+                        "VALUES (?,?,?,?,0,'[]')", (p, collection, int(bool(recursive)), time.time()))
+        if collection:
+            self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)", (collection, time.time()))
+        self._commit()
+        return self.synced_folder(p)
+
+    def update_synced_folder(self, path, collection: str | None = None, recursive: bool | None = None) -> None:
+        """Zmiana kolekcji przenosi do nowej te assety folderu, które były w starej."""
+        f = self.synced_folder(path)
+        if f is None:
+            return
+        if collection is not None and collection.strip() != f.collection:
+            new = collection.strip()
+            for a in self.folder_assets(f):
+                if a.collection == f.collection:
+                    self.db.execute("UPDATE assets SET collection=? WHERE id=?", (new, a.id))
+            self.db.execute("UPDATE synced_folders SET collection=? WHERE path=?", (new, f.path))
+            if new:
+                self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)", (new, time.time()))
+        if recursive is not None:
+            self.db.execute("UPDATE synced_folders SET recursive=? WHERE path=?", (int(bool(recursive)), f.path))
+        self._commit()
+
+    def remove_synced_folder(self, path, delete_assets: bool = False) -> int:
+        """Usuwa folder z listy; assety zostają w bibliotece albo (``delete_assets``) są usuwane. Zwraca ich liczbę."""
+        f = self.synced_folder(path)
+        if f is None:
+            return 0
+        removed = 0
+        if delete_assets:
+            for a in self.folder_assets(f):
+                self.delete(a.id, exclude=False)
+                removed += 1
+        self.db.execute("DELETE FROM synced_folders WHERE path=?", (f.path,))
+        self._commit()
+        return removed
+
+    def clear_excluded(self, path) -> None:
+        f = self.synced_folder(path)
+        if f is not None:
+            self._set_excluded(f.path, [])
+
+    def _set_excluded(self, path: str, keys: list[str]) -> None:
+        self.db.execute("UPDATE synced_folders SET excluded=? WHERE path=?", (json.dumps(sorted(set(keys))), path))
+        self.db.commit()
+
+    def set_folder_scanned(self, path: str, when: float | None = None, excluded: list[str] | None = None) -> None:
+        self.db.execute("UPDATE synced_folders SET last_scan=? WHERE path=?", (when or time.time(), path))
+        if excluded is not None:
+            self._set_excluded(path, excluded)
+        self.db.commit()
+
+    def folder_of(self, path, folders: list[SyncedFolder] | None = None) -> SyncedFolder | None:
+        """Najgłębszy folder synchronizowany, do którego należy plik (foldery mogą być zagnieżdżone)."""
+        best = None
+        for f in folders if folders is not None else self.synced_folders():
+            if f.contains(path) and (best is None or len(norm_path(f.path)) > len(norm_path(best.path))):
+                best = f
+        return best
+
+    def folder_assets(self, folder: SyncedFolder) -> list[Asset]:
+        """Assety, których plik źródłowy należy do folderu (a nie do zagnieżdżonego w nim innego folderu)."""
+        folders = self.synced_folders()
+        key = norm_path(folder.path)
+        out = []
+        for a in self.assets_with_source():
+            owner = self.folder_of(a.src, folders)
+            if owner is not None and norm_path(owner.path) == key:
+                out.append(a)
+        return out
+
+    def synced_collections(self) -> dict[str, str]:
+        """Kolekcja → ścieżka folderu synchronizowanego (znaczek przy kolekcji w bibliotece)."""
+        return {f.collection: f.path for f in self.synced_folders() if f.collection}
 
     def cleanup_orphans(self) -> tuple[int, int]:
         """Usuwa z dysku pliki biblioteki, do których nie odwołuje się żaden asset. Zwraca (liczba, bajty)."""

@@ -2,6 +2,85 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.0 – 2026-11-28
+
+- Nowe okno **Ustawień** (Plik → Ustawienia…) w układzie jak w OBS: kategorie z ikonami po lewej (Ogólne, Wygląd,
+  Grafika, Tryb Wideo, Podgląd i sprzęt, Biblioteka, Zaawansowane), po prawej grupy ustawień, na dole OK / Anuluj /
+  Zastosuj. Okno pamięta ostatnią kategorię i rozmiar.
+- **Motywy wyglądu**: Ciemny (dotychczasowy), Grafitowy (neutralnie szary), Jasny i Wysoki kontrast – do wyboru na
+  kafelkach z miniaturą, razem z kolorem akcentu i wielkością czcionki interfejsu (12 / 13 / 14 px). Zmianę widać od
+  razu, bez ponownego uruchamiania; „Anuluj” przywraca poprzedni wygląd. Motyw obejmuje też oś czasu, nagłówki
+  ścieżek, linijki, tło płótna Grafiki, podgląd wideo, kafelki biblioteki i ikony (kolory klipów i znaczników się nie
+  zmieniają).
+- Kolor akcentu działa teraz także na przycisku „Eksportuj” i na linijkach / uchwytach płótna (wcześniej zawsze
+  fioletowe).
+- Ogólne: „Pokazuj okno powitalne przy starcie” – po wyłączeniu program od razu otwiera nowy projekt w ostatnio
+  używanym trybie (okno powitalne i tak pojawi się, gdy jest autozapis do odzyskania).
+- Tryb Wideo w Ustawieniach: schemat skrótów Filmora / Camtasia (zostaje też w menu Trybu Wideo), domyślna długość
+  przejścia, normalizacja głośności i limit rozmiaru pliku przy eksporcie.
+- Zaawansowane: folder danych programu, folder z logami, „Kopiuj informacje o systemie” (do zgłoszeń błędów) i
+  „Przywróć ustawienia domyślne…” (tylko ustawienia z okna – ostatnie projekty, układ okna i biblioteka zostają).
+- Oś czasu: **fala dźwięku rośnie od dolnej krawędzi klipu** (jak w Camtasii) – lepiej widać głośne i ciche
+  fragmenty. Dawna, symetryczna fala i skala w **decybelach** (ciche dźwięki wyraźniejsze) do wyboru w Ustawieniach →
+  Tryb Wideo → Oś czasu. Linia głośności ma ciemny obrys, żeby była widoczna na fali.
+- Oś czasu: **animacje wejścia / wyjścia widać na całej wysokości klipu** (zacieniona strefa ze skośną linią i
+  podpisem „Pop 0,50 s”). Uchwyt na granicy strefy zmienia długość animacji przeciąganiem – z dymkiem „Wejście: Pop ·
+  0,50 s (30 kl.)”, wyrównaniem do klatki i przyciąganiem; Esc anuluje. Dwuklik na strefie otwiera zakładkę Animacja.
+- Zakładka Animacja: długość w sekundach z dwoma miejscami po przecinku, strzałka zmienia ją o **1 klatkę**, obok
+  liczba klatek; bez dawnego limitu 10 s – wejście i wyjście razem do długości klipu.
+- Tryb Wideo: **prędkość odtwarzania podglądu** od 0,25× do 10× – przycisk „1×” pod podglądem (obok jakości
+  podglądu, wyróżniony kolorem, gdy prędkość jest inna niż 1×), menu Trybu Wideo, skróty Ctrl+Shift+. (szybciej) i
+  Ctrl+Shift+, (wolniej) oraz Ustawienia → Podgląd i sprzęt. Do 2× dźwięk gra z **zachowaną wysokością** (jak na
+  YouTube), szybciej – bez dźwięku. Wybrana prędkość dotyczy Spacji i przycisku Odtwórz i jest pamiętana; J / L
+  działają jak dotąd (1×, 2×, 4×, 8×). Nie zmienia filmu ani eksportu. Przy dużych prędkościach podgląd pokazuje
+  ok. 30 klatek na sekundę (1080p60: płynnie także przy 10×).
+- Tryb Wideo: **głowicę można postawić za końcem projektu** – kliknięciem i przeciąganiem na linijce (oś rośnie i
+  przewija się razem z głowicą), strzałką w prawo / „Następna klatka”. Za końcem podgląd jest czarny; napis (Ctrl+T),
+  kształt, znacznik i wstawianie „na głowicę” trafiają w to miejsce. Spacja za końcem odtwarza od początku, „Na
+  koniec” (End) dalej skacze na ostatnią klatkę, a „Zapisz klatkę” / „Wyślij klatkę do miniatury” za końcem pokazują
+  komunikat zamiast czarnego obrazu.
+- Tryb Wideo: **kopiuj, wytnij i wklej klipy** – Ctrl+C / Ctrl+X / Ctrl+V (oba schematy skrótów), menu Edycja i
+  menu klipu. Kopia zabiera połączony dźwięk, przejścia między kopiowanymi klipami, efekty, kolor, animacje, klatki
+  kluczowe i prędkość. Wklejanie idzie **w miejsce głowicy** na ostatnio klikniętą ścieżkę (albo tę, z której
+  skopiowano); gdy miejsce jest zajęte – na nową ścieżkę nad nią (dźwięk – pod nią). Kilka klipów zachowuje odstępy i
+  układ ścieżek, a głowica przechodzi na koniec wklejonego fragmentu, więc kolejne Ctrl+V wkleja dalej. Wycięcie
+  zostawia lukę (jak „Usuń klip”). Kopiowany fragment materiału zabiera też swoje znaczniki i highlighty.
+- **Wklej z rozsunięciem** (Ctrl+Shift+V): klip pod głowicą jest dzielony, a dalsza część filmu przesuwa się w prawo
+  o długość wklejki. **Duplikuj** (Ctrl+D): kopia zaraz za zaznaczonymi klipami. **Wklej atrybuty…** (Ctrl+Alt+V):
+  okno z wyborem, co przenieść z klipu w schowku na zaznaczone klipy – położenie / skala / kadr, efekty, kolor,
+  animacje, prędkość, dźwięk.
+- Schowek klipów działa **między sekwencjami, projektami i dwoma oknami programu** – pliki nagrań są dopisywane do
+  projektu (ten sam plik nie pojawia się dwa razy). Sekwencji zagnieżdżonej nie da się wkleić do niej samej ani do
+  innego projektu (komunikat zamiast błędu).
+- Ctrl+V w Trybie Wideo wkleja też **obraz ze schowka** (zrzut ekranu Win+Shift+S, obraz z przeglądarki) jako klip
+  obrazu – trafia do biblioteki jako „Wklejony obraz”, **obiekty skopiowane w Grafice** (tekst zostaje edytowalny),
+  pliki skopiowane w Eksploratorze i **tekst** (nowy napis). W polach tekstowych Ctrl+C / V / X działają jak zwykle.
+- Kluczowanie koloru: **pipeta na podglądzie** – przycisk z pipetą obok koloru tła, potem kliknięcie w tło nagrania
+  na podglądzie ustawia kolor do usunięcia (jeden krok cofania). Pipeta bierze obraz samego klipu **bez
+  kluczowania** (z korekcją koloru i efektami), więc kolejne kliknięcia nie trafiają w to, co prześwituje spod spodu.
+  Kolor to mediana z kwadratu 5×5 pikseli (szum kompresji), a przeciągnięcie pipetą zaznacza obszar do uśrednienia.
+  Lupa przy kursorze pokazuje powiększone piksele i kolor próbki; Esc albo prawy przycisk anuluje. Tolerancja się nie
+  zmienia.
+- Pipeta także przy innych kolorach Trybu Wideo – **kolor błysku**, **obrysu** i **cienia** klipu (nowe pole „Kolor
+  cienia” w zakładce Wideo) oraz **kolor napisu** – tu próbka pochodzi z kadru, tak jak go widać na podglądzie.
+- Biblioteka: **folder synchronizowany** – „Importuj cały folder…” otwiera okno z kolekcją, polem **„Synchronizuj ten
+  folder”** i „Z podfolderami”. Program pilnuje takiego folderu (przy starcie i na bieżąco): nowe pliki – np.
+  nagrania OBS – trafiają do biblioteki same, **dopiero gdy skończy się ich zapis** (plik nagrywany w tej chwili nie
+  trafi do biblioteki uszkodzony), a pliki usunięte z dysku znikają z biblioteki (w otwartym projekcie zostają jako
+  brakujące). Zmieniony obraz czy dźwięk jest podmieniany z zachowaniem nazwy, tagów i kolekcji; przeniesienie pliku
+  w obrębie folderu nie tworzy duplikatu. Plik usunięty z biblioteki ręcznie nie wraca („Synchronizuj od nowa” go
+  przywraca). Krótki komunikat na pasku stanu, bez okien. Działa w obu trybach.
+- Ustawienia → Biblioteka: lista folderów synchronizowanych (folder, kolekcja, podfoldery, ostatnia synchronizacja)
+  z przyciskami Dodaj folder… / Zmień… / Usuń z listy… (pyta, czy pliki zostają w bibliotece) / Synchronizuj teraz /
+  Synchronizuj od nowa / Otwórz w Eksploratorze. Kolekcja folderu synchronizowanego ma w bibliotece znaczek ze
+  strzałkami i pozycję „Synchronizuj teraz” (menu kolekcji w Grafice, prawy przycisk na kategorii w Trybie Wideo).
+- Grafika: **„+” obok zakładek otwiera okno „Nowa grafika”** z wyborem, zamiast zawsze przeliczać Mastera:
+  **Pusta** (siatka formatów jak w oknie powitalnym albo własny rozmiar, nazwa i kolor tła – domyślnie biały),
+  **Wariant z Mastera** (dotychczasowe przeliczenie na wybrane formaty; istniejący wariant jest przeliczany),
+  **Kopia bieżącej** (z podglądem i nazwą) i **Z layoutu** (szablon z galerii jako nowa grafika). Domyślnie zaznaczony
+  jest format bieżącej grafiki, nazwy nie powtarzają się („Miniatura YouTube 2”), dwuklik na formacie / layoucie od
+  razu tworzy grafikę, a okno pamięta ostatnią kartę. To samo okno: menu Formaty → „Nowa grafika…” i menu zakładki.
+
 ## 2.1.1 – 2026-11-27
 
 - Tryb Wideo: prawy przycisk na klipie na osi czasu nie wywraca już programu (błąd `SHD-E-F41586` w 2.1.0).

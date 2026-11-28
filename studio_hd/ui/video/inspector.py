@@ -23,8 +23,10 @@ from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.fx_browser import FlowLayout, title_thumbnail
 from studio_hd.ui.video.fx_inspector import ColorTab, FxTab, TransitionTab
-from studio_hd.ui.video.prop_form import (Ctx, DbControl, LevelMeter, Page, PanDial, PropForm, SpeedSlider, hint,
+from studio_hd.ui.video.prop_form import (Ctx, DbControl, FrameSpin, LevelMeter, Page, PanDial, PropForm,
+                                          SpeedSlider, hint,
                                           spin)
+from studio_hd.ui.video.color_pick import PickButton
 from studio_hd.ui.widgets import ColorButton, SliderSpin
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import edit
@@ -33,7 +35,7 @@ from studio_hd.video import presets as P
 from studio_hd.video import timemap as TM
 from studio_hd.video import vfx as VFX
 from studio_hd.video.elements import single_text, with_text
-from studio_hd.video.timeline import s_to_ticks, ticks_to_s
+from studio_hd.video.timeline import frame_ticks, s_to_ticks, ticks_to_s
 from studio_hd.video.transform import (MASKS, VISUAL_DEFAULTS, clip_opacity, clip_rect, clip_rot, crop_of,
                                        cropped_size, fit_clip, is_element, is_visual, normalized_crop,
                                        scaled_about_center, vprop)
@@ -173,7 +175,8 @@ class TextTab(Page):
         self.text_color = ColorButton("#ffffff")
         set_tip(self.text_color, "Kolor napisu")
         self.text_color.color_changed.connect(self._apply_text_color)
-        f.row(tr("Kolor"), _hbox(self.text_color, stretch=True))
+        self.pick_color = PickButton(self.ws, self._pick_text_color)
+        f.row(tr("Kolor"), _hbox(self.text_color, self.pick_color, stretch=True))
         f.row("", hint(tr("Położenie, skalę i obrót napisu zmienisz w zakładce Wideo albo uchwytami na podglądzie; "
                           "dwuklik na napisie na podglądzie też otwiera tę zakładkę.")))
         f.end()
@@ -211,7 +214,7 @@ class TextTab(Page):
         self.text.setFocus()
         self.text.selectAll()
 
-    def _replace_element(self, key: str, make) -> None:
+    def _replace_element(self, key: str, make, text: str = "Właściwości klipu", merge: bool = True) -> None:
         def fn(c):
             data = c.props.get("element") or {}
             new = make(data)
@@ -224,7 +227,7 @@ class TextTab(Page):
             if key == "text":
                 txt = single_text(new)
                 c.name = (txt["props"]["text"].replace("\n", " ")[:40] if txt else c.name)
-        self._edit(key, fn)
+        self._edit(key, fn, text, merge)
 
     def _apply_text(self) -> None:
         text = self.text.toPlainText()
@@ -233,6 +236,13 @@ class TextTab(Page):
     def _apply_text_color(self, color: str) -> None:
         self._replace_element("color", lambda d: with_text(d, props={"color": color, "color_grad": None,
                                                                       "fill_type": "solid"}))
+
+    def _pick_text_color(self, color: str) -> None:
+        """Kolor napisu z pipety (etap 21) – osobny krok cofania."""
+        self.text_color.set_color(color)
+        self._replace_element("color", lambda d: with_text(d, props={"color": color, "color_grad": None,
+                                                                      "fill_type": "solid"}),
+                              "Kolor z podglądu", merge=False)
 
     def _apply_style(self, i: int) -> None:
         if i <= 0:
@@ -333,7 +343,8 @@ class VideoTab(_KfMixin, Page):
         self.border_color = ColorButton("#ffffff")
         set_tip(self.border_color, "Kolor obrysu")
         self.border_color.color_changed.connect(lambda c: self._set("border_color", c))
-        f.row2(tr("Obrys"), self.border, tr("Kolor"), _hbox(self.border_color, stretch=True))
+        self.pick_border = PickButton(self.ws, lambda col: self._pick("border_color", self.border_color, col))
+        f.row2(tr("Obrys"), self.border, tr("Kolor"), _hbox(self.border_color, self.pick_border, stretch=True))
         self.shadow = QCheckBox(tr("Cień"))
         set_tip(self.shadow, "Cień klipu")
         self.shadow.toggled.connect(lambda on: self._set("shadow", on))
@@ -344,6 +355,11 @@ class VideoTab(_KfMixin, Page):
         set_tip(self.shadow_op, "Krycie cienia")
         self.shadow_op.valueChanged.connect(lambda v: self._set("shadow_opacity", v))
         f.row2(tr("Cień"), _hbox(self.shadow, self.shadow_blur), tr("Krycie"), self.shadow_op)
+        self.shadow_color = ColorButton("#000000")
+        set_tip(self.shadow_color, "Kolor cienia")
+        self.shadow_color.color_changed.connect(lambda c: self._set("shadow_color", c))
+        self.pick_shadow = PickButton(self.ws, lambda col: self._pick("shadow_color", self.shadow_color, col))
+        f.row(tr("Kolor cienia"), _hbox(self.shadow_color, self.pick_shadow, stretch=True))
         self.dim = SliderSpin(0, 100, 1, 0, " %")
         set_tip(self.dim.spin, "Przyciemnienie klipu")
         set_tip(self.dim.slider, "Przyciemnienie klipu")
@@ -380,6 +396,9 @@ class VideoTab(_KfMixin, Page):
             self.shadow_op.setValue(float(vprop(c, "shadow_opacity")))
             self.shadow_blur.setEnabled(bool(vprop(c, "shadow")))
             self.shadow_op.setEnabled(bool(vprop(c, "shadow")))
+            self.shadow_color.set_color(str(vprop(c, "shadow_color")))
+            for w in (self.shadow_color, self.pick_shadow):
+                w.setEnabled(bool(vprop(c, "shadow")))
             self.b_facecam.setEnabled(not c.nested)
         finally:
             self._loading = False
@@ -424,6 +443,11 @@ class VideoTab(_KfMixin, Page):
         if isinstance(value, float):
             value = round(value, 3)
         self._edit(key, lambda c: c.props.__setitem__(key, value))
+
+    def _pick(self, key: str, button: ColorButton, color: str) -> None:
+        """Kolor z pipety (etap 21) – osobny krok cofania."""
+        button.set_color(color)
+        self._edit(key, lambda c: c.props.__setitem__(key, color), "Kolor z podglądu", merge=False)
 
     def _set_timed(self, key: str, value: float) -> None:
         """Obrót / krycie: auto-klucz w głowicy albo wartość stała."""
@@ -503,7 +527,7 @@ class AudioTab(_KfMixin, Page):
         left = QVBoxLayout()
         left.setSpacing(4)
         cap = QLabel(tr("Panorama"))
-        cap.setStyleSheet("color:#9a9aab;")
+        cap.setObjectName("Dim")
         left.addWidget(cap, 0, Qt.AlignmentFlag.AlignHCenter)
         self.pan = PanDial()
         set_tip(self.pan.dial, "Panorama")
@@ -520,7 +544,7 @@ class AudioTab(_KfMixin, Page):
         self.volume.value_changed.connect(self._apply_volume)
         left.addWidget(self.volume.spin, 0, Qt.AlignmentFlag.AlignHCenter)
         self.track_label = QLabel()
-        self.track_label.setStyleSheet("color:#9a9aab;")
+        self.track_label.setObjectName("Dim")
         left.addWidget(self.track_label, 0, Qt.AlignmentFlag.AlignHCenter)
         box = QWidget()
         box.setLayout(left)
@@ -555,7 +579,7 @@ class AudioTab(_KfMixin, Page):
         set_tip(self.norm, "Normalizuj klip")
         self.norm.toggled.connect(self._toggle_norm)
         self.norm_label = QLabel()
-        self.norm_label.setStyleSheet("color:#9a9aab;")
+        self.norm_label.setObjectName("Dim")
         f.row(tr("Głośność auto"), _hbox(self.norm, self.norm_label, stretch=True))
         # ---- odszumianie
         self.dn_on = QCheckBox(tr("Odszumianie"))
@@ -569,7 +593,7 @@ class AudioTab(_KfMixin, Page):
         self.denoise.value_changed.connect(self._apply_denoise)
         weak, strong = QLabel(tr("słabe")), QLabel(tr("mocne"))
         for lab in (weak, strong):
-            lab.setStyleSheet("color:#9a9aab;")
+            lab.setObjectName("Dim")
         self.denoise.layout().insertWidget(0, weak)
         self.denoise.layout().insertWidget(2, strong)
         f.row(tr("Szum tła"), _hbox(self.dn_on, self.denoise))
@@ -780,7 +804,8 @@ class AnimTab(Page):
         f = self.form = PropForm(columns=1)
         lay.addWidget(f)
         self.anim_tiles: dict[str, dict[str, QToolButton]] = {}
-        self.anim_dur: dict[str, object] = {}
+        self.anim_dur: dict[str, FrameSpin] = {}
+        self.anim_frames: dict[str, QLabel] = {}          # dopisek „30 kl.” przy polu długości
         self._groups: list[QButtonGroup] = []
         thumbs = {pid: QPixmap.fromImage(title_thumbnail(pid, *self.TILE)) for pid in P.PRESETS}
         none = QPixmap.fromImage(_none_thumb(*self.TILE))
@@ -813,12 +838,15 @@ class AnimTab(Page):
             f.full(box)
             self.anim_tiles[kind] = tiles
             if tip_d:
-                dur = spin(0.1, 10, 0.1, 1, " s")
+                dur = FrameSpin()                    # etap 19: 2 miejsca po przecinku, krok = 1 klatka
                 dur.setMaximumWidth(110)
                 set_tip(dur, tip_d)
                 dur.valueChanged.connect(lambda _v, k=kind: self._apply_anim(k))
-                f.row(tr("Czas trwania"), _hbox(dur, stretch=True))
+                frames = hint("")
+                frames.setWordWrap(False)
+                f.row(tr("Czas trwania"), _hbox(dur, frames, stretch=True))
                 self.anim_dur[kind] = dur
+                self.anim_frames[kind] = frames
         # ---- klatki kluczowe
         f.section(tr("Klatki kluczowe"), "kf")
         self.kf_list = QListWidget()
@@ -840,18 +868,43 @@ class AnimTab(Page):
         f.full(self.kf_hint)
         f.end()
 
+    def _ft(self):
+        return frame_ticks(self.ws.seq.fps)
+
+    def _limits(self, c) -> None:
+        """Krok i maksimum pól długości: klatka sekwencji; wejście + wyjście ≤ długość klipu (etap 19)."""
+        ft = self._ft()
+        fps = float(self.ws.seq.fps)
+        di, do = P.anim_spans(c)
+        total = int(c.duration // ft)
+        for kind, other in (("in", do), ("out", di)):
+            dur = self.anim_dur[kind]
+            dur.set_fps(fps)
+            dur.set_max_frames(max(1, total - int(round(other / ft))))
+
+    def _show_frames(self, kind: str) -> None:
+        lab = self.anim_frames.get(kind)
+        dur = self.anim_dur.get(kind)
+        if lab is not None and dur is not None:
+            lab.setText(tr("{n} kl.").format(n=dur.frames()))
+
     def load(self, ctx) -> None:
         c = ctx.visual
         self._loading = True
         try:
+            self._limits(c)
+            di, do = P.anim_spans(c)
+            ft = self._ft()
             for kind, tiles in self.anim_tiles.items():
                 a = c.props.get("anim_" + kind) or {}
                 b = tiles.get(a.get("preset", "")) or tiles[""]
                 b.setChecked(True)
                 dur = self.anim_dur.get(kind)
                 if dur is not None:
-                    dur.setValue(ticks_to_s(int(a.get("dur") or P.default_dur(a.get("preset", "")))))
+                    span = (di if kind == "in" else do) if a.get("preset") in P.PRESETS else                         P.default_dur(a.get("preset", ""))
+                    dur.set_frames(max(1, int(round(span / ft))))
                     dur.setEnabled(bool(a.get("preset")))
+                    self._show_frames(kind)
         finally:
             self._loading = False
         self._fill_kf(c)
@@ -868,13 +921,15 @@ class AnimTab(Page):
             return
         pid = self.preset(kind)
         dur = self.anim_dur.get(kind)
+        ft = self._ft()
         if preset_changed and dur is not None and pid:
             self._loading = True
-            dur.setValue(ticks_to_s(P.default_dur(pid)))
+            dur.set_frames(max(1, int(round(P.default_dur(pid) / ft))))
             self._loading = False
         if dur is not None:
             dur.setEnabled(bool(pid))
-        seconds = dur.value() if dur is not None else 0.0
+            self._show_frames(kind)
+        ticks = int(round(dur.frames() * ft)) if dur is not None else 0      # wyrównane do klatki
 
         def fn(c):
             if not pid:
@@ -882,7 +937,7 @@ class AnimTab(Page):
             elif kind == "loop":
                 c.props["anim_loop"] = {"preset": pid}
             else:
-                c.props["anim_" + kind] = {"preset": pid, "dur": s_to_ticks(seconds)}
+                c.props["anim_" + kind] = {"preset": pid, "dur": ticks}
         self._edit("anim_" + kind, fn)
 
     def reset_clip(self, c) -> None:
@@ -1103,7 +1158,7 @@ class ClipInspector(QWidget):
         lay.addWidget(self.tabs)
         line = QWidget()
         line.setFixedHeight(1)
-        line.setStyleSheet("background:#34343f;")
+        line.setObjectName("Line")
         lay.addWidget(line)
         self.stack = QStackedWidget()
         lay.addWidget(self.stack, 1)
@@ -1111,7 +1166,7 @@ class ClipInspector(QWidget):
                                "rozmiar, kadr, wygląd, dźwięk, kolor, animację i prędkość."))
         self.empty.setWordWrap(True)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        self.empty.setStyleSheet("color:#9a9aab; padding:12px;")
+        self.empty.setObjectName("DimPad")
         self.stack.addWidget(self.empty)
         self.p_text = TextTab(self)
         self.p_video = VideoTab(self)

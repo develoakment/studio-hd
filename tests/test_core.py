@@ -158,3 +158,21 @@ def test_reformat_keeps_blocks_in_safe_zone(qapp, target):
             assert abs(b.width() - f.w) < 2 and abs(b.height() - f.h) < 2
         else:
             assert canvas.contains(b), (target, it.display_name(), b)
+
+
+def test_version_consistent_across_files():
+    """Etap 23: wersja w czterech plikach naraz (+ wpis w CHANGELOG.md z datą)."""
+    import re
+    from pathlib import Path
+
+    import studio_hd
+    root = Path(studio_hd.__file__).resolve().parent.parent
+    v = studio_hd.__version__
+    assert re.fullmatch(r"\d+\.\d+\.\d+", v)
+    assert re.search(rf'^version = "{re.escape(v)}"$', (root / "pyproject.toml").read_text("utf-8"), re.M)
+    assert f'#define AppVersion "{v}"' in (root / "packaging" / "installer.iss").read_text("utf-8")
+    info = (root / "packaging" / "version_info.txt").read_text("utf-8")
+    nums = ", ".join(v.split(".")) + ", 0"
+    assert f"filevers=({nums})" in info and f"prodvers=({nums})" in info
+    assert f"'FileVersion', '{v}'" in info and f"'ProductVersion', '{v}'" in info
+    assert re.search(rf"^## {re.escape(v)} – \d{{4}}-\d{{2}}-\d{{2}}$", (root / "CHANGELOG.md").read_text("utf-8"), re.M)

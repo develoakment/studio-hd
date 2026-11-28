@@ -105,10 +105,10 @@ def _show(crash: dict) -> str:
             settings = QSettings("StudioHD", "StudioHD")
             set_language(str(settings.value("language", "pl")))
             try:
-                from studio_hd.ui.theme import apply_theme
-                apply_theme(app, str(settings.value("accent", "#7c5cff")))
+                from studio_hd.ui.theme import accent_of, apply_from_settings
+                apply_from_settings(app, settings)
                 from studio_hd.ui.icons import icon
-                app.setWindowIcon(icon("sparkles", "#7c5cff"))
+                app.setWindowIcon(icon("sparkles", accent_of(settings)))
             except Exception:
                 log.exception("Nie udało się zastosować motywu w oknie błędu")
         report = diag.build_report(crash)

@@ -60,17 +60,21 @@ the program: *Help → Getting started with Video Mode* (F1 also shows the short
 - **OBS recordings**: MP4/MKV/MOV 1080p60 up to 2 h, every OBS audio track (game, microphone, Discord) on a separate
   audio track, variable frame rate (VFR) recordings. Recordings are **linked**, not copied.
 - **Timeline** like in Filmora / Camtasia (choice of shortcut scheme): cut, ripple delete, trimming, snapping,
-  markers during playback (M), J/K/L, frame by frame, thumbnails and waveforms, several sequences per project,
-  **nested sequences**.
+  markers during playback (M), J/K/L, frame by frame, thumbnails and waveforms (growing from the bottom like in
+  Camtasia, linear or dB scale), several sequences per project, **nested sequences**. **Copy / cut / paste clips**
+  (Ctrl+C / X / V at the playhead, Ctrl+Shift+V paste with ripple, Ctrl+D duplicate, Ctrl+Alt+V paste attributes) –
+  also between projects and windows; an image from the clipboard becomes a clip (Studio-HD 2.2).
+- **Preview speed** 0.25×–10× (pitch-preserved audio up to 2×), playhead past the end of the project (Studio-HD 2.2).
 - **Overlays and vertical layouts**: titles, shapes, images and saved elements from Graphics mode as clips; editing
   in the preview (move, scale, crop, rotate, masks, outline, shadow); 9:16 Shorts template (facecam + game, blurred
   background).
-- **Animation**: keyframes with curves, 10 title animations (in / out / during), zoom into a region, speed, freeze
-  frame, reverse.
+- **Animation**: keyframes with curves, 10 title animations (in / out / during) with their length visible and
+  draggable on the timeline, zoom into a region, speed, freeze frame, reverse.
 - **Audio**: volume and envelope, fade in/out, pan, **music ducking under voice**, normalization (−14 LUFS for
   YouTube), noise reduction, syncing two recordings by audio, voice-only export (WAV/MP3).
 - **Transitions, effects, color**: 8 transitions (cross-dissolve, dip to black/white, slides…), effects (shake,
-  flash, glitch, blur), color filters from Graphics mode and 8 presets.
+  flash, glitch, blur), color filters from Graphics mode and 8 presets, **chroma key** with an eyedropper in the
+  preview (median of 5×5 pixels or a dragged area).
 - **Highlights and Shorts in batches**: H marks a highlight while watching, highlights become 9:16 Shorts, all of
   them exported at once with a naming pattern.
 - **Long videos**: YouTube chapters from markers (text for the video description), streaming export, low memory use
@@ -95,9 +99,15 @@ simply exports more slowly.
 ## Features
 
 - **Projects** `.shd` (a zip with images – portable), autosave and crash recovery, recent projects, undo/redo.
+- **Settings and themes** (Studio-HD 2.2): an OBS-style *Settings* window (categories on the left) with themes –
+  Dark, Graphite, Light, High contrast – accent color and UI font size, applied live.
 - **Asset library** (SQLite): importing files/folders (progress window with cancel and an error report), dragging
   from Explorer, pasting from the clipboard, types (photos, cut-out PNGs, backgrounds, icons, fonts, palettes, text
   styles), tags (`#tag` in the search box), favorites, filtering by dominant color, drag & drop onto the canvas.
+- **Synced folders** (Studio-HD 2.2): *Import whole folder…* with *Sync this folder* – new files (e.g. OBS
+  recordings, once they are fully written) are added to the library automatically and files deleted from disk
+  disappear from it. A file you delete from the library does not come back (*Sync from scratch* restores it). The
+  list of folders (collection, subfolders, *Sync now*) is in *Settings → Library*.
 - **Video and audio in the library** (Studio-HD 2.0): import of MP4/MKV/MOV/WebM/…
   and MP3/WAV/FLAC/OGG/M4A/…, a thumbnail from a frame and the duration, **hover preview** (moving the mouse over the
   thumbnail scrubs through frames), details in the tooltip (resolution, fps, codec, all audio tracks – e.g. separate
@@ -160,6 +170,8 @@ simply exports more slowly.
 - **Sections and formats**: marking areas with roles (background, main subject, title, subtitle, logo, decoration),
   automatic generation of variants (YouTube, Reels/Shorts/TikTok, IG posts, Story, FB, X) with safe zones.
 - **Layouts**: ready-made templates with placeholders (drag an image onto a section) and saving your own.
+- **New graphic** (the **+** next to the artboard tabs, Studio-HD 2.2): a blank graphic in any format or custom size,
+  a variant recalculated from the Master, a copy of the current one or a graphic from a layout.
 - **Export** to PNG/JPG/WebP, scale, size limit (2 MB for YouTube), exporting all variants at once.
 - **Feed preview** for YouTube / IG profile grid, layers, alignment, snapping, rulers, grid, eyedropper, emoji as
   stickers, batch image converter/compression.

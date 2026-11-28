@@ -146,7 +146,7 @@ class BatchExportDialog(QDialog):
         hint = QLabel(tr("{sekwencja} – film źródłowy, {highlight} – nazwa highlightu, {nazwa} – sekwencja pionowa. "
                          "Istniejące pliki nie są nadpisywane (dopisuje się „ (2)”)."))
         hint.setWordWrap(True)
-        hint.setStyleSheet("color:#9a9aab;")
+        hint.setObjectName("Dim")
         form.addRow("", hint)
         lay.addLayout(form)
         first = self.seqs[0] if self.seqs else Sequence("", "", 1080, 1920)

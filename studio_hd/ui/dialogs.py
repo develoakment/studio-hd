@@ -13,10 +13,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from studio_hd.core.formats import FORMATS, get_format
 from studio_hd.core.project import read_mode
-from studio_hd.i18n import LANGUAGES, tr
+from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.ui.layouts_gallery import LayoutsGallery
-from studio_hd.ui.theme import ACCENTS
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import SliderSpin, hint
 
@@ -42,8 +41,10 @@ def _is_activate_key(e) -> bool:
 
 
 class _SizeCard(QFrame):
-    """Karta formatu: kształt proporcji (albo ikona), nazwa i rozmiar. Klik / Enter → ``clicked(key)``."""
+    """Karta formatu: kształt proporcji (albo ikona), nazwa i rozmiar. Klik / Enter → ``clicked(key)``,
+    dwuklik → ``double_clicked(key)``."""
     clicked = Signal(str)
+    double_clicked = Signal(str)
 
     def __init__(self, key: str, title: str, detail: str, w: int = 0, h: int = 0, icon_name: str = ""):
         super().__init__()
@@ -75,11 +76,20 @@ class _SizeCard(QFrame):
     def mousePressEvent(self, e):
         self.clicked.emit(self.key)
 
+    def mouseDoubleClickEvent(self, e):
+        self.double_clicked.emit(self.key)
+
     def keyPressEvent(self, e):
         if _is_activate_key(e):
             self.clicked.emit(self.key)
             return
         super().keyPressEvent(e)
+
+    def set_selected(self, on: bool) -> None:
+        """Zaznaczenie karty (obramowanie w kolorze akcentu – reguła ``QFrame#Card[selected]``)."""
+        self.setProperty("selected", bool(on))
+        self.style().unpolish(self)
+        self.style().polish(self)
 
 
 class _FormatCard(_SizeCard):
@@ -89,6 +99,89 @@ class _FormatCard(_SizeCard):
         f = FORMATS[key]
         super().__init__(key, tr(f.name), f"{f.w} × {f.h}", f.w, f.h)
         self.setProperty("format_key", key)
+
+
+class FormatPicker(QWidget):
+    """Siatka formatów Grafiki + własny rozmiar (okno powitalne i „Nowa grafika”).
+
+    ``selectable=False`` (okno powitalne): klik karty od razu wybiera format, przy własnym rozmiarze jest przycisk
+    „Utwórz”. ``selectable=True``: klik zaznacza kartę, zmiana pól własnego rozmiaru zaznacza „własny”, dwuklik
+    karty = wybór. Sygnał ``picked(key, w, h)`` – wybór gotowy (``key == "custom"`` dla własnego rozmiaru).
+    """
+    picked = Signal(str, int, int)
+    selection_changed = Signal(str)
+
+    def __init__(self, selectable: bool = False, columns: int = 5, parent=None):
+        super().__init__(parent)
+        self.selectable = selectable
+        self.current = ""
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        self.cards: dict[str, _FormatCard] = {}
+        for n, key in enumerate(FORMATS):
+            c = _FormatCard(key)
+            set_tip(c, "Format grafiki")
+            c.clicked.connect(self._card_clicked)
+            if selectable:
+                c.double_clicked.connect(lambda k: self.picked.emit(k, *self.size_of(k)))
+            self.cards[key] = c
+            grid.addWidget(c, n // columns, n % columns)
+        gl = QHBoxLayout()
+        gl.addLayout(grid)
+        gl.addStretch(1)
+        lay.addLayout(gl)
+        cust = QHBoxLayout()
+        cust.addWidget(QLabel(tr("Własny rozmiar:")))
+        self.cw, self.ch = QSpinBox(), QSpinBox()
+        for s, v, tip in ((self.cw, 1920, "Szerokość własnego formatu"), (self.ch, 1080, "Wysokość własnego formatu")):
+            s.setRange(16, 8000)
+            s.setValue(v)
+            s.setSuffix(" px")
+            set_tip(s, tip)
+            cust.addWidget(s)
+            if selectable:
+                s.valueChanged.connect(lambda _v: self.select("custom"))
+        self.create_btn = None
+        if not selectable:
+            self.create_btn = QPushButton(tr("Utwórz"))
+            set_tip(self.create_btn, "Utwórz grafikę w tym rozmiarze")
+            self.create_btn.clicked.connect(lambda: self.picked.emit("custom", self.cw.value(), self.ch.value()))
+            cust.addWidget(self.create_btn)
+        cust.addStretch(1)
+        lay.addLayout(cust)
+
+    def size_of(self, key: str) -> tuple[int, int]:
+        if key == "custom" or key not in FORMATS:
+            return self.cw.value(), self.ch.value()
+        return FORMATS[key].w, FORMATS[key].h
+
+    def _card_clicked(self, key: str) -> None:
+        if self.selectable:
+            self.select(key)
+        else:
+            self.picked.emit(key, *self.size_of(key))
+
+    def select(self, key: str, w: int | None = None, h: int | None = None) -> None:
+        """Zaznacza format (``custom`` – z rozmiarem ``w × h``, jeśli podany)."""
+        if key not in FORMATS:
+            key = "custom"
+            for s, v in ((self.cw, w), (self.ch, h)):
+                if v:
+                    s.blockSignals(True)
+                    s.setValue(int(v))
+                    s.blockSignals(False)
+        for k, c in self.cards.items():
+            c.set_selected(k == key)
+        changed = key != self.current
+        self.current = key
+        if changed or key == "custom":
+            self.selection_changed.emit(key)
+
+    def value(self) -> tuple[str, int, int]:
+        """Zaznaczony format: ``(key, w, h)``."""
+        return (self.current or "custom", *self.size_of(self.current))
 
 
 class _ModeCard(QFrame):
@@ -270,28 +363,11 @@ class StartDialog(QDialog):
         new = QWidget()
         nv = QVBoxLayout(new)
         nv.addWidget(self._title(tr("Wybierz format")))
-        grid = QGridLayout()
-        grid.setSpacing(12)
-        self.format_cards: dict[str, _FormatCard] = {}
-        for n, key in enumerate(FORMATS):
-            c = _FormatCard(key)
-            c.clicked.connect(lambda k: self._done("new", {"mode": "graphics", "format": k}))
-            self.format_cards[key] = c
-            grid.addWidget(c, n // 5, n % 5)
-        nv.addLayout(grid)
-        cust = QHBoxLayout()
-        cust.addWidget(QLabel(tr("Własny rozmiar:")))
-        self.cw, self.ch = QSpinBox(), QSpinBox()
-        for s, v in ((self.cw, 1920), (self.ch, 1080)):
-            s.setRange(16, 8000)
-            s.setValue(v)
-            cust.addWidget(s)
-        cb = QPushButton(tr("Utwórz"))
-        cb.clicked.connect(lambda: self._done("new", {"mode": "graphics", "format": "custom",
-                                                      "w": self.cw.value(), "h": self.ch.value()}))
-        cust.addWidget(cb)
-        cust.addStretch(1)
-        nv.addLayout(cust)
+        self.formats = FormatPicker()
+        self.formats.picked.connect(self._graphics_done)
+        self.format_cards = self.formats.cards
+        self.cw, self.ch = self.formats.cw, self.formats.ch
+        nv.addWidget(self.formats)
         nv.addStretch(1)
         tabs.addTab(new, icon("new"), tr("Format"))
         gal = LayoutsGallery(compact=False)
@@ -299,6 +375,12 @@ class StartDialog(QDialog):
         tabs.addTab(gal, icon("layout"), tr("Z layoutu"))
         lay.addWidget(tabs, 1)
         return page
+
+    def _graphics_done(self, key: str, w: int, h: int) -> None:
+        payload = {"mode": "graphics", "format": key}
+        if key == "custom":
+            payload.update(w=w, h=h)
+        self._done("new", payload)
 
     # ------------------------------------------------------------ krok 2 – Wideo
     def _video_page(self) -> QWidget:
@@ -456,12 +538,14 @@ class StartDialog(QDialog):
 
 
 # ---------------------------------------------------------------- variants
-class VariantsDialog(QDialog):
+class VariantsList(QWidget):
+    """Pola wyboru formatów wariantów z Mastera (okno „Generuj warianty” i karta „Wariant z Mastera”)."""
+    changed = Signal()
+
     def __init__(self, current_formats: list[str], parent=None):
         super().__init__(parent)
-        self.setWindowTitle(tr("Generuj warianty formatów"))
-        self.resize(460, 520)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(hint(tr("Studio-HD przeniesie elementy z Mastera do wybranych formatów na podstawie sekcji i ról "
                               "(tło, główny obiekt, tytuł…). Każdy wariant możesz potem dowolnie poprawić.")))
         self.checks: dict[str, QCheckBox] = {}
@@ -471,9 +555,24 @@ class VariantsDialog(QDialog):
             if k in current_formats:
                 cb.setText(cb.text() + "  – " + tr("istnieje (zostanie przeliczony)"))
             cb.setChecked(k in ("ig_reel",) and k not in current_formats)
+            cb.toggled.connect(lambda _on: self.changed.emit())
             self.checks[k] = cb
             lay.addWidget(cb)
         lay.addStretch(1)
+
+    def selected(self) -> list[str]:
+        return [k for k, cb in self.checks.items() if cb.isChecked()]
+
+
+class VariantsDialog(QDialog):
+    def __init__(self, current_formats: list[str], parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Generuj warianty formatów"))
+        self.resize(460, 520)
+        lay = QVBoxLayout(self)
+        self.variants = VariantsList(current_formats)
+        self.checks = self.variants.checks
+        lay.addWidget(self.variants, 1)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Generuj"))
         bb.button(QDialogButtonBox.StandardButton.Ok).setObjectName("Primary")
@@ -483,7 +582,7 @@ class VariantsDialog(QDialog):
         lay.addWidget(bb)
 
     def selected(self) -> list[str]:
-        return [k for k, cb in self.checks.items() if cb.isChecked()]
+        return self.variants.selected()
 
 
 # ---------------------------------------------------------------- export
@@ -715,154 +814,6 @@ class FeedPreviewDialog(QDialog):
 
 
 # ---------------------------------------------------------------- settings
-class SettingsDialog(QDialog):
-    def __init__(self, settings, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(tr("Ustawienia"))
-        self.settings = settings
-        lay = QVBoxLayout(self)
-        form = QFormLayout()
-        self.lang = QComboBox()
-        for k, v in LANGUAGES.items():
-            self.lang.addItem(v, k)
-        self.lang.setCurrentIndex(max(0, self.lang.findData(settings.value("language", "pl"))))
-        form.addRow(tr("Język (po restarcie)"), self.lang)
-        self.accent = QComboBox()
-        for name, col in ACCENTS.items():
-            self.accent.addItem(tr(name), col)
-        self.accent.setCurrentIndex(max(0, self.accent.findData(settings.value("accent", "#7c5cff"))))
-        form.addRow(tr("Kolor akcentu"), self.accent)
-        self.autosave = QSpinBox()
-        self.autosave.setRange(0, 60)
-        self.autosave.setSuffix(" min")
-        self.autosave.setValue(int(settings.value("autosave_min", 2)))
-        form.addRow(tr("Autozapis co (0 = wył.)"), self.autosave)
-        self.snap = QCheckBox(tr("Przyciąganie do krawędzi i środków"))
-        self.snap.setChecked(settings.value("snap", True) in (True, "true"))
-        form.addRow("", self.snap)
-        self.rulers = QCheckBox(tr("Pokaż linijki"))
-        self.rulers.setChecked(settings.value("rulers", True) in (True, "true"))
-        form.addRow("", self.rulers)
-        self.video_limit = QSpinBox()
-        self.video_limit.setRange(0, 100_000)
-        self.video_limit.setSingleStep(50)
-        self.video_limit.setSuffix(" MB")
-        self.video_limit.setSpecialValueText(tr("bez limitu"))
-        self.video_limit.setValue(int(float(settings.value("video/limit_mb", 0) or 0)))
-        self.video_limit.setToolTip(tr("Domyślny limit rozmiaru pliku przy eksporcie wideo (0 = bez limitu). "
-                                       "Można go zmienić w oknie eksportu."))
-        form.addRow(tr("Eksport wideo – limit rozmiaru"), self.video_limit)
-        lay.addLayout(form)
-        lay.addWidget(self._video_box(settings))
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
-
-    # ---------------------------------------------------------------- Tryb Wideo (etap 10)
-    def _workspace(self):
-        par = self.parent()
-        return getattr(par, "video", None) if par is not None else None
-
-    def _video_box(self, settings) -> QWidget:
-        """Pliki podglądowe (proxy) i ocena sprzętu."""
-        from PySide6.QtWidgets import QGroupBox
-        from studio_hd.ui.tips import set_tip
-        from studio_hd.ui.video.proxy_jobs import HwCheckJob, hw_result, proxy_limit_gb, proxy_mode
-        from studio_hd.video import proxy as P
-        box = QGroupBox(tr("Tryb Wideo – podgląd i sprzęt"))
-        f = QFormLayout(box)
-        self.proxy_mode = QComboBox()
-        for m in P.MODES:
-            self.proxy_mode.addItem(tr(P.MODE_LABELS[m]), m)
-        self.proxy_mode.setCurrentIndex(max(0, self.proxy_mode.findData(proxy_mode(settings))))
-        set_tip(self.proxy_mode, "Pliki podglądowe")
-        f.addRow(tr("Pliki podglądowe (proxy)"), self.proxy_mode)
-        row = QHBoxLayout()
-        self.proxy_limit = QSpinBox()
-        self.proxy_limit.setRange(1, 2000)
-        self.proxy_limit.setSuffix(" GB")
-        self.proxy_limit.setValue(int(round(proxy_limit_gb(settings))))
-        set_tip(self.proxy_limit, "Limit cache plików podglądowych")
-        row.addWidget(self.proxy_limit)
-        self.cache_label = QLabel()
-        self.cache_label.setStyleSheet("color:#9a9aab;")
-        row.addWidget(self.cache_label, 1)
-        self.b_clear_cache = QPushButton(icon("trash"), tr("Wyczyść cache"))
-        set_tip(self.b_clear_cache, "Wyczyść cache plików podglądowych")
-        self.b_clear_cache.clicked.connect(self._clear_proxy_cache)
-        row.addWidget(self.b_clear_cache)
-        f.addRow(tr("Limit cache"), row)
-        self.hw_label = QLabel()
-        self.hw_label.setWordWrap(True)
-        self.hw_label.setMinimumWidth(380)
-        self.b_hwcheck = QPushButton(tr("Oceń ponownie"))
-        set_tip(self.b_hwcheck, "Oceń sprzęt ponownie")
-        self.b_hwcheck.clicked.connect(self._rerun_hwcheck)
-        hw_row = QVBoxLayout()
-        hw_row.addWidget(self.hw_label)
-        hw_row.addWidget(self.b_hwcheck, 0, Qt.AlignmentFlag.AlignLeft)
-        f.addRow(tr("Ocena sprzętu"), hw_row)
-        self.hwjob = HwCheckJob(settings, self)
-        self.hwjob.stage.connect(lambda text, frac: self.hw_label.setText(f"{tr(text)}  {int(100 * frac)} %"))
-        self.hwjob.finished.connect(self._hw_finished)
-        self._update_cache_label()
-        self._show_hw(hw_result(settings))
-        return box
-
-    def _update_cache_label(self) -> None:
-        from studio_hd.video import proxy as P
-        n = P.cache_size()
-        self.cache_label.setText(tr("zajęte: {size}").format(
-            size=f"{n / 1024 ** 3:.1f} GB".replace(".", ",") if n >= 1024 ** 3 else f"{n / 1024 ** 2:.0f} MB"))
-
-    def _clear_proxy_cache(self) -> None:
-        from studio_hd.video import proxy as P
-        ws = self._workspace()
-        done, skipped = ws.clear_proxy_cache() if ws is not None else P.clear()
-        self._update_cache_label()
-        msg = tr("Usunięto plików podglądowych: {n}.").format(n=done)
-        if skipped:
-            msg += " " + tr("Pominięte (w użyciu): {n}.").format(n=skipped)
-        self.cache_label.setToolTip(msg)
-        self.cache_label.setText(self.cache_label.text() + "  ·  " + msg)
-
-    def _show_hw(self, res) -> None:
-        from studio_hd.video import hwcheck as HW
-        self.hw_label.setText(HW.summary(res))
-
-    def _rerun_hwcheck(self) -> None:
-        from studio_hd.video import export as E
-        E.reset_encoder_state()                       # np. nowe sterowniki – zawodne kodery próbujemy znowu
-        if self.hwjob.start():
-            self.b_hwcheck.setEnabled(False)
-            self.hw_label.setText(tr("Ocena w toku…"))
-
-    def _hw_finished(self, res) -> None:
-        self.b_hwcheck.setEnabled(True)
-        self._show_hw(res)
-        ws = self._workspace()
-        if ws is not None and res:
-            ws._apply_hw_defaults(res)
-            ws.proxies.evaluate()
-
-    def done(self, r):
-        if getattr(self, "hwjob", None) is not None:
-            self.hwjob.stop()
-        super().done(r)
-
-    def apply(self):
-        s = self.settings
-        s.setValue("language", self.lang.currentData())
-        s.setValue("accent", self.accent.currentData())
-        s.setValue("autosave_min", self.autosave.value())
-        s.setValue("snap", self.snap.isChecked())
-        s.setValue("rulers", self.rulers.isChecked())
-        s.setValue("video/limit_mb", self.video_limit.value())
-        s.setValue("video/proxy_mode", self.proxy_mode.currentData())
-        s.setValue("video/proxy_cache_gb", self.proxy_limit.value())
-
-
 # ---------------------------------------------------------------- batch tools
 class BatchToolsDialog(QDialog):
     def __init__(self, parent=None):
@@ -1042,3 +993,11 @@ def render_emoji(e: str, size: int = 512) -> QImage:
     p.drawText(QRectF(0, 0, size, size), Qt.AlignmentFlag.AlignCenter, e)
     p.end()
     return img
+
+
+def __getattr__(name):
+    """Zgodność: okno Ustawień przeniesione do ``ui/settings_dialog.py`` (etap 17)."""
+    if name == "SettingsDialog":
+        from studio_hd.ui.settings_dialog import SettingsDialog
+        return SettingsDialog
+    raise AttributeError(name)

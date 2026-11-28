@@ -45,11 +45,11 @@ def ui_tables() -> dict[str, list[str]]:
     """Teksty z tabel tłumaczonych w locie (``tr(zmienna)``): podpowiedzi, skróty, efekty, przejścia, formaty…"""
     from studio_hd.canvas.items import base as B, shape as SH
     from studio_hd.core import assets_db as A, filters as F, formats as FM
-    from studio_hd.ui import help_dialog as H, main_window as MW, tips as T
+    from studio_hd.ui import help_dialog as H, main_window as MW, settings_dialog as SD, theme as TH, tips as T
     from studio_hd.ui.video import fx_browser as FB, keymap as K, library_panel as LP, timeline_view as TV
     from studio_hd.ui.video import inspector as INS, titles_panel as TP
     from studio_hd.video import export as E, hwcheck as HW, keyframes as KF, layouts as L, presets as P
-    from studio_hd.video import transitions as TR, vfx as VFX
+    from studio_hd.video import clipboard as CB, transitions as TR, vfx as VFX
     return {
         "TIPS (klucze)": list(T.TIPS),
         "TIPS (opisy)": list(T.TIPS.values()),
@@ -76,6 +76,9 @@ def ui_tables() -> dict[str, list[str]]:
         "library categories": [c[1] for cls in (FB.EffectsPanel, TP.TitlesPanel, LP.LayoutsPanel)
                                for c in cls.CATEGORIES],
         "property tabs": list(INS.TAB_LABELS.values()) + list(INS.KF_LABELS.values()),   # etap 16
+        "themes": [t.name for t in TH.THEMES.values()] + list(TH.ACCENTS),               # etap 17
+        "settings pages": [p[1] for p in SD.PAGES],
+        "paste attributes": [g[0] for g in CB.ATTR_GROUPS.values()],                   # etap 20
     }
 
 
@@ -126,7 +129,8 @@ def english(monkeypatch):
 def test_runtime_texts_have_english(qapp, tmp_path, english):
     """Teksty składane w locie (nazwy, etykiety z tabel) w działającym oknie: Grafika, Tryb Wideo z klipem,
     okna eksportu, rozdziałów, ustawień, pomocy i „O programie”."""
-    from studio_hd.ui.dialogs import SettingsDialog, StartDialog
+    from studio_hd.ui.dialogs import StartDialog
+    from studio_hd.ui.settings_dialog import PAGES, SettingsDialog
     from studio_hd.ui.help_dialog import AboutDialog, HelpDialog
     from studio_hd.ui.main_window import SHORTCUTS_HELP
     from studio_hd.ui.video.chapters_dialog import ChaptersDialog
@@ -156,11 +160,31 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     ws.timeline.grab()
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
                SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, "camtasia", "video", w), AboutDialog("x", "y", w)]
+    settings_dlg = dialogs[2]                            # etap 17: każda strona okna Ustawień
+    for key, *_r in PAGES:
+        settings_dlg.show_page(key)
+        settings_dlg.grab()
+    settings_dlg.page("advanced").info_text()
     start = StartDialog([], [{"name": "x"}], w, settings=w.settings)   # okno startowe – oba kroki (etap 13)
     for step in ("mode", "graphics", "video"):
         start._go(step)
         start.grab()
     dialogs.append(start)
+    from studio_hd.ui.video.workspace import PasteAttributesDialog
+    from studio_hd.video import clipboard as CB
+    dialogs.append(PasteAttributesDialog({k: True for k in CB.ATTR_GROUPS}, ws))   # etap 20
+    from studio_hd.ui.folder_watch import SyncFolderDialog, report_text
+    from studio_hd.core.folder_sync import SyncReport
+    dialogs.append(SyncFolderDialog(str(tmp_path), ["Nagrania"], w))                        # etap 22
+    dialogs.append(SyncFolderDialog(str(tmp_path), [], w, edit=True))
+    w.set_mode("graphics")                                                                  # etap 23
+    nd = w.new_artboard(run=False)
+    for key in ("blank", "variants", "duplicate", "layout"):
+        nd.set_mode(key)
+        nd.grab()
+    nd.formats.cw.setValue(777)
+    dialogs.append(nd)
+    report_text(SyncReport("x", added=[1], changed=[2], removed=[3], failed=[("a", "b")]), "x")
     for d in dialogs:
         if d is not None:
             d.grab()

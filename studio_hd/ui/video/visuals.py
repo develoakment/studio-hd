@@ -8,6 +8,34 @@ from PySide6.QtGui import QImage
 from studio_hd.video.media import MediaCache, MediaError
 from studio_hd.video.timeline import MediaRef
 
+# etap 19: wygląd fali na osi (Ustawienia → Tryb Wideo → Oś czasu)
+WAVE_STYLES = {"bottom": "Od dołu", "center": "Od środka (symetryczna)"}
+WAVE_SCALES = {"linear": "Liniowa", "db": "Decybele"}
+DEFAULT_WAVE_STYLE, DEFAULT_WAVE_SCALE = "bottom", "linear"
+WAVE_DB_RANGE = 48.0            # skala „Decybele”: od −48 dB (dół) do 0 dB (pełna wysokość)
+
+
+def wave_style(settings) -> str:
+    """``video/wave_style``: "bottom" (fala rośnie od dolnej krawędzi klipu) albo "center" (symetryczna)."""
+    v = str(settings.value("video/wave_style", DEFAULT_WAVE_STYLE) or DEFAULT_WAVE_STYLE)
+    return v if v in WAVE_STYLES else DEFAULT_WAVE_STYLE
+
+
+def wave_scale(settings) -> str:
+    """``video/wave_scale``: "linear" albo "db"."""
+    v = str(settings.value("video/wave_scale", DEFAULT_WAVE_SCALE) or DEFAULT_WAVE_SCALE)
+    return v if v in WAVE_SCALES else DEFAULT_WAVE_SCALE
+
+
+def wave_heights(vals: np.ndarray, scale: str) -> np.ndarray:
+    """Szczyty (0–1, już pomnożone przez głośność) → ułamek wysokości fali (0–1) w danej skali."""
+    v = np.clip(np.asarray(vals, dtype=np.float64), 0.0, 1.0)
+    if scale != "db":
+        return v
+    with np.errstate(divide="ignore"):
+        db = 20.0 * np.log10(np.maximum(v, 1e-9))
+    return np.clip((db + WAVE_DB_RANGE) / WAVE_DB_RANGE, 0.0, 1.0)
+
 
 class _Signals(QObject):
     done = Signal(str, object)

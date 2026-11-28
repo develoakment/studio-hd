@@ -7,6 +7,9 @@
 - kółko nad ramką – obrót (Shift – co 15°),
 - dwuklik na napisie – edycja tekstu w panelu Właściwości,
 - **Zoom na fragment** (``start_zoom``): prostokąt o proporcjach klipu, przeciąganie i narożniki, „Gotowe”.
+- **Pipeta** (``start_pick``, etap 21): kursor celownika i lupa z kolorem pod kursorem; klik – mediana 5×5,
+  przeciągnięcie – mediana prostokąta (``ws.pick_color_at``); Esc / prawy przycisk – anuluj. Odtwarzanie stoi,
+  klipów nie da się wtedy przesuwać.
 
 Uchwyty pokazują klip w chwili głowicy (klatki kluczowe). Gdy właściwość ma klatki, przeciągnięcie tworzy albo
 aktualizuje klatkę w głowicy (auto-klucz). Każde przeciągnięcie to jeden wpis w historii cofania
@@ -17,7 +20,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from studio_hd.i18n import tr
@@ -35,6 +38,9 @@ ROT_PX = 26                 # odległość uchwytu obrotu od górnej krawędzi
 SNAP_PX = 8                 # zasięg przyciągania (piksele ekranu)
 ACCENT = QColor("#7c5cff")
 GUIDE = QColor("#ff4fd8")
+LOUPE_N = 11                # lupa pipety: tyle pikseli kadru w boku …
+LOUPE_CELL = 7              # … po tyle pikseli ekranu
+PICK_DRAG_PX = 4            # dalej niż tyle – przeciągnięcie zaznacza prostokąt próbki
 _CURSORS = {"tl": Qt.CursorShape.SizeFDiagCursor, "br": Qt.CursorShape.SizeFDiagCursor,
             "tr": Qt.CursorShape.SizeBDiagCursor, "bl": Qt.CursorShape.SizeBDiagCursor,
             "l": Qt.CursorShape.SizeHorCursor, "r": Qt.CursorShape.SizeHorCursor,
@@ -45,6 +51,7 @@ class PreviewEditor(QObject):
     """Uchwyty i przeciąganie klipów na ``PreviewWidget``. ``ws`` – obszar roboczy (dokument, czas, zaznaczenie)."""
 
     text_edit_requested = Signal(str)        # uid klipu napisu (dwuklik)
+    pick_changed = Signal(bool)              # tryb pipety włączony / wyłączony
 
     def __init__(self, preview, ws):
         super().__init__(preview)
@@ -52,6 +59,9 @@ class PreviewEditor(QObject):
         self._drag: dict | None = None
         self.guides: list[tuple[str, float]] = []        # ("x"|"y", położenie w kadrze) – linie przyciągania
         self.zoom: dict | None = None                    # tryb „Zoom na fragment”: uid, prostokąt, przeciąganie
+        # tryb pipety: on_pick, on_end, uid (kolor klucza – próbka samego klipu) albo None (widoczna klatka),
+        # start / cur (pozycje na widżecie), img + img_t (klatka do próbki – liczona raz na chwilę głowicy)
+        self.pick: dict | None = None
         self.zoom_bar = QWidget(preview)
         zl = QHBoxLayout(self.zoom_bar)
         zl.setContentsMargins(6, 6, 6, 6)
@@ -119,6 +129,8 @@ class PreviewEditor(QObject):
     # ------------------------------------------------------------------ zdarzenia
     def eventFilter(self, obj, e):
         t = e.type()
+        if self.pick is not None:
+            return self._pick_event(e)
         if self.zoom is not None:
             return self._zoom_event(e)
         if t == QEvent.Type.MouseButtonPress and e.button() == Qt.MouseButton.LeftButton:
@@ -277,6 +289,9 @@ class PreviewEditor(QObject):
 
     # ------------------------------------------------------------------ rysowanie
     def paint(self, p: QPainter) -> None:
+        if self.pick is not None:
+            self._paint_pick(p)
+            return
         if self.zoom is not None:
             self._paint_zoom(p)
             return
@@ -437,3 +452,168 @@ class PreviewEditor(QObject):
         p.setPen(QColor("white"))
         p.drawText(inner.adjusted(6, 4, -6, -4), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
                    f"{cw / max(1.0, w):.1f}×".replace(".", ","))
+
+    # ------------------------------------------------------------------ pipeta (etap 21)
+    def start_pick(self, on_pick, uid: str | None = None, on_end=None) -> None:
+        """Tryb pipety: ``on_pick(hex)`` po udanej próbce, ``on_end()`` przy każdym końcu trybu (także anulowaniu).
+        ``uid`` – próbka samego klipu bez kluczowania (kolor klucza); ``None`` – widoczna klatka."""
+        self.cancel_pick()
+        if self.zoom is not None:
+            self.cancel_zoom()
+        if self._drag is not None:
+            self.ws.doc.cancel()
+            self._drag = None
+            self.guides = []
+        self.pick = {"on_pick": on_pick, "on_end": on_end, "uid": uid, "start": None, "cur": None,
+                     "img": None, "img_t": None, "doc": self.ws.doc}
+        if self.ws.doc is not None:
+            self.ws.doc.changed.connect(self._pick_dirty)
+        self.preview.setCursor(Qt.CursorShape.CrossCursor)
+        self.preview.setFocus()
+        self.preview.update()
+        self.pick_changed.emit(True)
+
+    def cancel_pick(self) -> None:
+        if self.pick is not None:
+            self._end_pick()
+
+    @property
+    def picking(self) -> bool:
+        return self.pick is not None
+
+    def _end_pick(self) -> None:
+        p, self.pick = self.pick, None
+        doc = p.get("doc")
+        if doc is not None:
+            try:
+                doc.changed.disconnect(self._pick_dirty)
+            except (RuntimeError, TypeError):
+                pass
+        self.preview.unsetCursor()
+        self.preview.update()
+        self.pick_changed.emit(False)
+        if p.get("on_end") is not None:
+            p["on_end"]()
+
+    def _pick_dirty(self) -> None:
+        if self.pick is not None:
+            self.pick["img"] = self.pick["img_t"] = None
+
+    def pick_image(self):
+        """Klatka próbki w chwili głowicy (liczona raz; po zmianie głowicy albo dokumentu – od nowa)."""
+        p = self.pick
+        if p is None:
+            return None
+        t = self.ws._t()
+        if p["img"] is None or p["img_t"] != t:
+            p["img"], p["img_t"] = self.ws.pick_frame(p["uid"], t), t
+        return p["img"]
+
+    def _pick_event(self, e) -> bool:
+        t = e.type()
+        p = self.pick
+        if t == QEvent.Type.ShortcutOverride and e.key() == Qt.Key.Key_Escape:
+            e.accept()                               # Esc trafia do podglądu, nie do skrótów okna
+            return True
+        if t == QEvent.Type.KeyPress:
+            if e.key() == Qt.Key.Key_Escape:
+                self.cancel_pick()
+                self.ws.status.emit(tr("Pipeta anulowana."))
+                return True
+            return False
+        if t == QEvent.Type.MouseButtonPress:
+            if e.button() == Qt.MouseButton.RightButton:
+                self.cancel_pick()
+                self.ws.status.emit(tr("Pipeta anulowana."))
+            elif e.button() == Qt.MouseButton.LeftButton:
+                p["start"] = p["cur"] = e.position()
+                self.preview.update()
+            return True
+        if t == QEvent.Type.MouseMove:
+            p["cur"] = e.position()
+            self.preview.update()
+            return True
+        if t == QEvent.Type.MouseButtonRelease and e.button() == Qt.MouseButton.LeftButton:
+            start, p["start"] = p["start"], None
+            if start is None:
+                return True
+            end = e.position()
+            rect = None
+            if abs(end.x() - start.x()) + abs(end.y() - start.y()) > PICK_DRAG_PX:
+                (x0, y0), (x1, y1) = self.to_seq(start), self.to_seq(end)
+                rect = (x0, y0, x1, y1)
+            x, y = self.to_seq(end)
+            self.ws.pick_color_at(x, y, rect)
+            self.preview.update()
+            return True
+        if t in (QEvent.Type.MouseButtonDblClick, QEvent.Type.Wheel):
+            return True
+        if t == QEvent.Type.Leave:
+            p["cur"] = None
+            self.preview.update()
+        return False
+
+    def _pick_rect(self) -> QRectF | None:
+        p = self.pick
+        if p is None or p["start"] is None or p["cur"] is None:
+            return None
+        a, b = p["start"], p["cur"]
+        if abs(a.x() - b.x()) + abs(a.y() - b.y()) <= PICK_DRAG_PX:
+            return None
+        return QRectF(a, b).normalized()
+
+    def _paint_pick(self, p: QPainter) -> None:
+        """Prostokąt przeciągnięcia i lupa: powiększone piksele pod kursorem, ramka obszaru 5×5, kolor próbki."""
+        from studio_hd.video import sample as SMP
+        pk = self.pick
+        r = self._pick_rect()
+        if r is not None:
+            p.setPen(QPen(QColor(0, 0, 0, 160), 3))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(r)
+            p.setPen(QPen(QColor("white"), 1, Qt.PenStyle.DashLine))
+            p.drawRect(r)
+        cur = pk["cur"]
+        if cur is None or not self.preview.frame_rect().contains(cur) or self.seq is None:
+            return
+        img = self.pick_image()
+        if img is None or img.isNull():
+            return
+        x, y = self.to_seq(cur)
+        ix, iy = int(math.floor(x)), int(math.floor(y))
+        half, side = LOUPE_N // 2, LOUPE_N * LOUPE_CELL
+        box = QRectF(cur.x() + 22, cur.y() + 22, side + 8, side + 32)
+        if box.right() > self.preview.width():
+            box.moveRight(cur.x() - 22)
+        if box.bottom() > self.preview.height():
+            box.moveBottom(cur.y() - 22)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        p.setPen(QPen(QColor(0, 0, 0, 200), 1))
+        p.setBrush(QColor(20, 20, 24, 235))
+        p.drawRect(box)
+        grid = QRectF(box.x() + 4, box.y() + 4, side, side)
+        p.fillRect(grid, QColor(0, 0, 0))
+        p.drawImage(grid, img, QRectF(ix - half, iy - half, LOUPE_N, LOUPE_N))     # bez wygładzania = piksele
+        mid = QRectF(grid.x() + half * LOUPE_CELL, grid.y() + half * LOUPE_CELL, LOUPE_CELL, LOUPE_CELL)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor("white"), 1))
+        p.drawRect(mid.adjusted(-2 * LOUPE_CELL, -2 * LOUPE_CELL, 2 * LOUPE_CELL, 2 * LOUPE_CELL))   # obszar 5×5
+        p.setPen(QPen(QColor(0, 0, 0), 1))
+        p.drawRect(mid)
+        if pk["uid"] is not None:
+            on = SMP.on_clip(self.seq, self.ws.doc.pool, pk["uid"], self.ws._t(), x, y)
+            col = SMP.median_color(img, SMP.area(x, y)) if on else None
+        else:
+            col = SMP.median_color(img, SMP.area(x, y), min_alpha=0)
+        sw = QRectF(grid.x(), grid.bottom() + 6, 18, 18)
+        if col is not None:
+            p.fillRect(sw, QColor(col))
+        p.setPen(QPen(QColor("white"), 1))
+        p.drawRect(sw)
+        f = QFont(p.font())
+        f.setPixelSize(12)
+        p.setFont(f)
+        p.drawText(QRectF(sw.right() + 6, sw.y(), side - 24, sw.height()),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   col.upper() if col is not None else tr("poza klipem"))

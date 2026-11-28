@@ -18,10 +18,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
 
 from studio_hd.canvas.view import ASSET_MIME, ITEM_MIME
 from studio_hd.core.assets_db import (AUDIO_KINDS, DATA_KINDS, IMAGE_EXT, IMAGE_KINDS, KINDS, Asset, AssetLibrary,
-                                      ImportResult)
+                                      ImportResult, norm_path)
 from studio_hd.core.fonts import FONT_EXT, FONT_FORMATS, UNSUPPORTED_FONTS, font_filter_string
 from studio_hd.i18n import tr
 from studio_hd.core.imaging import pil_to_qimage
+from studio_hd.ui import theme as _theme
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.video.media import AUDIO_EXT, MEDIA_EXT, VIDEO_EXT, MediaCache, format_duration, load_strip
 from studio_hd.ui.progress import Progress
@@ -29,6 +30,7 @@ from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import ColorButton, hint
 
 _icon_cache: dict[tuple[int, float], QIcon] = {}
+_th = _theme.current
 _font_ids: dict[str, int] = {}          # ścieżka pliku -> id w QFontDatabase
 BIG_FILE = 8 * 1024 * 1024              # od tego rozmiaru okno postępu pojawia się od razu
 
@@ -61,6 +63,12 @@ def reveal_in_explorer(path: str) -> None:
         open_folder(Path(path).parent)
 
 
+def reveal_folder(path: str) -> None:
+    """Otwiera folder w Eksploratorze (folder synchronizowany)."""
+    from studio_hd.diagnostics import open_folder
+    open_folder(path)
+
+
 def supported_formats_text() -> str:
     """Lista obsługiwanych formatów czcionek do okien i podpowiedzi."""
     return "\n".join(f"• {e[1:].upper()} – {tr(d)}" for e, d in FONT_FORMATS.items())
@@ -68,17 +76,17 @@ def supported_formats_text() -> str:
 
 def _font_icon(family: str) -> QIcon:
     pm = QPixmap(200, 150)
-    pm.fill(QColor("#2c2c36"))
+    pm.fill(QColor(_th().tile))
     p = QPainter(pm)
     f = QFont(family)
     f.setPixelSize(64)
     p.setFont(f)
-    p.setPen(QColor("#ffffff"))
+    p.setPen(QColor(_th().tile_text))
     p.drawText(pm.rect().adjusted(0, -12, 0, 0), Qt.AlignmentFlag.AlignCenter, "Aa")
     f2 = QFont("Segoe UI")
     f2.setPixelSize(16)
     p.setFont(f2)
-    p.setPen(QColor("#9a9aab"))
+    p.setPen(QColor(_th().text_dim))
     p.drawText(pm.rect().adjusted(6, 0, -6, -8), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter, family[:20])
     p.end()
     return QIcon(pm)
@@ -86,7 +94,7 @@ def _font_icon(family: str) -> QIcon:
 
 def _palette_icon(colors: list[str]) -> QIcon:
     pm = QPixmap(200, 150)
-    pm.fill(QColor("#2c2c36"))
+    pm.fill(QColor(_th().tile))
     p = QPainter(pm)
     n = max(1, len(colors))
     w = 200 / n
@@ -99,7 +107,7 @@ def _palette_icon(colors: list[str]) -> QIcon:
 def _style_icon(style: dict) -> QIcon:
     from studio_hd.canvas.items import TextItem
     pm = QPixmap(200, 150)
-    pm.fill(QColor("#2c2c36"))
+    pm.fill(QColor(_th().tile))
     t = TextItem({**style, "text": "Abc", "font_size": 64, "box_width": 0})
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -399,6 +407,7 @@ class AssetView(QWidget):
         self._lib_timer.timeout.connect(self._reload)
         self.lib_changed.connect(self._lib_timer.start)
         self._notify = self.lib_changed.emit
+        _theme.notifier.changed.connect(self._theme_changed)     # etap 17: kafelki w barwach motywu
         if library is not None:                  # widok bez biblioteki (narzędzia pomiarowe) – same kafelki specjalne
             library.subscribe(self._notify)
             self.destroyed.connect(lambda *_a, lib=library, fn=self._notify: lib.unsubscribe(fn))
@@ -421,6 +430,10 @@ class AssetView(QWidget):
         self._stale = False
         self.refresh_collections()
         self.refresh()
+
+    def _theme_changed(self) -> None:
+        _icon_cache.clear()
+        self._reload()
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
@@ -491,7 +504,7 @@ class AssetView(QWidget):
             if tp:
                 src = QPixmap(tp)
                 pm = QPixmap(cw, ch)
-                pm.fill(QColor("#2c2c36"))
+                pm.fill(QColor(_th().tile))
                 p = QPainter(pm)
                 p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                 sc = src.scaled(cw, ch, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -502,10 +515,10 @@ class AssetView(QWidget):
                 ic = QIcon(pm)
             elif a.is_media:
                 pm = QPixmap(cw, ch)
-                pm.fill(QColor("#2c2c36"))
+                pm.fill(QColor(_th().tile))
                 p = QPainter(pm)
                 p.drawPixmap(QRect((cw - 56) // 2, (ch - 56) // 2 - 10, 56, 56),
-                             pixmap("film" if a.kind == "video" else "music", "#9a9aab", 56))
+                             pixmap("film" if a.kind == "video" else "music", "dim", 56))
                 p.end()
                 _media_badge(pm, a)
                 ic = QIcon(pm)
@@ -634,11 +647,53 @@ class AssetView(QWidget):
         return fams
 
     def import_folder_dialog(self) -> None:
+        """Wybór folderu → okno: kolekcja, „Synchronizuj ten folder”, „Z podfolderami” (etap 22)."""
+        from studio_hd.ui.folder_watch import SyncFolderDialog
         d = QFileDialog.getExistingDirectory(self, tr("Wybierz folder"))
-        if d:
-            coll, ok = QInputDialog.getText(self, tr("Kolekcja"), tr("Dodać do kolekcji (opcjonalnie):"), text=Path(d).name)
-            if ok:
-                self.import_paths([d], collection=coll.strip())
+        if not d:
+            return
+        dlg = SyncFolderDialog(d, self.lib.collections(), parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.import_folder(d, dlg.collection(), dlg.sync.isChecked(), dlg.recursive.isChecked())
+
+    def import_folder(self, path: str, collection: str = "", sync: bool = False, recursive: bool = True) -> list[int]:
+        """Import folderu bez okien wyboru. ``sync`` – folder trafia na listę synchronizowanych; pliki, które się
+        jeszcze zapisują, pomijamy (dojdą przy synchronizacji)."""
+        import time as _time
+        from studio_hd.core import folder_sync as FS
+        from studio_hd.core.assets_db import SyncedFolder
+        from studio_hd.ui.folder_watch import watcher_of
+        if sync:
+            folder = self.lib.add_synced_folder(path, collection, recursive)
+        else:
+            folder = SyncedFolder(str(Path(path).resolve()), collection, recursive)
+        files, _dirs = FS.list_files(folder, {norm_path(self.lib.root)})
+        if sync:
+            now = _time.time()
+            files = [f for f in files if now - f.stat().st_mtime >= FS.BUSY_S]
+        ids: list[int] = []
+        if files:
+            ids = self.import_paths([str(f) for f in files], collection=collection, report=not sync)
+        elif not sync:
+            QMessageBox.information(self, tr("Import do biblioteki"), tr("Brak obsługiwanych plików do importu."))
+        if sync:
+            w = watcher_of(self.lib)
+            if w is not None:
+                w.sync_now(folder.path)
+            self.refresh_collections()
+            self.status.emit(tr("Folder synchronizowany") + f": {folder.name}")
+        return ids
+
+    def sync_collection(self, name: str) -> bool:
+        """„Synchronizuj teraz” dla kolekcji folderu synchronizowanego."""
+        from studio_hd.ui.folder_watch import watcher_of
+        path = self.lib.synced_collections().get(name)
+        w = watcher_of(self.lib)
+        if not path or w is None:
+            return False
+        w.sync_now(path)
+        self.status.emit(tr("Synchronizuję folder") + f": {Path(path).name}")
+        return True
 
     def new_palette_dialog(self) -> None:
         txt, ok = QInputDialog.getText(self, tr("Nowa paleta"), tr("Kolory HEX oddzielone spacją:"),
@@ -661,6 +716,9 @@ class AssetView(QWidget):
         a = m.addAction(icon("trash", "#ff6b6b"), tr("Usuń bieżącą kolekcję…"), lambda: self.delete_collection_dialog(cur))
         set_tip(a, "Usuń kolekcję")
         a.setEnabled(bool(cur))
+        if cur and cur in self.lib.synced_collections():
+            a = m.addAction(icon("sync"), tr("Synchronizuj teraz"), lambda: self.sync_collection(cur))
+            set_tip(a, "Synchronizuj teraz")
         m.addSeparator()
         a = m.addAction(icon("settings"), tr("Zarządzaj kolekcjami…"), self.manage_collections)
         set_tip(a, "Zarządzaj kolekcjami")
@@ -920,7 +978,7 @@ class AssetBrowser(AssetView):
         row = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Szukaj… (nazwa, #tag)"))
-        search_act = self.search.addAction(icon("search", "#9a9aab"), QLineEdit.ActionPosition.LeadingPosition)
+        search_act = self.search.addAction(icon("search", "dim"), QLineEdit.ActionPosition.LeadingPosition)
         set_tip(search_act, "Szukaj w bibliotece")
         search_act.triggered.connect(lambda: self.search.setFocus())
         self.search.setClearButtonEnabled(True)
@@ -1011,8 +1069,14 @@ class AssetBrowser(AssetView):
         self.coll.blockSignals(True)
         self.coll.clear()
         self.coll.addItem(tr("Wszystkie kolekcje"), "")
+        synced = self.lib.synced_collections()
         for c, n in self.lib.collection_counts().items():
-            self.coll.addItem(f"{c} ({n})", c)
+            if c in synced:                          # etap 22: kolekcja folderu synchronizowanego
+                self.coll.addItem(icon("sync"), f"{c} ({n})", c)
+                self.coll.setItemData(self.coll.count() - 1, tr("Folder synchronizowany") + f": {synced[c]}",
+                                      Qt.ItemDataRole.ToolTipRole)
+            else:
+                self.coll.addItem(f"{c} ({n})", c)
         idx = self.coll.findData(cur)
         self.coll.setCurrentIndex(max(0, idx))
         self.coll.blockSignals(False)

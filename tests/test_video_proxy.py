@@ -292,11 +292,12 @@ def test_hwcheck_runs_in_thread_and_saves(qapp, tmp_path, monkeypatch):
     ws._hw_done(hw_result(w.settings))                                # komunikat tylko raz
     assert ws.hw_box is None
     # Ustawienia pokazują wynik i mają podpowiedzi
-    from studio_hd.ui.dialogs import SettingsDialog
+    from studio_hd.ui.settings_dialog import SettingsDialog
     dlg = SettingsDialog(w.settings, w)
-    assert "Słaby" in dlg.hw_label.text() and _all_buttons_without_tip(dlg) == []
-    dlg.proxy_mode.setCurrentIndex(dlg.proxy_mode.findData("never"))
-    dlg.proxy_limit.setValue(7)
+    pg = dlg.page("preview")
+    assert "Słaby" in pg.hw_label.text() and _all_buttons_without_tip(dlg) == []
+    pg.proxy_mode.setCurrentIndex(pg.proxy_mode.findData("never"))
+    pg.proxy_limit.setValue(7)
     dlg.apply()
     dlg.done(0)
     assert w.settings.value("video/proxy_mode") == "never" and int(w.settings.value("video/proxy_cache_gb")) == 7

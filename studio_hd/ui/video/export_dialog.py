@@ -171,7 +171,7 @@ class ExportSettings(QWidget):
         lim_row.addStretch(1)
         form.addRow("", lim_row)
         self.estimate = QLabel()
-        self.estimate.setStyleSheet("color:#9a9aab;")
+        self.estimate.setObjectName("Dim")
         self.estimate.setWordWrap(True)
         form.addRow(tr("Szacowany rozmiar"), self.estimate)
         form.addRow(tr("Dźwięk"), QLabel("AAC 192 kb/s, 48 kHz " + tr("stereo")))

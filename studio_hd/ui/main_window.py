@@ -35,13 +35,14 @@ from studio_hd.ui.progress import Progress
 from studio_hd.paths import work_dir
 from studio_hd.ui.asset_browser import AssetBrowser
 from studio_hd.ui.dialogs import (BatchToolsDialog, EmojiDialog, ExportDialog, FeedPreviewDialog, SaveElementDialog,
-                                  SettingsDialog,
                                   StartDialog, VariantsDialog, render_emoji)
+from studio_hd.ui.settings_dialog import SettingsDialog, show_start_dialog
 from studio_hd.ui.filters_panel import FiltersPanel
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.layers_panel import LayersPanel
 from studio_hd.ui.layouts_gallery import LayoutsGallery
+from studio_hd.ui.new_artboard_dialog import NewArtboardDialog
 from studio_hd.ui.properties_panel import PropertiesPanel
 from studio_hd.ui.widgets import ColorButton, SliderSpin, push_recent_color
 
@@ -51,8 +52,6 @@ ITEMS_MIME = "application/x-studiohd-items"
 # komunikat powitalny na pasku stanu – zależnie od trybu, w którym program wystartował (etap 13)
 WELCOME = {"graphics": "Witaj w Studio-HD! Przeciągnij zdjęcie na płótno albo wybierz layout po lewej.",
            "video": "Przeciągnij nagranie na oś czasu albo zaimportuj je do biblioteki."}
-EXPORT_BTN_CSS = ("QToolButton{background:#7c5cff;color:white;font-weight:600;padding:5px 12px;}"
-                  "QToolButton:hover{background:#8f74ff;}")
 
 SHORTCUTS_HELP = [
     ("V", "Zaznaczanie"), ("H / Spacja", "Rączka (przesuwanie widoku)"), ("U", "Kształty"), ("T", "Tekst"),
@@ -107,6 +106,12 @@ class MainWindow(QMainWindow):
         self._build_menus()
         self._build_toolbars()
         self._build_status()
+        # etap 22: foldery synchronizowane – jeden obiekt na bibliotekę, skan po pokazaniu okna
+        from studio_hd.ui.folder_watch import FolderWatcher
+        self.folder_sync = FolderWatcher(self.lib, self)
+        self.lib.folder_watcher = self.folder_sync
+        self.folder_sync.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
+        self._sync_started = False
         self._autosave_timer = QTimer(self)
         self._autosave_timer.timeout.connect(self._autosave)
         self._apply_settings()
@@ -127,7 +132,7 @@ class MainWindow(QMainWindow):
         self.view = self.canvas.view
         lay.addWidget(self.canvas, 1)
         tabs_row = QWidget()
-        tabs_row.setStyleSheet("background:#1b1b21;")
+        tabs_row.setObjectName("TabsRow")
         tl = QVBoxLayout(tabs_row)
         tl.setContentsMargins(8, 4, 8, 0)
         self.tabs = QTabBar()
@@ -145,8 +150,9 @@ class MainWindow(QMainWindow):
         rl.addWidget(self.tabs)
         add = QToolButton()
         add.setIcon(icon("plus"))
-        add.setToolTip(tr("Dodaj wariant formatu"))
-        add.clicked.connect(self.generate_variants)
+        set_tip(add, "Nowa grafika")
+        add.clicked.connect(lambda: self.new_artboard())
+        self.add_artboard_btn = add
         rl.addWidget(add)
         rl.addStretch(1)
         tl.addWidget(row)
@@ -284,6 +290,7 @@ class MainWindow(QMainWindow):
         self.a_snap = A("Przyciąganie", self._toggle_snap, None, "magnifier", checkable=True)
         self.a_rulers = A("Linijki", self._toggle_rulers, None, None, checkable=True)
         self.a_preview = A("Podgląd w feedzie…", self.feed_preview, "F5", "monitor")
+        self.a_new_artboard = A("Nowa grafika…", lambda: self.new_artboard(), None, "plus")
         self.a_variants = A("Generuj warianty formatów…", self.generate_variants, None, "formats")
         self.a_regen = A("Przelicz wariant z Mastera", self.regenerate_variant, None, "refresh")
         self.a_set_master = A("Ustaw jako Master", self.set_master)
@@ -342,7 +349,8 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_quick_export)
         m.addSeparator()
         m.addAction(tr("Zakończ"), self.close)
-        m = mb.addMenu(tr("Edycja"))
+        m = self.edit_menu = mb.addMenu(tr("Edycja"))
+        self.video_edit_actions: list = []          # etap 20: schowek klipów – widoczne tylko w Trybie Wideo
         for a in (self.a_undo, self.a_redo, None, self.a_cut, self.a_copy, self.a_paste, self.a_dup, self.a_del, None,
                   self.a_all):
             m.addSeparator() if a is None else m.addAction(a)
@@ -390,7 +398,8 @@ class MainWindow(QMainWindow):
         self.gfx_dock_toggles = [d.toggleViewAction() for d in self._docks()]
         m = mb.addMenu(tr("Formaty"))
         self.gfx_menus.append(m)
-        for a in (self.a_variants, self.a_regen, self.a_set_master, None, self.a_save_layout):
+        for a in (self.a_new_artboard, None, self.a_variants, self.a_regen, self.a_set_master, None,
+                  self.a_save_layout):
             m.addSeparator() if a is None else m.addAction(a)
         m = mb.addMenu(tr("Narzędzia"))
         # narzędzia działające na zaznaczeniu na płótnie Grafiki – w Trybie Wideo schowane
@@ -442,7 +451,7 @@ class MainWindow(QMainWindow):
         exp = QToolButton()
         exp.setDefaultAction(self.a_export)
         exp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        exp.setStyleSheet(EXPORT_BTN_CSS)
+        exp.setObjectName("ExportBtn")              # akcent z motywu (theme.qss)
         self.export_btn_action = top.addWidget(exp)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, top)
         self.addToolBarBreak()
@@ -497,7 +506,7 @@ class MainWindow(QMainWindow):
         lab = QLabel("  " + tr({"select": "Zaznaczanie", "hand": "Rączka", "shape": "Kształty", "text": "Tekst",
                                 "pen": "Pisak", "eraser": "Gumka", "eyedropper": "Pipeta", "section": "Sekcja",
                                 "crop": "Kadrowanie"}.get(tool, tool)) + "  ")
-        lab.setStyleSheet("font-weight:700;color:#9a9aab;")
+        lab.setObjectName("OptionsTitle")
         bar.addWidget(lab)
         if tool == "shape":
             for k, label in SHAPE_KINDS.items():
@@ -594,8 +603,18 @@ class MainWindow(QMainWindow):
         self._build_options(tool)
 
     # ================================================================ project
-    def start(self) -> bool:
-        """Okno powitalne (tryb → format). False = zamknięte bez wyboru (przy uruchamianiu: wyjście z programu)."""
+    def start(self, startup: bool = False) -> bool:
+        """Okno powitalne (tryb → format). False = zamknięte bez wyboru (przy uruchamianiu: wyjście z programu).
+
+        ``startup`` i wyłączone „Pokazuj okno powitalne przy starcie” (Ustawienia → Ogólne): od razu nowy projekt w
+        ostatnio używanym trybie – chyba że jest autozapis do odzyskania."""
+        if startup and not show_start_dialog(self.settings) and not pending_autosaves():
+            if str(self.settings.value("start/mode", "graphics")) == "video":
+                payload = {"mode": "video", "seq": None, "name": tr("Sekwencja 1")}
+            else:
+                payload = {"mode": "graphics", "format": "yt_thumb"}
+            if self._handle_start("new", payload):
+                return True
         while True:
             parent = self if self.isVisible() else None     # przed pokazaniem okna głównego – własne okno w pasku zadań
             dlg = StartDialog(self._recent(), pending_autosaves(), parent, settings=self.settings,
@@ -682,7 +701,8 @@ class MainWindow(QMainWindow):
                 self.a_front, self.a_fwd, self.a_bwd, self.a_back, self.a_lock, self.a_save_element, self.a_flip_h,
                 self.a_flip_v, self.a_zoom_in, self.a_zoom_in2, self.a_zoom_out, self.a_fit, self.a_100,
                 self.a_zoom_sel, self.a_sections, self.a_safe, self.a_grid, self.a_snap, self.a_rulers,
-                self.a_preview, self.a_variants, self.a_regen, self.a_set_master, self.a_save_layout, self.a_img,
+                self.a_preview, self.a_new_artboard, self.a_variants, self.a_regen, self.a_set_master,
+                self.a_save_layout, self.a_img,
                 self.a_text, self.a_emoji, self.a_export, self.a_quick_export, self.zoom_combo_action,
                 self.export_btn_action]
         return (acts + list(self.tool_actions.values()) + [m.menuAction() for m in self.gfx_menus]
@@ -698,13 +718,16 @@ class MainWindow(QMainWindow):
             self.video.dirty_changed.connect(self._update_title)
             self.video.sequences_changed.connect(self._update_title)
             self.video.fill_menu(self.video_menu)
+            self.video_edit_actions = self.video.fill_edit_menu(self.edit_menu)
+            for a in self.video_edit_actions:
+                a.setVisible(self.mode == "video")
             self.video.frame_to_graphics.connect(self._frame_to_graphics)
             self.video.library.remove_bg_requested.connect(self.remove_bg_asset)
             vexp = QToolButton()
             vexp.setDefaultAction(self.video.actions_by_id["export"])
             vexp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             vexp.setText(tr("Eksportuj wideo"))
-            vexp.setStyleSheet(EXPORT_BTN_CSS)
+            vexp.setObjectName("ExportBtn")              # akcent z motywu (theme.qss)
             set_tip(vexp, "Eksportuj wideo…")
             self.video_export_btn_action = self.top_bar.insertWidget(self.export_btn_action, vexp)
             self.video_export_btn_action.setVisible(self.mode == "video")
@@ -747,6 +770,8 @@ class MainWindow(QMainWindow):
         self.mode = mode
         for a in self._gfx_actions():
             a.setVisible(not video)
+        for a in self.video_edit_actions:
+            a.setVisible(video)
         self.opts_bar.setVisible(not video)
         self.tools_bar.setVisible(not video)
         self.zoom_label.setVisible(not video)
@@ -947,10 +972,17 @@ class MainWindow(QMainWindow):
             except Exception:
                 log.exception("Autozapis nie powiódł się")
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not self._sync_started:              # skan folderów synchronizowanych w tle, gdy okno już widać
+            self._sync_started = True
+            QTimer.singleShot(1500, self.folder_sync.start)
+
     def closeEvent(self, e):
         if not self._confirm_discard():
             e.ignore()
             return
+        self.folder_sync.stop()
         if self.project:
             self.project.clear_autosave()
         if self.video is not None:
@@ -1798,12 +1830,17 @@ class MainWindow(QMainWindow):
         if not self.project:
             return
         self.props.flush()
-        master = self.project.master
-        existing = {s.format_key: s for s in self.project.scenes if not s.is_master}
-        dlg = VariantsDialog(list(existing), self)
+        existing = [s.format_key for s in self.project.scenes if not s.is_master]
+        dlg = VariantsDialog(existing, self)
         if not dlg.exec():
             return
-        keys = dlg.selected()
+        self._make_variants(dlg.selected())
+
+    def _make_variants(self, keys: list[str]) -> None:
+        """Przelicza Mastera na formaty ``keys`` – istniejący wariant formatu jest przeliczany (z cofaniem)."""
+        self.props.flush()
+        master = self.project.master
+        existing = {s.format_key: s for s in self.project.scenes if not s.is_master}
         last = None
         pr = Progress(self, tr("Generowanie wariantów"), len(keys), cancellable=False)
         for k in keys:
@@ -1867,6 +1904,7 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentIndex(idx)
         m = QMenu(self)
         m.addAction(tr("Zmień nazwę…"), self._rename_artboard)
+        m.addAction(self.a_new_artboard)
         m.addAction(icon("duplicate"), tr("Duplikuj artboard"), self._duplicate_artboard)
         m.addAction(self.a_set_master)
         m.addAction(self.a_regen)
@@ -1882,16 +1920,63 @@ class MainWindow(QMainWindow):
             self._rebuild_tabs()
             self.tabs.setCurrentIndex(self.current_index())
 
-    def _duplicate_artboard(self):
+    def _duplicate_artboard(self, name: str | None = None):
+        self.props.flush()
         d = self.scene.snapshot()
         d["uid"] = new_uid()
-        d["name"] = d["name"] + " " + tr("(kopia)")
+        d["name"] = (name or "").strip() or d["name"] + " " + tr("(kopia)")
         d["is_master"] = False
-        sc = self.project.add_scene(d)
+        self._add_artboard(d)
+
+    def _add_artboard(self, data: dict):
+        """Dodaje artboard na końcu projektu i przechodzi na jego zakładkę (poza historią cofania – jak duplikat)."""
+        sc = self.project.add_scene(data)
         self._wire_scene(sc)
         self.project.mark_structure_dirty()
         self._rebuild_tabs()
         self.tabs.setCurrentIndex(len(self.project.scenes) - 1)
+        return sc
+
+    def new_artboard(self, run: bool = True):
+        """„+” obok zakładek: okno „Nowa grafika” (pusta / wariant z Mastera / kopia bieżącej / z layoutu).
+        ``run=False`` – zwraca okno bez ``exec`` (testy)."""
+        if not self.project:
+            return None
+        self.props.flush()
+        dlg = NewArtboardDialog(self.project, self.scene, self, settings=self.settings)
+        if not run:
+            return dlg
+        if dlg.exec():
+            self.apply_new_artboard(dlg.choice())
+        return None
+
+    def apply_new_artboard(self, choice: tuple):
+        """Wykonuje wybór z okna „Nowa grafika” (``NewArtboardDialog.choice()``)."""
+        if not self.project or not choice:
+            return None
+        kind = choice[0]
+        if kind == "variants":
+            if choice[1]:
+                self._make_variants(list(choice[1]))
+            return self.scene
+        if kind == "duplicate":
+            if self.scene is not None:
+                self._duplicate_artboard(choice[1] if len(choice) > 1 else None)
+            return self.scene
+        if kind == "layout":
+            lt = choice[1]
+            if not lt:
+                return None
+            d = layout_to_artboard(lt, name=self.project.unique_scene_name(tr(lt["name"])), master=False)
+            sc = self._add_artboard(d)
+        else:
+            _k, key, w, h, name, bg = choice
+            from studio_hd.ui.new_artboard_dialog import format_name
+            name = name or self.project.unique_scene_name(format_name(key, w, h))
+            sc = self._add_artboard(new_artboard_data(key, w, h, name=name, bg=bg))
+        self.layers.rebuild()
+        self.statusBar().showMessage(tr("Dodano grafikę") + f": {sc.name}", 3000)
+        return sc
 
     def _delete_artboard(self):
         if len(self.project.scenes) <= 1:
@@ -2045,18 +2130,20 @@ class MainWindow(QMainWindow):
         self._on_selection()
 
     # ================================================================ misc dialogs
-    def settings_dialog(self):
+    def settings_dialog(self, page: str | None = None):
+        """Okno Ustawień (etap 17): Zastosuj / OK wołają ``apply_settings_now``."""
         dlg = SettingsDialog(self.settings, self)
-        if dlg.exec():
-            old_lang = self.settings.value("language", "pl")
-            dlg.apply()
-            from studio_hd.ui.theme import apply_theme
-            apply_theme(QApplication.instance(), self.settings.value("accent", "#7c5cff"))
-            self._apply_settings()
-            if self.video is not None:                  # pliki podglądowe: tryb i limit cache (etap 10)
-                self.video.apply_video_settings()
-            if self.settings.value("language", "pl") != old_lang:
-                QMessageBox.information(self, tr("Język"), tr("Zmiana języka zostanie zastosowana po ponownym uruchomieniu."))
+        if page:
+            dlg.show_page(page)
+        dlg.exec()
+
+    def apply_settings_now(self) -> None:
+        """Ustawienia zapisane w QSettings → motyw, płótno, autozapis, Tryb Wideo (bez restartu)."""
+        from studio_hd.ui.theme import apply_from_settings
+        apply_from_settings(QApplication.instance(), self.settings)
+        self._apply_settings()
+        if self.video is not None:                  # pliki podglądowe, schemat skrótów, długość przejścia
+            self.video.apply_video_settings()
 
     def show_shortcuts(self, page: str | None = None):
         """F1: pomoc – skróty trybu Grafika i Trybu Wideo (Filmora / Camtasia), pierwsze kroki w Trybie Wideo."""

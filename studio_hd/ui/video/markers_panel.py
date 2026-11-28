@@ -40,7 +40,7 @@ class MarkersPanel(QWidget):
         lay.setContentsMargins(4, 4, 4, 4)
         top = QHBoxLayout()
         self.count = QLabel()
-        self.count.setStyleSheet("color:#9a9aab;")
+        self.count.setObjectName("Dim")
         self.count.setWordWrap(True)
         top.addWidget(self.count, 1)
         self.only_ranges = QCheckBox(tr("Tylko zakresy"))

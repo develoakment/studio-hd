@@ -13,6 +13,7 @@ from studio_hd.canvas.items.base import CORNER_HANDLES, HANDLES
 from studio_hd.canvas.items.stroke import smooth_path
 from studio_hd.canvas.scene import ArtboardScene
 from studio_hd.i18n import tr
+from studio_hd.ui import theme as _theme
 
 ASSET_MIME = "application/x-studiohd-asset"
 # kafelki Trybu Wideo spoza bazy assetów: „seq:<uid>”, „ref:<uid>”, „shape:<rodzaj>”, „title:<preset>” (etap 15)
@@ -52,7 +53,8 @@ class CanvasView(QGraphicsView):
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
-        self.setBackgroundBrush(QColor("#17171c"))
+        self.setBackgroundBrush(QColor(_theme.current().canvas_bg))
+        _theme.notifier.changed.connect(self._theme_changed)     # etap 17: tło płótna z motywu
         self.tool = "select"
         self.shape_kind = "rect"
         self.shape_defaults: dict = {}
@@ -706,7 +708,7 @@ class CanvasView(QGraphicsView):
         if not sc or sc.exporting:
             return
         z = max(self.zoom(), 0.01)
-        accent = QColor("#7c5cff")
+        accent = QColor(_theme.current_accent())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self.crop_item is not None:
             it = self.crop_item
@@ -794,7 +796,11 @@ class CanvasView(QGraphicsView):
         if sc:
             sc.drawBackground(painter, rect)
         else:
-            painter.fillRect(rect, QColor("#17171c"))
+            painter.fillRect(rect, QColor(_theme.current().canvas_bg))
+
+    def _theme_changed(self) -> None:
+        self.setBackgroundBrush(QColor(_theme.current().canvas_bg))
+        self.viewport().update()
 
 
 class Ruler(QWidget):
@@ -813,6 +819,7 @@ class Ruler(QWidget):
         view.verticalScrollBar().valueChanged.connect(self.update)
         view.zoom_changed.connect(lambda _z: self.update())
         view.cursor_moved.connect(self._on_cursor)
+        _theme.notifier.changed.connect(self.update)
 
     def _on_cursor(self, p: QPointF):
         self.cursor_pos = p
@@ -820,8 +827,9 @@ class Ruler(QWidget):
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#1f1f25"))
-        p.setPen(QColor("#5a5a66"))
+        th = _theme.current()
+        p.fillRect(self.rect(), QColor(th.canvas_ruler))
+        p.setPen(QColor(th.canvas_ruler_text))
         z = max(self.view.zoom(), 0.01)
         step = 10
         for cand in (10, 25, 50, 100, 250, 500, 1000):
@@ -848,7 +856,7 @@ class Ruler(QWidget):
                     p.drawLine(int(sx), 16, int(sx), 20)
                 v += step
             if self.cursor_pos is not None:
-                p.setPen(QColor("#7c5cff"))
+                p.setPen(QColor(_theme.current_accent()))
                 cx = self.view.mapFromScene(self.cursor_pos).x() + offset.x()
                 p.drawLine(int(cx), 0, int(cx), 20)
         else:
@@ -868,9 +876,23 @@ class Ruler(QWidget):
                     p.drawLine(16, int(sy), 20, int(sy))
                 v += step
             if self.cursor_pos is not None:
-                p.setPen(QColor("#7c5cff"))
+                p.setPen(QColor(_theme.current_accent()))
                 cy = self.view.mapFromScene(self.cursor_pos).y() + offset.y()
                 p.drawLine(0, int(cy), 20, int(cy))
+        p.end()
+
+
+class _RulerCorner(QWidget):
+    """Róg między linijkami (kolor linijek z motywu)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(20, 20)
+        _theme.notifier.changed.connect(self.update)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(_theme.current().canvas_ruler))
         p.end()
 
 
@@ -883,9 +905,7 @@ class CanvasArea(QWidget):
         self.view = CanvasView(self)
         self.hruler = Ruler(self.view, True, self)
         self.vruler = Ruler(self.view, False, self)
-        corner = QWidget(self)
-        corner.setFixedSize(20, 20)
-        corner.setStyleSheet("background:#1f1f25;")
+        corner = _RulerCorner(self)
         lay = QGridLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)

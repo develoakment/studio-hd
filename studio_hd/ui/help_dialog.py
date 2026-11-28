@@ -29,15 +29,25 @@ FIRST_STEPS = [
                               "nagranie z OBS na oś czasu. Pierwsze nagranie ustawia rozmiar i liczbę klatek "
                               "sekwencji. Każda ścieżka dźwięku z OBS (gra, mikrofon, Discord) trafia na osobną "
                               "ścieżkę audio. Znaczek ✓ na kafelku – plik jest już na osi."),
+    ("Folder nagrań OBS", "„Importuj” → „Importuj cały folder…” z polem „Synchronizuj ten folder” – nowe nagrania "
+                          "trafiają wtedy do biblioteki same (gdy OBS skończy zapis), a pliki usunięte z dysku znikają "
+                          "z biblioteki. Listę folderów zmienisz w Ustawieniach → Biblioteka."),
     ("Odtwarzanie", "{play} – odtwórz / pauza, J / K / L – do tyłu / stop / do przodu (kolejne L przyspiesza), "
-                    "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę."),
+                    "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę (także "
+                    "za koniec projektu). Prędkość podglądu 0,25×–10× – przycisk „1×” pod podglądem albo "
+                    "{play_faster} / {play_slower}."),
     ("Cięcie", "{split} dzieli klip w miejscu głowicy, {delete} usuwa klip, {ripple_delete} usuwa i zamyka lukę. "
                "Krawędzie klipu przeciągnij myszą, aby go przyciąć; {snapping} włącza przyciąganie."),
+    ("Kopiuj i wklej", "{copy} / {cut} kopiuje / wycina zaznaczone klipy, {paste} wkleja je w miejscu głowicy (zajęte "
+                       "miejsce – nowa ścieżka), {paste_insert} wkleja z rozsunięciem, {duplicate} duplikuje, "
+                       "{paste_attrs} przenosi efekty, kolor czy animacje na inne klipy. Wklejać można też między "
+                       "projektami, a obraz ze schowka (zrzut ekranu) trafia na oś jako klip."),
     ("Napisy, przejścia, efekty", "Zakładka „Tytuły” – napis z animacją jednym kliknięciem. Zakładki „Przejścia” i "
                                   "„Efekty” – przeciągnij kafelek na cięcie albo na klip. Ustawienia klipu otworzysz "
                                   "dwuklikiem na nim (panel „Właściwości”)."),
     ("Właściwości klipu", "Dwuklik na klipie otwiera Właściwości z zakładkami jak w Filmorze: Tekst (napisy), Wideo "
-                          "(skala, położenie, kadr, wygląd), Efekty (też kluczowanie koloru – green screen), Dźwięk, "
+                          "(skala, położenie, kadr, wygląd), Efekty (też kluczowanie koloru – green screen; kolor tła "
+                          "pobierzesz pipetą z podglądu), Dźwięk, "
                           "Kolor, Animacja i Prędkość. Dwuklik na dźwięku otwiera od razu zakładkę Dźwięk. Zmiany "
                           "widać na żywo; „Resetuj” przywraca domyślne wartości bieżącej zakładki, „OK” wraca do "
                           "biblioteki."),
@@ -49,8 +59,11 @@ FIRST_STEPS = [
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "
-                         "Ustawieniach → „Tryb Wideo – podgląd i sprzęt”. Eksport zawsze używa oryginałów."),
-    ("Skróty jak w Filmorze lub Camtasii", "Menu Wideo → „Schemat skrótów”. Pełna lista jest w zakładce obok."),
+                         "Ustawieniach → „Podgląd i sprzęt”. Eksport zawsze używa oryginałów."),
+    ("Skróty jak w Filmorze lub Camtasii", "Menu Wideo → „Schemat skrótów” albo Ustawienia → „Tryb Wideo”. Pełna "
+                                           "lista jest w zakładce obok."),
+    ("Wygląd", "Ustawienia → „Wygląd”: motyw (Ciemny, Grafitowy, Jasny, Wysoki kontrast), kolor akcentu i wielkość "
+               "czcionki – zmiana od razu, bez ponownego uruchamiania."),
 ]
 
 

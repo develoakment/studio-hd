@@ -30,8 +30,10 @@ def test_cyclic_qobject_dies_only_in_gui_thread(qapp):
     ref = weakref.ref(_Cycle())
     gc.callbacks.append(cb)
     try:
-        # wątek roboczy alokuje dużo obiektów (jak render klatek) – automat zebrałby śmieci właśnie tam
-        t = threading.Thread(target=lambda: [[] for _ in range(50000)])
+        # wątek roboczy alokuje dużo obiektów (jak render klatek) – automat zebrałby śmieci właśnie tam. Obiekty
+        # zostają (keep), żeby licznik gc był nad progiem niezależnie od poprzednich testów (gc.collect w conftest)
+        keep: list = []
+        t = threading.Thread(target=lambda: keep.extend([] for _ in range(3 * gc.get_threshold()[0])))
         t.start()
         t.join()
         assert ref() is not None
@@ -40,7 +42,7 @@ def test_cyclic_qobject_dies_only_in_gui_thread(qapp):
                 break
             QTest.qWait(20)
         assert ref() is None                 # zebrał zegar w wątku GUI
-        assert where and all(where)
+        assert where and all(where) and keep
     finally:
         gc.callbacks.remove(cb)
 

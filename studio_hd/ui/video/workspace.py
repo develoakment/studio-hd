@@ -1,18 +1,19 @@
 """Obszar roboczy trybu Wideo: podgląd + transport, znaczniki, pasek narzędzi i oś czasu."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import threading
 from fractions import Fraction
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QProgressDialog, QSizePolicy,
-                               QSpinBox, QSplitter, QStackedWidget, QToolBar, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import QMimeData, QObject, QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
+                               QMessageBox, QPlainTextEdit, QProgressDialog, QSizePolicy, QSpinBox, QSplitter,
+                               QStackedWidget, QTextEdit, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from studio_hd import diagnostics as diag
 from studio_hd.i18n import tr
@@ -21,12 +22,13 @@ from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.inspector import ClipInspector
 from studio_hd.ui.video.keymap import DEFAULT_SCHEME, KEYS, keys_for
 from studio_hd.ui.video.markers_panel import MarkersPanel
-from studio_hd.ui.video.preview import FullscreenPreview, PreviewWidget, TransportBar
+from studio_hd.ui.video.preview import PLAY_RATE_KEY, FullscreenPreview, PreviewWidget, TransportBar, play_rate
 from studio_hd.ui.video.preview_edit import PreviewEditor
 from studio_hd.ui.video.proxy_jobs import HwCheckJob, ProxyJobs, hw_result, proxy_limit_gb
 from studio_hd.ui.video.timeline_view import NEW_AUDIO, NEW_VISUAL, TimelinePanel, track_label
-from studio_hd.ui.video.visuals import MediaVisuals
+from studio_hd.ui.video.visuals import MediaVisuals, wave_scale, wave_style
 from studio_hd.video import audiofx as AFX
+from studio_hd.video import clipboard as CB
 from studio_hd.video import edit
 from studio_hd.video import nesting
 from studio_hd.video import hwcheck as HW
@@ -38,7 +40,7 @@ from studio_hd.video.compositor import Compositor
 from studio_hd.video.transform import is_visual
 from studio_hd.video.document import SequenceDocument
 from studio_hd.video.media import MediaError, format_duration
-from studio_hd.video.playback import Player
+from studio_hd.video.playback import Player, step_rate
 from studio_hd.video.timeline import Clip, MediaRef, Sequence, frame_ticks, s_to_ticks, snap_to_frame, ticks_to_s
 
 # presety sekwencji – w lekkim module (okno startowe nie importuje workspace.py)
@@ -127,6 +129,42 @@ class SequenceDialog(QDialog):
         w, h = self.w.value(), self.h.value()
         return (self.name.text().strip() or tr("Sekwencja"), w - w % 2, h - h % 2, self.fps.currentData())
 
+
+
+GRAPHICS_MIME = "application/x-studiohd-items"      # obiekty z płótna Grafiki (``main_window.ITEMS_MIME``)
+
+
+class PasteAttributesDialog(QDialog):
+    """„Wklej atrybuty” (Ctrl+Alt+V): które grupy właściwości klipu ze schowka przenieść na zaznaczone klipy."""
+
+    def __init__(self, available: dict[str, bool], parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Wklej atrybuty"))
+        lay = QVBoxLayout(self)
+        hint = QLabel(tr("Wybrane właściwości klipu ze schowka zastąpią właściwości zaznaczonych klipów."))
+        hint.setWordWrap(True)
+        hint.setObjectName("Hint")
+        lay.addWidget(hint)
+        self.checks: dict[str, QCheckBox] = {}
+        for key, (label, _keys, _kf) in CB.ATTR_GROUPS.items():
+            if key not in available:
+                continue
+            cb = QCheckBox(tr(label))
+            cb.setChecked(bool(available[key]))
+            set_tip(cb, label)
+            self.checks[key] = cb
+            lay.addWidget(cb)
+        if not self.checks:
+            lay.addWidget(QLabel(tr("Klip w schowku nie ma atrybutów do wklejenia.")))
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Wklej"))
+        bb.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Anuluj"))
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def groups(self) -> list[str]:
+        return [k for k, cb in self.checks.items() if cb.isChecked()]
 
 class DenoiseJobs(QObject):
     """Odszumianie ścieżek w tle (jedna na raz). Mikser sam zauważa gotowy plik w cache."""
@@ -263,6 +301,8 @@ class VideoWorkspace(QWidget):
         self.transport.go_start.connect(lambda: self.seek(0))
         self.transport.go_end.connect(self.go_end)
         self.transport.quality_changed.connect(lambda s: self.player and self.player.set_scale(s))
+        self.transport.rate_changed.connect(self.set_play_rate)
+        self.transport.set_rate(play_rate(self.settings))
         self.transport.fullscreen.connect(self.toggle_fullscreen)
         pl.addWidget(self.preview, 1)
         pl.addWidget(self.transport)
@@ -319,6 +359,7 @@ class VideoWorkspace(QWidget):
         bl.addWidget(self.toolbar)
         self.timeline_panel = TimelinePanel(self.visuals)
         self.timeline = self.timeline_panel.canvas
+        self.timeline.set_wave_style(wave_style(self.settings), wave_scale(self.settings))     # etap 19
         bl.addWidget(self.timeline_panel, 1)
         self.split.addWidget(bottom)
         self.split.setStretchFactor(0, 11)
@@ -339,6 +380,7 @@ class VideoWorkspace(QWidget):
         t.transition_activated.connect(lambda _u: self.show_properties())
         t.nested_activated.connect(self.open_sequence)
         t.clip_activated.connect(self._clip_activated)
+        t.anim_activated.connect(lambda _u: self.show_properties("anim"))     # etap 19: dwuklik na strefie animacji
         t.selection_changed.connect(self._update_actions)
         t.selection_changed.connect(self._on_selection)
         t.selection_changed.connect(self.preview.update)
@@ -382,6 +424,7 @@ class VideoWorkspace(QWidget):
 
     def show_library(self, tab: str | None = None) -> None:
         """Powrót do biblioteki – na ostatnio używaną zakładkę albo wskazaną (``tab``: media, audio, titles…)."""
+        self.preview_editor.cancel_pick()                # zamknięte Właściwości – pipeta nie ma dokąd oddać koloru
         if tab:
             self.library.set_tab(tab)
         if self.properties_open:
@@ -398,6 +441,7 @@ class VideoWorkspace(QWidget):
 
     def _on_selection(self) -> None:
         """Zaznaczenie na osi: Właściwości pokazują nowy klip; puste zaznaczenie – powrót do biblioteki."""
+        self.preview_editor.cancel_pick()                # pipeta dotyczy poprzednio zaznaczonego klipu
         self.inspector.refresh()
         if not self.properties_open:
             return
@@ -441,6 +485,8 @@ class VideoWorkspace(QWidget):
         V("shuttle_back", lambda: self.player and self.player.shuttle(-1))
         V("shuttle_stop", lambda: self.player and self.player.shuttle(0))
         V("shuttle_fwd", lambda: self.player and self.player.shuttle(1))
+        V("play_faster", lambda: self.set_play_rate(step_rate(self.transport.rate, 1)))
+        V("play_slower", lambda: self.set_play_rate(step_rate(self.transport.rate, -1)))
         V("prev_frame", lambda: self.player and self.player.step(-1))
         V("next_frame", lambda: self.player and self.player.step(1))
         V("prev_edit", lambda: self.jump_edit(-1))
@@ -460,6 +506,12 @@ class VideoWorkspace(QWidget):
         V("normalize_clip", self.normalize_clips, "volume")
         V("toggle_clip", self.toggle_clips, "eye")
         V("select_all", self.select_all)
+        V("copy", self.copy_clips, "copy")
+        V("cut", self.cut_clips, "cut")
+        V("paste", lambda: self.paste(), "paste")
+        V("paste_insert", lambda: self.paste(insert=True), "paste")
+        V("paste_attrs", lambda: self.paste_attributes(), "paste")
+        V("duplicate", self.duplicate_clips, "duplicate")
         V("fullscreen", self.toggle_fullscreen, "fullscreen")
         V("export", self.export_video, "export")
         V("save_frame", self.save_frame, "image")
@@ -568,7 +620,7 @@ class VideoWorkspace(QWidget):
         m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
         m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
         m.addSeparator()
-        for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", None, "split", "delete", "ripple_delete",
+        for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower", "play_faster", None, "split", "delete", "ripple_delete",
                     "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "highlight",
                     "save_highlight", "next_marker", "prev_marker", "mark_in", "mark_out", "clear_range", None, "prev_edit", "next_edit",
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
@@ -583,6 +635,19 @@ class VideoWorkspace(QWidget):
             a = km.addAction(tr(label), lambda k=key: self.apply_scheme(k))
             a.setCheckable(True)
             km.aboutToShow.connect(lambda a=a, k=key: a.setChecked(self.scheme == k))
+
+    def fill_edit_menu(self, m: QMenu) -> list[QAction]:
+        """Menu „Edycja” głównego okna: schowek klipów (etap 20). Zwraca dodane pozycje – główne okno pokazuje je
+        tylko w Trybie Wideo (akcje Grafiki z tymi samymi skrótami są wtedy schowane)."""
+        A = self.actions_by_id
+        out = [m.addSeparator()]
+        for aid in ("cut", "copy", "paste", "paste_insert", "paste_attrs", "duplicate", "delete", None, "select_all"):
+            if aid is None:
+                out.append(m.addSeparator())
+            else:
+                m.addAction(A[aid])
+                out.append(A[aid])
+        return out
 
     # ================================================================ projekt i sekwencje
     def set_project(self, project, undo_group=None) -> None:
@@ -606,6 +671,7 @@ class VideoWorkspace(QWidget):
             return
         self.player = Player(project.media, self, audio=self.audio)
         self.player.set_scale(self.transport.quality.currentData())
+        self.player.set_rate(self.transport.rate)
         self.player.position_changed.connect(self._on_position)
         self.player.frame_ready.connect(self._on_frame)
         self.player.playing_changed.connect(self.transport.set_playing)
@@ -977,16 +1043,19 @@ class VideoWorkspace(QWidget):
     def add_text(self) -> None:
         if not self.doc:
             return
-        style = None
+        new = self.insert_element(velements.text_element(tr("TWÓJ TEKST"), self._text_style(), self._text_size()),
+                                  tr("Napis"))
+        if new:
+            self._edit_text(new[0].uid)
+
+    def _text_style(self) -> dict:
+        """Ostatnio użyty styl napisu z Grafiki, inaczej „YouTube klasyk”."""
         main = self.window()
-        if hasattr(main, "last_text_style"):
-            style = dict(main.last_text_style)
+        style = dict(main.last_text_style) if getattr(main, "last_text_style", None) else None
         if not style:
             from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
             style = BUILTIN_TEXT_STYLES["YouTube klasyk"]
-        new = self.insert_element(velements.text_element(tr("TWÓJ TEKST"), style, self._text_size()), tr("Napis"))
-        if new:
-            self._edit_text(new[0].uid)
+        return style
 
     def _shape_menu(self) -> QMenu:
         from studio_hd.canvas.items.shape import SHAPE_KINDS
@@ -1178,9 +1247,24 @@ class VideoWorkspace(QWidget):
             self.player.seek(t)
 
     def go_end(self) -> None:
+        """Ostatnia klatka projektu (nie za koniec – etap 18)."""
         if self.player and self.seq:
             self.player.pause()
-            self.player.seek(self.seq.duration)
+            self.player.seek(self.player.last_frame())
+
+    def set_play_rate(self, rate: float) -> None:
+        """Prędkość podglądu (Spacja / Odtwórz, etap 18) – przycisk „1×”, skróty, Ustawienia; pamiętana."""
+        from studio_hd.video.playback import nearest_rate, rate_label
+        from studio_hd.i18n import language
+        rate = nearest_rate(rate)
+        changed = rate != self.transport.rate
+        self.transport.set_rate(rate)
+        if self.player is not None:
+            self.player.set_rate(rate)
+        if play_rate(self.settings) != rate:
+            self.settings.setValue(PLAY_RATE_KEY, rate)
+        if changed:
+            self.status.emit(tr("Prędkość odtwarzania: {rate}").format(rate=rate_label(rate, language() == "pl")))
 
     def _on_position(self, t: int) -> None:
         self.timeline.set_playhead(t)
@@ -1467,6 +1551,195 @@ class VideoWorkspace(QWidget):
         if self.seq:
             self.timeline.select([c.uid for _t, c in edit.all_clips(self.seq)])
 
+    # ================================================================ schowek klipów (etap 20)
+    @staticmethod
+    def _text_focus() -> bool:
+        """Fokus w polu tekstowym – tam Ctrl+C / V / X to zwykłe kopiowanie tekstu, nie klipów."""
+        return isinstance(QApplication.focusWidget(), (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox))
+
+    def clip_data(self, uids=None) -> dict | None:
+        """Dane schowka dla zaznaczenia (albo ``uids``) – bez zapisu do schowka systemowego."""
+        sel = list(uids) if uids is not None else self._sel()
+        if not self.doc or not sel:
+            return None
+        return CB.copy_clips(self.seq, sel, self.doc.pool, self.timeline.linked, self.timeline.anchor,
+                             source={"project": getattr(self.project, "uid", "")})
+
+    def clipboard_clips(self) -> dict | None:
+        """Klipy w schowku systemowym (z tego albo innego okna / projektu); brak – None."""
+        md = QGuiApplication.clipboard().mimeData()
+        if md is None or not md.hasFormat(CB.MIME):
+            return None
+        try:
+            data = json.loads(bytes(md.data(CB.MIME)).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+        return data if CB.is_clip_data(data) else None
+
+    def has_clipboard(self) -> bool:
+        md = QGuiApplication.clipboard().mimeData()
+        return md is not None and (md.hasFormat(CB.MIME) or md.hasImage() or md.hasUrls()
+                                   or bool(md.hasText() and md.text().strip()))
+
+    def copy_clips(self) -> dict | None:
+        """Ctrl+C: zaznaczone klipy (z połączonymi, przejściami, efektami…) do schowka systemowego."""
+        if self._text_focus():
+            return None
+        data = self.clip_data()
+        if data is None:
+            self.status.emit(tr("Zaznacz klipy do skopiowania."))
+            return None
+        md = QMimeData()
+        md.setData(CB.MIME, json.dumps(data, ensure_ascii=False).encode("utf-8"))
+        QGuiApplication.clipboard().setMimeData(md)
+        self.status.emit(tr("Skopiowano klipy: {n}").format(n=len(data["clips"])))
+        return data
+
+    def cut_clips(self) -> dict | None:
+        """Ctrl+X: kopiuje i usuwa (luka zostaje – jak „Usuń klip”); skopiowane znaczniki idą razem z klipami."""
+        if self._text_focus() or not self.doc:
+            return None
+        sel = self._sel()
+        data = self.copy_clips()
+        if data is None:
+            return None
+        marks = CB.copied_marker_uids(data)
+
+        def fn():
+            edit.delete(self.seq, sel, False, self.timeline.linked)
+            for uid in marks:
+                edit.remove_marker(self.seq, uid)
+        self.doc.edit(tr("Wytnij"), fn)
+        self.timeline.clear_selection()
+        return data
+
+    def paste(self, at: int | None = None, track_uid: str | None = None, insert: bool = False) -> list:
+        """Ctrl+V: klipy ze schowka w miejscu głowicy; obraz – klip obrazu („Wklejony obraz” w bibliotece);
+        obiekty z Grafiki – element; pliki z Eksploratora – jak upuszczone; tekst – napis. ``insert``
+        (Ctrl+Shift+V) – klipy z rozsunięciem."""
+        if self._text_focus() or not self.doc:
+            return []
+        t = self._t() if at is None else max(0, int(at))
+        target = track_uid or self.timeline.active_track
+        data = self.clipboard_clips()
+        if data is not None:
+            return self.paste_clip_data(data, t, target, insert)
+        md = QGuiApplication.clipboard().mimeData()
+        new: list = []
+        if md is None:
+            pass
+        elif md.hasFormat(GRAPHICS_MIME):                       # obiekty z Grafiki – jako element
+            new = self._paste_graphics_items(bytes(md.data(GRAPHICS_MIME)), t, target)
+            if not new and md.hasImage():
+                new = self._paste_image(md, t, target)
+        elif md.hasImage():
+            new = self._paste_image(md, t, target)
+        elif md.hasUrls():
+            paths = [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
+            new = self.insert_paths(paths, t, target) if paths else []
+        elif md.hasText() and md.text().strip():
+            text = md.text().strip()[:500]
+            new = self.insert_element(velements.text_element(text, self._text_style(), self._text_size()),
+                                      tr("Napis"), t, target, show=False)
+        if new:
+            self.timeline.select([c.uid for c in new])
+            self.seek(max(c.end for c in new))
+        elif md is None or not (md.hasImage() or md.hasUrls() or md.hasText()):
+            self.status.emit(tr("Schowek jest pusty – skopiuj klipy (Ctrl+C), obraz albo tekst."))
+        return new
+
+    def paste_clip_data(self, data: dict, t: int, target: str | None = None, insert: bool = False) -> list:
+        """Wkleja dane schowka (jeden krok cofania); zaznacza wklejone, głowica na końcu wklejonego fragmentu."""
+        if not self.doc:
+            return []
+        seq, pool = self.seq, self.doc.pool
+        res = self.doc.edit(tr("Wklej z rozsunięciem") if insert else tr("Wklej"),
+                            lambda: CB.paste_clips(seq, data, t, pool, target, insert))
+        if res.new_media:
+            self.proxies.evaluate(res.new_media)
+            self.library.schedule_refresh()
+        if res.skipped:
+            self.status.emit(tr("Pominięto sekwencję zagnieżdżoną (wklejenie utworzyłoby pętlę albo sekwencji "
+                                "nie ma w tym projekcie): {names}").format(names=", ".join(res.skipped)))
+        elif res.missing:
+            self.status.emit(tr("Pominięto klipy bez pliku: {names}").format(names=", ".join(res.missing)))
+        if not res.uids:
+            return []
+        self.timeline.select(res.uids)
+        first = edit.find_clip(seq, res.uids[0])[0]
+        if first is not None:
+            self.timeline.active_track = first.uid           # kolejne Ctrl+V – dalej na tej samej ścieżce
+        self.seek(res.end)
+        if not res.skipped and not res.missing:
+            msg = tr("Wklejono klipy: {n}").format(n=len(res.uids))
+            if res.new_tracks:
+                msg += " · " + tr("nowe ścieżki: {n}").format(n=res.new_tracks)
+            self.status.emit(msg)
+        return [edit.find_clip(seq, u)[1] for u in res.uids]
+
+    def _paste_image(self, md, t: int, target: str | None) -> list:
+        qimg = QImage(md.imageData())
+        if qimg.isNull() or self.lib is None:
+            return []
+        from studio_hd.core.imaging import qimage_to_pil
+        aid = self.lib.add_image(qimage_to_pil(qimg), tr("Wklejony obraz"), kind="image", tags=["schowek"])
+        return self.insert_asset(aid, t, target, show=False)
+
+    def _paste_graphics_items(self, raw: bytes, t: int, target: str | None) -> list:
+        """Obiekty skopiowane w Grafice (Ctrl+C na płótnie) – jeden element na osi (tekst zostaje edytowalny)."""
+        try:
+            from studio_hd.canvas.items import item_from_dict
+            items = [item_from_dict(d, new_ids=True) for d in json.loads(raw.decode("utf-8"))]
+            data = velements.element_from_items(items) if items else None
+        except Exception:                                   # uszkodzone dane – spróbujemy obrazu
+            return []
+        if not data:
+            return []
+        return self.insert_element(data, "", t, target, show=False)
+
+    def duplicate_clips(self) -> list:
+        """Ctrl+D: kopia zaraz za zaznaczeniem na tych samych ścieżkach (zajęte – nowa ścieżka nad / pod)."""
+        if self._text_focus() or not self.doc:
+            return []
+        sel = self._sel()
+        if not sel:
+            return []
+        res = self.doc.edit(tr("Duplikuj"), lambda: CB.duplicate(self.seq, sel, self.doc.pool, self.timeline.linked))
+        if res.uids:
+            self.timeline.select(res.uids)
+        return [edit.find_clip(self.seq, u)[1] for u in res.uids]
+
+    def paste_attributes(self, groups=None, run: bool = True):
+        """Ctrl+Alt+V: wybrane atrybuty (efekty, kolor, animacje, położenie, prędkość, dźwięk) z klipu w schowku na
+        zaznaczone klipy. ``groups`` – bez okna (testy); ``run=False`` – zwraca okno bez ``exec``."""
+        if self._text_focus() or not self.doc:
+            return None
+        sel = self._sel()
+        data = self.clipboard_clips()
+        if data is None:
+            self.status.emit(tr("W schowku nie ma klipu – skopiuj klip (Ctrl+C), z którego chcesz wziąć atrybuty."))
+            return None
+        if not sel:
+            self.status.emit(tr("Zaznacz klipy, na które wkleić atrybuty."))
+            return None
+        if groups is None:
+            dlg = PasteAttributesDialog(CB.available_attrs(data), self)
+            if not run:
+                return dlg
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return None
+            groups = dlg.groups()
+        if not groups:
+            return 0
+        n, ok = self.doc.edit(tr("Wklej atrybuty"),
+                              lambda: CB.paste_attributes(self.seq, data, sel, groups, self.doc.pool))
+        self.inspector.refresh()
+        if not ok:
+            self.status.emit(tr("Nie zmieniono prędkości – dłuższy klip nachodziłby na następny."))
+        else:
+            self.status.emit(tr("Wklejono atrybuty na klipy: {n}").format(n=n))
+        return n
+
     def add_marker(self, t: int | None = None, chapter: bool = False) -> None:
         if not self.doc:
             return
@@ -1553,7 +1826,8 @@ class VideoWorkspace(QWidget):
 
     def _update_actions(self) -> None:
         has = bool(self.timeline.selection)
-        for aid in ("delete", "ripple_delete", "unlink", "toggle_clip", "mute_clip", "normalize_clip"):
+        for aid in ("delete", "ripple_delete", "unlink", "toggle_clip", "mute_clip", "normalize_clip", "copy", "cut",
+                    "duplicate", "paste_attrs"):
             self.actions_by_id[aid].setEnabled(has)
         self.actions_by_id["link"].setEnabled(len(self.timeline.selection) >= 2)
         self.actions_by_id["nest"].setEnabled(has)
@@ -1607,6 +1881,9 @@ class VideoWorkspace(QWidget):
             # wspólnej akcji (ta sama akcja jest w menu Klip)
             m.addAction(A["properties"])
             m.setDefaultAction(A["properties"])
+            m.addSeparator()
+            for aid in ("cut", "copy", "paste", "paste_attrs", "duplicate"):
+                m.addAction(A[aid])
             m.addSeparator()
             if c0 is not None and c0.nested:
                 m.addAction(A["open_nested"])
@@ -1674,6 +1951,9 @@ class VideoWorkspace(QWidget):
             m.addSeparator()
             m.addAction(icon("trash"), tr("Usuń puste ścieżki"), self.remove_empty_tracks)
         elif track_uid:
+            a = m.addAction(icon("paste"), tr("Wklej tutaj"), lambda: self.paste(at=t, track_uid=track_uid))
+            a.setEnabled(self.has_clipboard())
+            m.addSeparator()
             m.addAction(tr("Zamknij lukę"),
                         lambda: self.doc.edit(tr("Zamknij lukę"), lambda: edit.close_gap(self.seq, track_uid, t)))
             self._add_track_actions(m, self.doc.track(track_uid))
@@ -1717,7 +1997,24 @@ class VideoWorkspace(QWidget):
         self.timeline.update()
 
     def apply_video_settings(self) -> None:
-        """Po zmianie Ustawień: tryb plików podglądowych (Nigdy odpina, Automatycznie/Zawsze – kolejka), limit cache."""
+        """Po zmianie Ustawień: tryb plików podglądowych (Nigdy odpina, Automatycznie/Zawsze – kolejka), limit cache,
+        schemat skrótów i domyślna długość przejścia (etap 17), wygląd fali na osi (etap 19), prędkość podglądu
+        (etap 18)."""
+        self.timeline.set_wave_style(wave_style(self.settings), wave_scale(self.settings))
+        self.set_play_rate(play_rate(self.settings))
+        scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
+        if scheme != self.scheme:
+            self.apply_scheme(scheme)
+        try:
+            dur = float(self.settings.value("video/trans_dur", self.trans_dur_s) or self.trans_dur_s)
+        except (TypeError, ValueError):
+            dur = self.trans_dur_s
+        if abs(dur - self.trans_dur_s) > 1e-9:
+            self.trans_dur_s = dur
+            spin = self.transitions.duration
+            spin.blockSignals(True)
+            spin.setValue(dur)
+            spin.blockSignals(False)
         self.proxies.evaluate()
         proxy.cleanup(proxy.limit_bytes(proxy_limit_gb(self.settings)), self.proxies.in_use())
 
@@ -2111,8 +2408,7 @@ class VideoWorkspace(QWidget):
     def render_frame(self, t: int | None = None):
         """Klatka sekwencji w pełnej rozdzielczości (QImage) – tak jak w eksporcie."""
         seq = self.seq
-        t = snap_to_frame(self._t() if t is None else t, seq.fps)
-        t = min(t, max(0, seq.duration - frame_ticks(seq.fps)))
+        t = max(0, snap_to_frame(self._t() if t is None else t, seq.fps))    # za końcem – czarna klatka
         comp = Compositor(self.project.media, export=True)
         try:
             return comp.render(seq, t, size=(seq.width, seq.height))
@@ -2125,10 +2421,20 @@ class VideoWorkspace(QWidget):
         base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
         return safe_name(f"{base} - {tc}")
 
+    def _past_end(self, title: str) -> bool:
+        """Głowica za końcem projektu (etap 18) – klatka byłaby czarna: komunikat zamiast zapisu."""
+        if self.seq is not None and self._t() >= self.seq.duration:
+            self.status.emit(tr("{what}: głowica jest za końcem projektu – ustaw ją na klipie.").format(
+                what=tr(title)))
+            return True
+        return False
+
     def save_frame(self) -> None:
         if not self.doc:
             return
         self._pause()
+        if self._past_end("Zapisz klatkę jako PNG"):
+            return
         from studio_hd.ui.video.export_dialog import default_dir
         d = self.settings.value("video/frame_dir", "") or default_dir(self.settings)
         path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz klatkę jako PNG"),
@@ -2151,6 +2457,8 @@ class VideoWorkspace(QWidget):
         if not self.doc or self.lib is None:
             return
         self._pause()
+        if self._past_end("Wyślij klatkę do miniatury"):
+            return
         fd, tmp = tempfile.mkstemp(suffix=".png", prefix="studiohd_frame_")
         os.close(fd)
         try:
@@ -2320,6 +2628,66 @@ class VideoWorkspace(QWidget):
         self.timeline.select([c.uid])
         self.preview_editor.start_zoom(c.uid)
         self.status.emit(tr("Zaznacz na podglądzie fragment do przybliżenia i kliknij „Gotowe”."))
+
+    # ---------------------------------------------------------------- pipeta (etap 21)
+    def start_color_pick(self, on_pick, clip_uid: str | None = None, on_end=None) -> bool:
+        """Pipeta na podglądzie: ``on_pick(hex)`` dostaje kolor (jeden krok cofania robi wywołujący).
+        ``clip_uid`` – kolor klucza: próbka samego klipu bez kluczowania; ``None`` – kolor widocznej klatki."""
+        if not self.doc:
+            return False
+        self._pause()
+        self.preview_editor.start_pick(on_pick, clip_uid, on_end)
+        if clip_uid is not None:
+            self.status.emit(tr("Kliknij w tło na podglądzie, aby wybrać kolor do usunięcia (przeciągnij – "
+                                "średnia z obszaru, Esc – anuluj)."))
+        else:
+            self.status.emit(tr("Kliknij na podglądzie, aby pobrać kolor (przeciągnij – średnia z obszaru, "
+                                "Esc – anuluj)."))
+        return True
+
+    def cancel_color_pick(self) -> None:
+        self.preview_editor.cancel_pick()
+
+    def pick_frame(self, clip_uid: str | None, t: int):
+        """Klatka do próbki pipety: sam klip bez kluczowania (``clip_uid``) albo widoczna klatka – jak w eksporcie."""
+        from studio_hd.video import sample as SMP
+        if self.doc is None:
+            return None
+        t = max(0, snap_to_frame(t, self.seq.fps))
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            if clip_uid is not None:
+                return SMP.render_clip(self.seq, self.doc.pool, clip_uid, t)
+            return self.render_frame(t)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def pick_color_at(self, x: float, y: float, rect=None) -> str | None:
+        """Próbka pipety w punkcie kadru (mediana 5×5) albo prostokącie ``(x0, y0, x1, y1)``; udana – kończy tryb
+        i przekazuje kolor. Poza klipem / kadrem – komunikat, tryb trwa dalej."""
+        from studio_hd.video import sample as SMP
+        ed = self.preview_editor
+        p = ed.pick
+        if p is None or self.doc is None:
+            return None
+        t = max(0, snap_to_frame(self._t(), self.seq.fps))
+        img = ed.pick_image()
+        if p["uid"] is not None:
+            col = SMP.sample_clip_color(self.seq, self.doc.pool, p["uid"], t, x, y, rect=rect, img=img)
+            miss = tr("Kliknij w obraz tego klipu (albo przesuń głowicę na klip).")
+        else:
+            col = SMP.sample_frame_color(img, x, y, rect=rect) if img is not None else None
+            miss = tr("Kliknij w kadr podglądu.")
+        if col is None:
+            self.status.emit(miss)
+            return None
+        from studio_hd.ui.widgets import push_recent_color
+        push_recent_color(col)
+        on_pick = p["on_pick"]
+        ed.cancel_pick()
+        on_pick(col)
+        self.status.emit(tr("Pobrano kolor {c}.").format(c=col.upper()))
+        return col
 
     def apply_zoom(self, uid: str, region: list[float]) -> bool:
         ok = self.doc.edit(tr("Zoom na fragment"), lambda: edit.add_zoom(self.seq, uid, self._t(), region,

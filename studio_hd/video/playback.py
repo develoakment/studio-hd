@@ -1,7 +1,9 @@
 """Odtwarzanie sekwencji: wątek renderujący klatki, wątek dźwięku (QAudioSink) i zegar.
 
 Zegarem jest dźwięk: pozycja = próbki zapisane do urządzenia − próbki jeszcze w buforze.
-Bez urządzenia audio (albo przy prędkości innej niż 1×) zegar liczy czas rzeczywisty.
+Bez urządzenia audio (albo przy prędkości powyżej ``STRETCH_MAX`` i przy odtwarzaniu wstecz) zegar liczy czas
+rzeczywisty. Etap 18: prędkość podglądu ``Player.rate`` (``RATES``, 0,25×–10×) – do 2× dźwięk z zachowaną
+wysokością (``stretch.Stretcher``), wyżej cisza; głowica może stać za końcem sekwencji (``PAST_END_S``).
 Renderowanie: „wygrywa najnowsze żądanie” – gdy klatka liczy się za długo, starsze żądania przepadają.
 """
 from __future__ import annotations
@@ -15,11 +17,39 @@ from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal, Slot
 
 from studio_hd.video.compositor import AudioMixer, Compositor
 from studio_hd.video.snapshot import Freezer, freeze
+from studio_hd.video.stretch import Stretcher
 from studio_hd.video.timeline import TICKS_PER_SECOND, MediaPool, Sequence, frame_ticks, snap_to_frame
 
 AUDIO_BUFFER_S = 0.12        # bufor urządzenia (opóźnienie startu/zatrzymania)
 AUDIO_CHUNK = 960            # próbek na porcję miksu (20 ms)
 SHUTTLE_SPEEDS = (1, 2, 4, 8)
+RATES = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0)   # prędkości podglądu (etap 18)
+STRETCH_MAX = 2.0            # do tej prędkości dźwięk gra (time-stretch), powyżej – cisza
+FAST_FRAME_S = 1 / 30        # powyżej 2× klatki żądane najwyżej 30 razy na sekundę
+PAST_END_S = 600             # jak daleko za koniec sekwencji może stanąć głowica
+
+
+def nearest_rate(r) -> float:
+    """Najbliższa prędkość z ``RATES`` (wartość z ustawień może być dowolna)."""
+    try:
+        r = float(r)
+    except (TypeError, ValueError):
+        return 1.0
+    if r != r:                                   # NaN
+        return 1.0
+    return min(RATES, key=lambda x: abs(x - r))
+
+
+def step_rate(r: float, direction: int) -> float:
+    """Następna (``direction`` > 0) albo poprzednia prędkość z ``RATES``; na końcu listy bez zmian."""
+    i = RATES.index(nearest_rate(r))
+    return RATES[max(0, min(len(RATES) - 1, i + (1 if direction > 0 else -1)))]
+
+
+def rate_label(r: float, comma: bool = True) -> str:
+    """„1×”, „0,5×”, „1,25×” (``comma=False`` – „0.5×” dla angielskiego interfejsu)."""
+    txt = f"{r:g}"
+    return (txt.replace(".", ",") if comma else txt) + "×"
 
 
 def snapshot(seq: Sequence, pool: MediaPool | None = None) -> Sequence:
@@ -109,18 +139,22 @@ class AudioWorker(QObject):
         self._start_sample = 0
         self._written = 0
         self._gen = 0
+        self._tempo = 1.0
+        self._stretch: Stretcher | None = None
         # (pozycja w próbkach, perf_counter, sesja) – czytane z wątku GUI; przypisanie krotki jest atomowe
         self.clock: tuple[float, float, int] | None = None
         # poziomy porcji dla wskaźników: (koniec porcji w próbkach, sesja, {uid ścieżki: (szczyt, RMS)})
         self.levels: deque = deque(maxlen=64)
         self.levels_lock = threading.Lock()
 
-    @Slot(object, object, int)
-    def play(self, seq: Sequence, sample: int, gen: int) -> None:
+    @Slot(object, object, int, float)
+    def play(self, seq: Sequence, sample: int, gen: int, tempo: float = 1.0) -> None:
+        """``tempo`` ≠ 1 – miks przepuszczany przez time-stretch (wysokość dźwięku bez zmian)."""
         from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
         self.halt()
         self.seq = seq
         self._gen = gen
+        self._tempo = float(tempo)
         if self.mixer is None:
             self.mixer = AudioMixer(self.pool, self.rate)
             self.timer = QTimer(self)
@@ -148,10 +182,17 @@ class AudioWorker(QObject):
             self.started.emit(False, gen)
             return
         self._start_sample, self._written = sample, 0
+        self._stretch = self.make_stretcher(sample)
         self.clock = (float(sample), time.perf_counter(), gen)
         self._fill()
         self.timer.start(5)
         self.started.emit(True, gen)
+
+    def make_stretcher(self, sample: int) -> Stretcher | None:
+        if self._tempo == 1.0:
+            return None
+        return Stretcher(lambda a, n: self.mixer.mix(self.seq, a, n, self.solo or None), sample, self._tempo,
+                         self.rate)
 
     @Slot(object)
     def set_seq(self, seq: Sequence) -> None:
@@ -170,6 +211,7 @@ class AudioWorker(QObject):
             self.sink.deleteLater()
         self.sink = self.io = None
         self.clock = None
+        self._stretch = None
 
     @Slot()
     def shutdown(self) -> None:
@@ -188,10 +230,15 @@ class AudioWorker(QObject):
         free = self.sink.bytesFree() // fb
         while free >= AUDIO_CHUNK // 4:
             n = min(free, AUDIO_CHUNK)
-            pos = self._start_sample + self._written
-            data = self.mixer.mix(self.seq, pos, n, self.solo or None)
+            if self._stretch is not None:
+                data = self._stretch.read(n)
+                end = self._start_sample + (self._written + n) * self._tempo
+            else:
+                pos = self._start_sample + self._written
+                data = self.mixer.mix(self.seq, pos, n, self.solo or None)
+                end = pos + n
             with self.levels_lock:
-                self.levels.append((pos + n, self._gen, self.mixer.levels))
+                self.levels.append((end, self._gen, self.mixer.levels))
             if not self._fmt_float:
                 data = (data * 32767).astype(np.int16)
             written = self.io.write(data.tobytes())
@@ -200,7 +247,8 @@ class AudioWorker(QObject):
             self._written += written // fb
             free -= written // fb
         queued = (self.sink.bufferSize() - self.sink.bytesFree()) / fb
-        self.clock = (self._start_sample + self._written - queued, time.perf_counter(), self._gen)
+        # zegar w próbkach sekwencji: zagrane próbki wyjścia × tempo
+        self.clock = (self._start_sample + (self._written - queued) * self._tempo, time.perf_counter(), self._gen)
 
 
 class Player(QObject):
@@ -208,9 +256,10 @@ class Player(QObject):
 
     position_changed = Signal(object)            # ticki (wyrównane do klatki; > int32)
     playing_changed = Signal(bool)
+    rate_changed = Signal(float)                 # etap 18: wybrana prędkość podglądu
     frame_ready = Signal(object)                 # QImage
     audio_available = Signal(bool)
-    _audio_play = Signal(object, object, int)
+    _audio_play = Signal(object, object, int, float)
     _audio_halt = Signal()
     _audio_seq = Signal(object)
     _audio_solo = Signal(object)
@@ -224,7 +273,10 @@ class Player(QObject):
         self._freezer = Freezer()                # kopie dla wątków: niezmienione klipy współdzielone (etap 9)
         self.scale = 0.5
         self.position = 0
-        self.speed = 0                           # 0 = pauza, ujemne = do tyłu
+        self.speed = 0.0                         # 0 = pauza, ujemne = do tyłu (prędkość bieżącej sesji)
+        self.rate = 1.0                          # prędkość wybrana dla Spacji / Odtwórz (etap 18)
+        self._shuttling = False                  # sesja z J/L (prędkości SHUTTLE_SPEEDS, niezależne od rate)
+        self._last_tick = 0.0
         self.loop_range: tuple[int, int] | None = None
         self._play_from = 0
         self._wall0 = 0.0
@@ -306,11 +358,21 @@ class Player(QObject):
     def _rate(self) -> int:
         return self.seq.sample_rate if self.seq else 48000
 
+    def max_position(self) -> int:
+        """Najdalsza pozycja głowicy: ``PAST_END_S`` za końcem sekwencji (etap 18 – wstawianie za końcem)."""
+        if self.seq is None:
+            return 0
+        return snap_to_frame(self.duration + PAST_END_S * TICKS_PER_SECOND, self.seq.fps)
+
+    def last_frame(self) -> int:
+        """Ostatnia klatka sekwencji (koniec odtwarzania, „Na koniec”)."""
+        return max(0, self.duration - self._ft())
+
     # ------------------------------------------------------------------ transport
     def seek(self, t: int) -> None:
         if self.seq is None:
             return
-        t = max(0, min(snap_to_frame(t, self.seq.fps), max(0, self.duration - self._ft()) if self.duration else 0))
+        t = max(0, min(snap_to_frame(t, self.seq.fps), self.max_position()))
         self.position = t
         if self.playing:
             self._start(self.speed)
@@ -334,16 +396,29 @@ class Player(QObject):
     def play(self) -> None:
         if self.seq is None or self.duration <= 0:
             return
-        if self.position >= self.duration - self._ft():
+        if self.position >= self.last_frame():           # na końcu albo za końcem – od początku
             self.position = 0
         if self.loop_range and not (self.loop_range[0] <= self.position < self.loop_range[1]):
             self.position = self.loop_range[0]
-        self._start(1)
+        self._shuttling = False
+        self._start(self.rate)
+
+    def set_rate(self, rate: float) -> None:
+        """Prędkość podglądu (Spacja / Odtwórz). W trakcie odtwarzania – od bieżącej pozycji, bez skoku."""
+        rate = nearest_rate(rate)
+        if rate == self.rate:
+            return
+        self.rate = rate
+        if self.playing and not self._shuttling and self.seq is not None:
+            now = min(snap_to_frame(self.clock(), self.seq.fps), self.last_frame())
+            self.position = max(self.position, now)
+            self._start(rate)
+        self.rate_changed.emit(rate)
 
     def pause(self) -> None:
         if not self.playing:
             return
-        self.speed = 0
+        self.speed = 0.0
         self.timer.stop()
         if self._aworker is not None:
             self._audio_halt.emit()
@@ -355,31 +430,36 @@ class Player(QObject):
         self.pause() if self.playing else self.play()
 
     def shuttle(self, direction: int) -> None:
-        """J/L: kolejne naciśnięcia przyspieszają (1×, 2×, 4×, 8×); K zatrzymuje (``direction`` 0)."""
+        """J/L: kolejne naciśnięcia przyspieszają (1×, 2×, 4×, 8×); K zatrzymuje (``direction`` 0).
+        Niezależne od ``rate``; przy odtwarzaniu Spacją L przechodzi na następną szybszą prędkość J/L."""
         if direction == 0 or self.seq is None:
             self.pause()
             return
         if self.speed and (self.speed > 0) == (direction > 0):
-            i = SHUTTLE_SPEEDS.index(abs(self.speed)) if abs(self.speed) in SHUTTLE_SPEEDS else 0
-            mag = SHUTTLE_SPEEDS[min(i + 1, len(SHUTTLE_SPEEDS) - 1)]
+            mag = next((s for s in SHUTTLE_SPEEDS if s > abs(self.speed)), SHUTTLE_SPEEDS[-1])
         else:
             mag = 1
-        if direction > 0 and self.position >= self.duration - self._ft():
+        if direction > 0 and self.position >= self.last_frame():
             self.position = 0
-        self._start(mag if direction > 0 else -mag)
+        if direction < 0 and self.position > self.last_frame():    # wstecz zza końca – od ostatniej klatki
+            self.position = self.last_frame()
+        self._shuttling = True
+        self._start(float(mag if direction > 0 else -mag))
 
-    def _start(self, speed: int) -> None:
+    def _start(self, speed: float) -> None:
         was = self.playing
-        self.speed = speed
+        self.speed = float(speed)
         self._play_from = self.position
         self._wall0 = time.perf_counter()
+        self._last_tick = 0.0
         self._audio_ok = False
         self._gen += 1
-        self._audio_wait = self._aworker is not None and speed == 1
+        sound = 0 < self.speed <= STRETCH_MAX
+        self._audio_wait = self._aworker is not None and sound
         if self._aworker is not None:
-            if speed == 1:
+            if sound:
                 sample = int(round(self.position * self._rate() / TICKS_PER_SECOND))
-                self._audio_play.emit(self._snap, sample, self._gen)
+                self._audio_play.emit(self._snap, sample, self._gen, self.speed)
             else:
                 self._audio_halt.emit()
         self.timer.start()
@@ -390,7 +470,7 @@ class Player(QObject):
     def _on_audio_started(self, ok: bool, gen: int) -> None:
         if gen != self._gen:
             return
-        self._audio_ok = ok and self.speed == 1
+        self._audio_ok = ok and 0 < self.speed <= STRETCH_MAX
         if self._audio_wait and not ok:          # brak urządzenia – zegar ścienny od tej chwili
             self._play_from, self._wall0 = self.position, time.perf_counter()
         self._audio_wait = False
@@ -405,11 +485,11 @@ class Player(QObject):
                 return self._play_from               # obraz rusza razem z dźwiękiem
             self._audio_wait = False                 # urządzenie milczy – zegar ścienny
             self._play_from, self._wall0 = self.position, time.perf_counter()
-        if self._audio_ok and self.speed == 1 and self._aworker is not None:
+        if self._audio_ok and 0 < self.speed <= STRETCH_MAX and self._aworker is not None:
             c = self._aworker.clock
             if c is not None and c[2] == self._gen:
                 pos, stamp, _g = c
-                ahead = min(time.perf_counter() - stamp, 0.05)
+                ahead = min(time.perf_counter() - stamp, 0.05) * self.speed
                 return max(self._play_from, int((pos / self._rate() + ahead) * TICKS_PER_SECOND))
         return self._play_from + int((time.perf_counter() - self._wall0) * self.speed * TICKS_PER_SECOND)
 
@@ -442,7 +522,7 @@ class Player(QObject):
                 self.position = lo
                 self._start(self.speed)
                 return
-            self.position = max(0, end - self._ft())
+            self.position = self.last_frame()
             self.pause()
             self.position_changed.emit(self.position)
             return
@@ -453,6 +533,11 @@ class Player(QObject):
             return
         if self.speed > 0 and t < self.position:     # zegar audio nie cofa obrazu
             return
+        if abs(self.speed) > STRETCH_MAX:            # szybko: najwyżej ~30 klatek na sekundę (dekoder i GUI)
+            now = time.perf_counter()
+            if now - self._last_tick < FAST_FRAME_S:
+                return
+            self._last_tick = now
         if t != self.position:
             self.position = t
             self._request(t)
@@ -472,7 +557,7 @@ class Player(QObject):
 
     def close(self) -> None:
         self.timer.stop()
-        self.speed = 0
+        self.speed = 0.0
         self.render.stop()
         if self._athread is not None:
             self._audio_shutdown.emit()

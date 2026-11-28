@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtGui import QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 _P = {
@@ -28,6 +28,9 @@ _P = {
     "lock": '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>',
     "unlock": '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.7-1.5"/>',
     "trash": '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a2 2 0 002 2h6a2 2 0 002-2l1-14"/>',
+    "copy": '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1"/>',
+    "cut": '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M7.8 16L17 3M16.2 16L7 3"/>',
+    "paste": '<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/>',
     "duplicate": '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a1 1 0 01-1-1V4a1 1 0 011-1h11a1 1 0 011 1v1"/>',
     "image": '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
@@ -113,6 +116,9 @@ _P = {
     "freeze": '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M10 9v6M14 9v6"/>',
     "speed": '<path d="M4 17a8 8 0 1116 0"/><path d="M12 17l4-6"/>',
     "reverse": '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 010 10h-2"/>',
+    # etap 22: folder synchronizowany – dwie strzałki w kółku
+    "sync": '<path d="M20 11a8 8 0 00-14.3-4.3L4 8.5"/><path d="M4 4v4.5h4.5"/>'
+            '<path d="M4 13a8 8 0 0014.3 4.3l1.7-1.8"/><path d="M20 20v-4.5h-4.5"/>',
 }
 _P["check_shape"] = _P["check"]
 
@@ -124,8 +130,22 @@ def svg(name: str, color: str = "#e7e7ee", size: int = 24, stroke: float = 1.7) 
             f'{body}</svg>')
 
 
-@lru_cache(maxsize=512)
-def pixmap(name: str, color: str = "#e7e7ee", size: int = 22) -> QPixmap:
+# Kolory „z motywu” (etap 17): None / "text" = kolor ikon motywu, "dim" = przygaszony. Ikony z takim kolorem
+# rysują się przy każdym malowaniu w barwach bieżącego motywu (QIconEngine) – zmiana motywu nie wymaga
+# ponownego ustawiania ikon na przyciskach.
+THEMED = (None, "text", "dim")
+
+
+def _resolve(color: str | None) -> str:
+    if color not in THEMED:
+        return color
+    from studio_hd.ui.theme import current
+    t = current()
+    return t.icon_dim if color == "dim" else t.icon
+
+
+@lru_cache(maxsize=1024)
+def _pixmap(name: str, color: str, size: int) -> QPixmap:
     ratio = 2
     pm = QPixmap(size * ratio, size * ratio)
     pm.fill(Qt.GlobalColor.transparent)
@@ -137,10 +157,55 @@ def pixmap(name: str, color: str = "#e7e7ee", size: int = 22) -> QPixmap:
     return pm
 
 
+def pixmap(name: str, color: str | None = None, size: int = 22) -> QPixmap:
+    """Pixmapa ikony; ``color`` None / "text" / "dim" = kolor z bieżącego motywu (w chwili wywołania)."""
+    return _pixmap(name, _resolve(color), size)
+
+
+class _ThemedEngine(QIconEngine):
+    """Ikona malowana w kolorach bieżącego motywu (normalna / wyłączona / aktywna)."""
+
+    def __init__(self, name: str, role: str | None):
+        super().__init__()
+        self.name = name
+        self.role = role
+
+    def _color(self, mode) -> str:
+        from studio_hd.ui.theme import current
+        t = current()
+        if mode == QIcon.Mode.Disabled:
+            return t.menu_disabled
+        if mode == QIcon.Mode.Active:
+            return t.icon_active
+        return t.icon_dim if self.role == "dim" else t.icon
+
+    def pixmap(self, size, mode, state):
+        return _pixmap(self.name, self._color(mode), max(1, min(size.width(), size.height())))
+
+    def scaledPixmap(self, size, mode, state, scale):
+        return self.pixmap(size, mode, state)
+
+    def paint(self, painter, rect, mode, state):
+        painter.drawPixmap(rect, _pixmap(self.name, self._color(mode), max(1, min(rect.width(), rect.height()))))
+
+    def clone(self):
+        return _ThemedEngine(self.name, self.role)
+
+    def key(self):
+        return "studio-themed"
+
+
 @lru_cache(maxsize=512)
-def icon(name: str, color: str = "#e7e7ee") -> QIcon:
+def icon(name: str, color: str | None = None) -> QIcon:
+    """Ikona; ``color`` None / "text" / "dim" – w barwach motywu (zmienia się z motywem), inny – stały kolor."""
+    if color in THEMED:
+        return QIcon(_ThemedEngine(name, "dim" if color == "dim" else None))
     ic = QIcon()
-    ic.addPixmap(pixmap(name, color), QIcon.Mode.Normal)
-    ic.addPixmap(pixmap(name, "#5d5d6b"), QIcon.Mode.Disabled)
-    ic.addPixmap(pixmap(name, "#ffffff"), QIcon.Mode.Active)
+    ic.addPixmap(_pixmap(name, color, 22), QIcon.Mode.Normal)
+    ic.addPixmap(_pixmap(name, "#5d5d6b", 22), QIcon.Mode.Disabled)
+    ic.addPixmap(_pixmap(name, "#ffffff", 22), QIcon.Mode.Active)
     return ic
+
+
+def theme_changed() -> None:
+    """Po zmianie motywu: pixmapy w kolorach motywu liczą się od nowa (stare zostają w LRU – nie szkodzą)."""

@@ -49,9 +49,9 @@ def create_app(argv=None) -> QApplication:
     settings = QSettings("StudioHD", "StudioHD")
     set_language(str(settings.value("language", "pl")))
     from studio_hd.ui.icons import icon
-    from studio_hd.ui.theme import apply_theme
-    apply_theme(app, str(settings.value("accent", "#7c5cff")))
-    app.setWindowIcon(icon("sparkles", "#7c5cff"))
+    from studio_hd.ui.theme import accent_of, apply_from_settings
+    apply_from_settings(app, settings)          # motyw, akcent i czcionka z Ustawień → Wygląd (etap 17)
+    app.setWindowIcon(icon("sparkles", accent_of(settings)))
     load_bundled_fonts()
     install_qt_translations(app, str(settings.value("language", "pl")))
     from studio_hd.ui.tips import install_tips
@@ -149,7 +149,7 @@ def run_app(supervised: bool) -> int:
                 win.hide()
                 ctx.finish(0)
                 return 0
-        elif not win.start():          # okno powitalne zamknięte bez wyboru = wyjście z programu (etap 13)
+        elif not win.start(startup=True):   # okno powitalne zamknięte bez wyboru = wyjście z programu (etap 13)
             log.info("Okno powitalne zamknięte – koniec")
             ctx.finish(0)
             return 0

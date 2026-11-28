@@ -155,7 +155,7 @@ def test_every_button_has_description(qapp, tmp_path, sample_images):
         w.set_tool(t)
         bad += _all_buttons_without_tip(w)
     img = QImage(64, 36, QImage.Format.Format_ARGB32)
-    for mk in (lambda: D.StartDialog([], [{"name": "x"}], w), lambda: D.VariantsDialog([], w),
+    for mk in (lambda: D.StartDialog([], [{"name": "x"}], w), lambda: D.VariantsDialog([], w), lambda: w.new_artboard(run=False),
                lambda: D.ExportDialog(w.project.scenes, w.scene, "T", "", w), lambda: D.FeedPreviewDialog(img, "yt_thumb", w),
                lambda: D.SettingsDialog(w.settings, w), lambda: D.BatchToolsDialog(w), lambda: D.EmojiDialog(w),
                lambda: CollectionsDialog(w.assets), lambda: D.SaveElementDialog("x", ["A"], "", 3, True, w)):

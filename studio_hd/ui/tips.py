@@ -37,10 +37,24 @@ TIPS: dict[str, str] = {
     # --- edycja
     "Cofnij": "Cofa ostatnią zmianę.",
     "Ponów": "Przywraca cofniętą zmianę.",
-    "Kopiuj": "Kopiuje zaznaczone elementy do schowka.",
-    "Wytnij": "Wycina zaznaczone elementy do schowka.",
-    "Wklej": "Wkleja elementy albo obraz ze schowka.",
-    "Duplikuj": "Tworzy kopię zaznaczonych elementów obok oryginału.",
+    "Kopiuj": "Kopiuje zaznaczone elementy do schowka. W Trybie Wideo – zaznaczone klipy razem z połączonym "
+              "dźwiękiem, przejściami, efektami i animacjami (można je wkleić też w innym projekcie).",
+    "Wytnij": "Wycina zaznaczone elementy do schowka. W Trybie Wideo klipy znikają z osi, a luka zostaje.",
+    "Wklej": "Wkleja elementy albo obraz ze schowka. W Trybie Wideo – w miejscu głowicy, na ostatnio klikniętej "
+             "ścieżce; gdy miejsce jest zajęte, na nowej ścieżce nad nią (dźwięk – pod nią).",
+    "Duplikuj": "Tworzy kopię zaznaczonych elementów obok oryginału. W Trybie Wideo – zaraz za zaznaczonymi "
+                "klipami.",
+    "Wklej z rozsunięciem": "Wkleja klipy ze schowka w miejscu głowicy i przesuwa dalszą część filmu w prawo "
+                            "(klip pod głowicą zostaje podzielony).",
+    "Wklej atrybuty…": "Przenosi wybrane właściwości klipu ze schowka (efekty, kolor, animacje, położenie, "
+                       "prędkość, dźwięk) na zaznaczone klipy.",
+    "Wklej tutaj": "Wkleja klipy albo obraz ze schowka w klikniętym miejscu tej ścieżki.",
+    "Położenie, skala i kadr": "Prostokąt, obrót, kadr, krycie, maska, obrys i cień (z klatkami kluczowymi).",
+    "Efekty klipu": "Lista efektów (trzęsienie, błysk, glitch, rozmycie, kluczowanie koloru) z parametrami.",
+    "Kolor klipu": "Filtry koloru i przyciemnienie.",
+    "Animacje klipu": "Animacje wejścia, wyjścia i w trakcie.",
+    "Prędkość i odwrócenie": "Prędkość odtwarzania i odwrócenie klipu (długość na osi się zmienia).",
+    "Dźwięk klipu": "Głośność (z obwiednią), wyciszenie, panorama, wejście / wyjście, odszumianie.",
     "Usuń": "Usuwa zaznaczone elementy z artboardu.",
     "Zaznacz wszystko": "Zaznacza wszystkie elementy na artboardzie.",
     # --- obiekt
@@ -86,7 +100,16 @@ TIPS: dict[str, str] = {
     # --- formaty i layouty
     "Generuj warianty formatów": "Automatycznie tworzy wersje dla innych platform (rolka, post, story…) "
                                  "na podstawie sekcji i ról elementów.",
-    "Dodaj wariant formatu": "Tworzy wariant projektu w innym formacie (YouTube, rolka, post…).",
+    "Nowa grafika": "Dodaje grafikę do projektu: pustą w wybranym formacie, wariant przeliczony z Mastera, kopię "
+                    "bieżącej albo grafikę z layoutu.",
+    "Format grafiki": "Rozmiar i proporcje grafiki dla wybranej platformy.",
+    "Szerokość własnego formatu": "Szerokość grafiki w pikselach (własny rozmiar).",
+    "Wysokość własnego formatu": "Wysokość grafiki w pikselach (własny rozmiar).",
+    "Utwórz grafikę w tym rozmiarze": "Tworzy projekt z grafiką o podanym własnym rozmiarze.",
+    "Nazwa nowej grafiki": "Nazwa zakładki nowej grafiki. Domyślnie nazwa formatu (bez powtórek).",
+    "Kolor tła nowej grafiki": "Kolor tła pustej grafiki (domyślnie biały).",
+    "Nazwa kopii": "Nazwa zakładki kopii bieżącej grafiki.",
+    "Dodaj grafikę do projektu": "Dodaje grafikę wybraną na bieżącej karcie i przechodzi na jej zakładkę.",
     "Przelicz wariant z Mastera": "Układa bieżący wariant od nowa na podstawie Mastera "
                                   "(ręczne poprawki w tym wariancie zostaną zastąpione).",
     "Przelicz z Mastera": "Układa bieżący wariant od nowa na podstawie Mastera "
@@ -118,7 +141,28 @@ TIPS: dict[str, str] = {
     "Usuń tło zaznaczonego obrazu (AI)": "Automatycznie wycina tło zaznaczonego obrazu (np. zostawia samą osobę).",
     "Lupa – powiększenie fragmentu": "Tworzy powiększony wycinek obrazu w okrągłej ramce – do pokazania detalu.",
     "Wyciągnij paletę z obrazu": "Dodaje najważniejsze kolory zaznaczonego obrazu do palety projektu.",
-    "Ustawienia": "Język, kolor akcentu, autozapis i inne ustawienia programu.",
+    "Ustawienia": "Ustawienia programu: język, autozapis, motyw wyglądu i kolor akcentu, płótno Grafiki, Tryb "
+                  "Wideo, podgląd i sprzęt, biblioteka.",
+    # --- okno Ustawień (etap 17)
+    "Język interfejsu": "Język menu, przycisków i podpowiedzi. Zmiana działa po ponownym uruchomieniu programu.",
+    "Autozapis": "Co ile minut zapisywać kopię otwartego projektu (0 = wyłączony). Po awarii program zaproponuje "
+                 "jej odzyskanie.",
+    "Pokazuj okno powitalne przy starcie": "Wyłączone: program od razu otwiera nowy projekt w ostatnio używanym "
+                                           "trybie (Grafika albo Wideo).",
+    "Motyw wyglądu": "Kolory okien, paneli, osi czasu i tła płótna. Zmianę widać od razu.",
+    "Kolor akcentu": "Kolor zaznaczeń, aktywnych przycisków, suwaków i głównych przycisków.",
+    "Wielkość czcionki interfejsu": "Wielkość tekstu w menu, panelach i oknach programu.",
+    "Schemat skrótów": "Skróty klawiszowe Trybu Wideo jak w Filmorze albo jak w Camtasii (to samo co w menu "
+                       "Trybu Wideo).",
+    "Folder biblioteki": "Gdzie program przechowuje pliki dodane do biblioteki.",
+    "Otwórz folder biblioteki": "Otwiera folder biblioteki w Eksploratorze.",
+    "Folder danych programu": "Folder z biblioteką, layoutami, autozapisem, cache i logami programu.",
+    "Otwórz folder danych programu": "Otwiera folder danych programu w Eksploratorze.",
+    "Otwórz folder z logami": "Otwiera folder z logami i raportami błędów – przydatne przy zgłaszaniu problemu.",
+    "Kopiuj informacje o systemie": "Kopiuje do schowka wersję programu, system, biblioteki i stan koderów wideo – "
+                                    "do wklejenia w zgłoszeniu błędu.",
+    "Przywróć ustawienia domyślne": "Wraca do domyślnych wartości ustawień z tego okna. Lista ostatnich projektów, "
+                                    "układ okna i biblioteka zostają.",
     "Konwerter / kompresja obrazów": "Zmienia rozmiar i format oraz kompresuje wiele obrazów naraz.",
     "Skróty klawiszowe": "Pomoc: skróty trybu Grafika i Trybu Wideo (schemat Filmora i Camtasia) oraz pierwsze kroki "
                          "w Trybie Wideo.",
@@ -129,7 +173,27 @@ TIPS: dict[str, str] = {
     # --- biblioteka
     "Importuj pliki do biblioteki": "Dodaje do biblioteki obrazy, czcionki, wideo, audio, cały folder albo nową paletę kolorów.",
     "Importuj pliki": "Wybierz obrazy, czcionki, wideo lub audio z dysku i dodaj je do biblioteki. Wideo jest tylko połączone (nie kopiowane).",
-    "Importuj cały folder": "Dodaje wszystkie obrazy, czcionki, wideo i audio z folderu (z podfolderami), opcjonalnie do kolekcji.",
+    "Importuj cały folder": "Dodaje wszystkie obrazy, czcionki, wideo i audio z folderu (z podfolderami lub bez), "
+                            "opcjonalnie do kolekcji. Folder można zsynchronizować – nowe pliki dojdą same.",
+    # --- foldery synchronizowane (etap 22)
+    "Folder do importu": "Folder, z którego pliki trafią do biblioteki.",
+    "Kolekcja folderu": "Kolekcja, do której trafiają pliki z tego folderu (pusta – bez kolekcji). Domyślnie nazwa "
+                        "folderu.",
+    "Synchronizuj ten folder": "Program pilnuje folderu: nowe pliki (np. nagrania OBS) trafiają do biblioteki same, gdy "
+                               "skończy się ich zapis, a pliki usunięte z dysku znikają z biblioteki. Lista folderów: "
+                               "Ustawienia → Biblioteka.",
+    "Z podfolderami": "Razem z plikami z podfolderów. Wyłączone – tylko pliki leżące bezpośrednio w folderze.",
+    "Foldery synchronizowane": "Foldery pilnowane przez program – nowe pliki dochodzą do biblioteki same, usunięte z "
+                               "dysku znikają. Dwuklik zmienia kolekcję i podfoldery.",
+    "Dodaj folder synchronizowany": "Wybierz folder, którego pliki mają same trafiać do biblioteki.",
+    "Zmień folder synchronizowany": "Zmienia kolekcję i podfoldery wybranego folderu. Pliki z folderu przechodzą do "
+                                    "nowej kolekcji.",
+    "Usuń folder z listy": "Przestaje synchronizować folder. Zapyta, czy jego pliki zostają w bibliotece.",
+    "Synchronizuj teraz": "Od razu sprawdza folder: dodaje nowe pliki, usuwa z biblioteki te, których nie ma już na "
+                          "dysku.",
+    "Synchronizuj od nowa": "Synchronizuje folder i przywraca pliki wcześniej usunięte z biblioteki ręcznie (zwykle "
+                            "nie wracają).",
+    "Otwórz w Eksploratorze": "Otwiera folder w Eksploratorze Windows.",
     "Odszukaj brakujące pliki": "Pokazuje pliki wideo/audio projektu, których nie ma pod zapisaną ścieżką, i pozwala je odnaleźć.",
     "Szukaj w folderze": "Przeszukuje folder (z podfolderami) i odnajduje brakujące pliki po nazwie i zawartości.",
     "Wskaż plik": "Wybierz ręcznie nowe położenie zaznaczonego pliku. Inne brakujące pliki z tego folderu odnajdą się same.",
@@ -351,9 +415,11 @@ TIPS: dict[str, str] = {
                         "0,5 s powrotu (od miejsca głowicy).",
     "Animacja wejścia": "Gotowa animacja na początku klipu (np. wyskok, wjazd z boku, maszyna do pisania). "
                         "Dopasowuje się sama do długości klipu.",
-    "Czas animacji wejścia": "Jak długo trwa animacja wejścia (sekundy).",
+    "Czas animacji wejścia": "Jak długo trwa animacja wejścia – sekundy, strzałka zmienia o 1 klatkę. Długość "
+                             "zmienisz też uchwytem strefy na osi czasu.",
     "Animacja wyjścia": "Gotowa animacja na końcu klipu – ta sama co wejście, odtworzona od końca.",
-    "Czas animacji wyjścia": "Jak długo trwa animacja wyjścia (sekundy).",
+    "Czas animacji wyjścia": "Jak długo trwa animacja wyjścia – sekundy, strzałka zmienia o 1 klatkę. Długość "
+                             "zmienisz też uchwytem strefy na osi czasu.",
     "Animacja w trakcie": "Animacja przez cały czas trwania klipu: potrząśnięcie albo migotanie neonu.",
     "Prędkość klipu": "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek "
                       "zostaje w miejscu, zmienia się długość klipu na osi.",
@@ -496,6 +562,13 @@ TIPS.update({
                               "najbliższy tłu w nagraniu.",
     "Zielone tło": "Ustawia kolor klucza na typowe zielone płótno (green screen).",
     "Niebieskie tło": "Ustawia kolor klucza na typowe niebieskie płótno (blue screen).",
+    # etap 21 – pipeta na podglądzie
+    "Pobierz kolor tła z podglądu": "Pipeta: kliknij w tło na podglądzie – ten kolor zniknie. Liczy się obraz "
+                                    "samego klipu bez kluczowania (mediana 5×5 pikseli); przeciągnięcie zaznacza "
+                                    "obszar do uśrednienia. Esc albo prawy przycisk – anuluj.",
+    "Pobierz kolor z podglądu": "Pipeta: kliknij na podglądzie, aby pobrać kolor z kadru (mediana 5×5 pikseli); "
+                                "przeciągnięcie zaznacza obszar do uśrednienia. Esc albo prawy przycisk – anuluj.",
+    "Kolor cienia": "Kolor cienia pod klipem.",
 })
 
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości
@@ -537,7 +610,8 @@ def _clean_title(text: str) -> str:
 def tip_html(title: str, desc: str, shortcut: str = "") -> str:
     head = f"<b>{html.escape(title)}</b>"
     if shortcut:
-        head += f"&nbsp;&nbsp;<span style='color:#9a9aab'>{html.escape(shortcut)}</span>"
+        from studio_hd.ui.theme import current
+        head += f"&nbsp;&nbsp;<span style='color:{current().text_dim}'>{html.escape(shortcut)}</span>"
     if not desc:
         return head
     body = html.escape(desc)
@@ -633,3 +707,19 @@ def install_tips(app: QApplication) -> None:
     if _filter is None:
         _filter = _TipFilter(app)
         app.installEventFilter(_filter)
+
+# Poprawki 2.2, etap 19: fala dźwięku na osi
+TIPS.update({
+    "Fala dźwięku": "Jak rysować falę dźwięku na klipach osi czasu: od dolnej krawędzi klipu (lepiej widać głośne i "
+                    "ciche fragmenty) albo symetrycznie wokół środka.",
+    "Skala fali": "Liniowa – wysokość fali jak głośność; Decybele – ciche dźwięki są lepiej widoczne.",
+})
+
+# Poprawki 2.2, etap 18: prędkość podglądu
+TIPS.update({
+    "Prędkość odtwarzania": "Prędkość podglądu dla Spacji i przycisku Odtwórz (0,25×–10×) – do szybkiego przeglądania "
+                            "długich nagrań. Do 2× dźwięk gra z zachowaną wysokością, szybciej – bez dźwięku. Nie "
+                            "zmienia filmu ani eksportu. Skróty: Ctrl+Shift+. szybciej, Ctrl+Shift+, wolniej.",
+    "Szybsze odtwarzanie podglądu": "Następna prędkość podglądu z listy (do 10×).",
+    "Wolniejsze odtwarzanie podglądu": "Poprzednia prędkość podglądu z listy (od 0,25×).",
+})

@@ -2,15 +2,23 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QToolButton, QWidget
+from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QPainter
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMenu, QToolButton, QWidget
 
-from studio_hd.i18n import tr
+from studio_hd.i18n import language, tr
+from studio_hd.ui import theme as _theme
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
+from studio_hd.video.playback import RATES, nearest_rate, rate_label
 from studio_hd.video.timeline import ticks_to_timecode
 
 QUALITIES = [("Pełna", 1.0), ("½", 0.5), ("¼", 0.25)]
+PLAY_RATE_KEY = "video/play_rate"            # etap 18: pamiętana prędkość podglądu
+
+
+def play_rate(settings) -> float:
+    """Zapamiętana prędkość podglądu (najbliższa z ``RATES``; brak / zła wartość = 1×)."""
+    return nearest_rate(settings.value(PLAY_RATE_KEY, 1.0) if settings is not None else 1.0)
 
 
 class PreviewWidget(QWidget):
@@ -25,6 +33,7 @@ class PreviewWidget(QWidget):
         self.aspect = 16 / 9
         self.overlay = None                      # funkcja(painter) – uchwyty edycji klipów (PreviewEditor)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        _theme.notifier.changed.connect(self.update)
 
     def set_aspect(self, w: int, h: int) -> None:
         self.aspect = w / max(1, h)
@@ -42,7 +51,7 @@ class PreviewWidget(QWidget):
 
     def paintEvent(self, _e):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#101014"))
+        p.fillRect(self.rect(), QColor(_theme.current().preview_bg))
         r = self.frame_rect()
         p.fillRect(r, QColor("black"))
         if self.image is not None and not self.image.isNull():
@@ -87,6 +96,7 @@ class TransportBar(QWidget):
     go_start = Signal()
     go_end = Signal()
     quality_changed = Signal(float)
+    rate_changed = Signal(float)                 # etap 18: wybór z menu prędkości
     fullscreen = Signal()
 
     def __init__(self, parent=None):
@@ -95,9 +105,9 @@ class TransportBar(QWidget):
         lay.setContentsMargins(8, 4, 8, 4)
         lay.setSpacing(4)
         self.time_label = QLabel("00:00:00:00")
-        self.time_label.setStyleSheet("font-family: Consolas, monospace; font-size: 13px; color: #e7e7ee;")
+        self.time_label.setObjectName("TimeLabel")             # wygląd w theme.qss (etap 17)
         self.dur_label = QLabel("/ 00:00:00:00")
-        self.dur_label.setStyleSheet("font-family: Consolas, monospace; font-size: 12px; color: #9a9aab;")
+        self.dur_label.setObjectName("DurLabel")
         lay.addWidget(self.time_label)
         lay.addWidget(self.dur_label)
         lay.addStretch(1)
@@ -117,6 +127,28 @@ class TransportBar(QWidget):
         self.b_fwd = btn("step_fwd", "Następna klatka", lambda: self.step.emit(1))
         self.b_end = btn("to_end", "Na koniec", self.go_end.emit)
         lay.addStretch(1)
+        # etap 18: prędkość podglądu (Spacja / Odtwórz) – „1×” z menu RATES
+        self.rate = 1.0
+        self.b_rate = QToolButton()
+        self.b_rate.setObjectName("RateBtn")
+        self.b_rate.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.b_rate.setAutoRaise(True)
+        set_tip(self.b_rate, "Prędkość odtwarzania")
+        self.rate_menu = QMenu(self.b_rate)
+        self.rate_group = QActionGroup(self.rate_menu)
+        self.rate_actions: dict[float, QAction] = {}
+        for r in RATES:
+            a = QAction(self.rate_menu)
+            a.setCheckable(True)
+            a.setData(r)
+            a.triggered.connect(lambda _on=False, r=r: self.rate_changed.emit(r))
+            self.rate_group.addAction(a)
+            self.rate_menu.addAction(a)
+            self.rate_actions[r] = a
+        self.rate_menu.aboutToShow.connect(self._label_rates)
+        self.b_rate.setMenu(self.rate_menu)
+        lay.addWidget(self.b_rate)
+        self.set_rate(1.0)
         self.quality = QComboBox()
         for label, v in QUALITIES:
             self.quality.addItem(tr(label), v)
@@ -125,6 +157,19 @@ class TransportBar(QWidget):
         self.quality.currentIndexChanged.connect(lambda i: self.quality_changed.emit(self.quality.itemData(i)))
         lay.addWidget(self.quality)
         self.b_full = btn("fullscreen", "Pełny ekran", self.fullscreen.emit)
+
+    def _label_rates(self) -> None:
+        comma = language() == "pl"
+        for r, a in self.rate_actions.items():
+            a.setText(rate_label(r, comma) + ("   " + tr("(normalna)") if r == 1.0 else ""))
+
+    def set_rate(self, rate: float) -> None:
+        """Pokazuje wybraną prędkość (bez sygnału); ≠ 1× – wyróżniona kolorem akcentu."""
+        self.rate = nearest_rate(rate)
+        self.b_rate.setText(rate_label(self.rate, language() == "pl"))
+        self.rate_actions[self.rate].setChecked(True)
+        self._label_rates()
+        _theme.set_role(self.b_rate, "RateBtn" if self.rate == 1.0 else "RateBtnOn")
 
     def set_playing(self, playing: bool) -> None:
         self.b_play.setIcon(icon("pause" if playing else "play"))

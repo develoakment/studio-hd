@@ -64,7 +64,7 @@ class CrashDialog(QDialog):
         lay.addWidget(logs)
         hint = QLabel(tr("Zgłaszając problem, dołącz kod błędu i raport (przycisk „Kopiuj raport”)."))
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #9a9aab;")
+        hint.setObjectName("Dim")
         lay.addWidget(hint)
 
         self.details = QPlainTextEdit(report)
