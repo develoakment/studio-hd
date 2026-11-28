@@ -2,6 +2,14 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## (w przygotowaniu)
+
+- **Domyślna animacja nowych napisów** (Tryb Wideo): we Właściwościach → Animacja przy Wejściu i Wyjściu przycisk
+  „Ustaw jako domyślną” zapamiętuje bieżącą animację razem z czasem trwania. Dostaje ją każdy nowy napis – Ctrl+T,
+  T / G scenariusza, wklejony tekst, nowe bloki z okna Scenariusz (Tytuły zostają z własnymi animacjami). Już wstawione
+  napisy się nie zmieniają. „Brak” + „Ustaw jako domyślną” czyści domyślną; podgląd i zmiana także w Ustawieniach →
+  Tryb Wideo → Nowe napisy.
+
 ## 2.2.1 – 2026-11-28
 
 - **Scenariusz** (Tryb Wideo): napisy do opowiadania historii wstawiasz jednym klawiszem w miejscu głowicy – **T**

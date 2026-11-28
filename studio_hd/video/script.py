@@ -222,7 +222,7 @@ def _room(track: Track, t: int, dur: int, fr: int, trim: bool) -> int | None:
 
 
 def insert_line(seq: Sequence, t: int, sid: str | None = None, duration: int | None = None,
-                text: str = PLACEHOLDER) -> Clip:
+                text: str = PLACEHOLDER, anims: dict | None = None) -> Clip:
     """Nowy napis scenariusza w chwili ``t`` na ścieżce napisów (najwyższa z napisami scenariusza; brak miejsca /
     brak ścieżki – nowa „Napisy” na wierzchu). Napis scenariusza trwający w ``t`` jest skracany do ``t``."""
     st = style(seq, sid)
@@ -246,6 +246,9 @@ def insert_line(seq: Sequence, t: int, sid: str | None = None, duration: int | N
     data = make_element(seq, st, text)
     c = Clip(new_uid(), "", t, 0, end - t, "element", "", _name(text),
              props={"element": data, "script": {"style": st["id"]}, "rect": place(seq, st, data["w"], data["h"])})
+    if anims:                                  # domyślne animacje nowych napisów (Ustawienia → Tryb Wideo)
+        from studio_hd.video.presets import apply_anims
+        apply_anims(c, anims)
     track.clips.append(c)
     return c
 
@@ -416,7 +419,7 @@ def plan(seq: Sequence, mapping: list[str], blocks: list[Block], plain_label: st
 
 
 def apply(seq: Sequence, pool: MediaPool | None, mapping: list[str], blocks: list[Block], add_new: bool = True,
-          plain_label: str = PLAIN) -> Plan:
+          plain_label: str = PLAIN, anims: dict | None = None) -> Plan:
     """Zapisuje tekst Scenariusza w sekwencji (wywołujący – w jednym ``doc.edit``). Zwraca ``plan`` wykonanych zmian.
 
     Nowe bloki (numery spoza mapy) – z ``add_new`` jako napisy scenariusza jeden za drugim po ostatnim napisie."""
@@ -441,7 +444,7 @@ def apply(seq: Sequence, pool: MediaPool | None, mapping: list[str], blocks: lis
         dur = s_to_ticks(SCRIPT_DURATION_S)
         for b in p.new:
             st = style_by_name(seq, b.style) if b.style else None
-            c = insert_line(seq, t, st["id"] if st else None, dur, b.text)
+            c = insert_line(seq, t, st["id"] if st else None, dur, b.text, anims)
             t = c.end
     else:
         p.new = []

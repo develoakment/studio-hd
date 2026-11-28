@@ -2183,5 +2183,19 @@
   "usunięte z osi: {nums}": "removed from the timeline: {nums}",
   "zmienione: {n}": "changed: {n}",
   "Śledź głowicę": "Follow playhead",
-  "— (zwykły napis)": "— (regular text)"
+  "— (zwykły napis)": "— (regular text)",
+  "Ustaw jako domyślną": "Set as default",
+  "Domyślna dla nowych napisów: brak": "Default for new captions: none",
+  "Domyślna dla nowych napisów: {name} · {s} s": "Default for new captions: {name} · {s} s",
+  "Domyślna animacja nowych napisów zapisana.": "Default animation for new captions saved.",
+  "Nowe napisy bez domyślnej animacji.": "New captions have no default animation.",
+  "Nowe napisy": "New captions",
+  "jak w animacji": "animation's own",
+  "Dostaje ją każdy nowy napis: Ctrl+T, T / G scenariusza, wklejony tekst. Ustawisz ją też we Właściwościach → Animacja przyciskiem „Ustaw jako domyślną”.": "Every new caption gets it: Ctrl+T, script T / G, pasted text. You can also set it in Properties → Animation with the “Set as default” button.",
+  "Domyślna animacja wejścia": "Default entrance animation",
+  "Domyślna animacja wyjścia": "Default exit animation",
+  "Czas domyślnej animacji": "Default animation duration",
+  "Animacja wejścia, którą dostaje każdy nowy napis (Ctrl+T, T / G scenariusza, wklejony tekst). „Brak” – nowe napisy bez animacji wejścia. Już wstawione napisy się nie zmieniają.": "The entrance animation every new caption gets (Ctrl+T, script T / G, pasted text). “None” – new captions have no entrance animation. Captions already placed do not change.",
+  "Animacja wyjścia, którą dostaje każdy nowy napis (Ctrl+T, T / G scenariusza, wklejony tekst). „Brak” – nowe napisy bez animacji wyjścia. Już wstawione napisy się nie zmieniają.": "The exit animation every new caption gets (Ctrl+T, script T / G, pasted text). “None” – new captions have no exit animation. Captions already placed do not change.",
+  "Czas trwania domyślnej animacji. „Jak w animacji” – długość wybranego presetu. Krótki napis przycina animacje do swojej długości.": "Duration of the default animation. “Animation's own” – the length of the chosen preset. A short caption trims the animations to its length."
 }

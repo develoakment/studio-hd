@@ -29,6 +29,7 @@ def _defaults() -> dict:
         "video/keymap": DEFAULT_SCHEME, "video/trans_dur": 0.5, "video/normalize": "1", "video/limit_mb": 0,
         "video/wave_style": "bottom", "video/wave_scale": "linear",          # etap 19
         "video/play_rate": 1.0,                                              # etap 18
+        "video/anim_in": "", "video/anim_in_dur": 0, "video/anim_out": "", "video/anim_out_dur": 0,  # nowe napisy
         "video/proxy_mode": None, "video/proxy_cache_gb": None,     # None = wartość domyślna z proxy_jobs
     }
 
@@ -411,6 +412,31 @@ class VideoPage(SettingsPage):
         set_tip(self.wave_scale, "Skala fali")
         ft.addRow(tr("Skala fali"), self.wave_scale)
         ft.addRow(_hint(tr("Decybele: ciche fragmenty są lepiej widoczne (zakres 48 dB).")))
+        from studio_hd.video.presets import PRESETS, presets_for
+        fa = self.group(tr("Nowe napisy"))               # domyślna animacja wejścia / wyjścia nowych napisów
+        self.anim: dict[str, QComboBox] = {}
+        self.anim_dur: dict[str, QDoubleSpinBox] = {}
+        for kind, label in (("in", "Animacja wejścia"), ("out", "Animacja wyjścia")):
+            combo = QComboBox()
+            combo.addItem(tr("Brak"), "")
+            for pid in presets_for(kind):
+                combo.addItem(tr(PRESETS[pid].label), pid)
+            set_tip(combo, "Domyślna animacja wejścia" if kind == "in" else "Domyślna animacja wyjścia")
+            dur = QDoubleSpinBox()
+            dur.setRange(0.0, 10.0)
+            dur.setSingleStep(0.1)
+            dur.setDecimals(2)
+            dur.setSuffix(" s")
+            dur.setSpecialValueText(tr("jak w animacji"))
+            set_tip(dur, "Czas domyślnej animacji")
+            combo.currentIndexChanged.connect(lambda _i, c=combo, d=dur: d.setEnabled(bool(c.currentData())))
+            row = QHBoxLayout()
+            row.addWidget(combo, 1)
+            row.addWidget(dur)
+            fa.addRow(tr(label), row)
+            self.anim[kind], self.anim_dur[kind] = combo, dur
+        fa.addRow(_hint(tr("Dostaje ją każdy nowy napis: Ctrl+T, T / G scenariusza, wklejony tekst. Ustawisz ją "
+                           "też we Właściwościach → Animacja przyciskiem „Ustaw jako domyślną”.")))
         f2 = self.group(tr("Eksport"))
         self.normalize = QCheckBox(tr("Normalizuj głośność (−14 LUFS)"))
         set_tip(self.normalize, "Normalizuj głośność (−14 LUFS)")
@@ -423,7 +449,8 @@ class VideoPage(SettingsPage):
         set_tip(self.limit, "Limit rozmiaru pliku wideo")
         f2.addRow(tr("Limit rozmiaru pliku"), self.limit)
         f2.addRow(_hint(tr("Domyślne wartości okna eksportu – można je zmienić przy każdym eksporcie.")))
-        self.watch(self.scheme, self.trans_dur, self.wave_style, self.wave_scale, self.normalize, self.limit)
+        self.watch(self.scheme, self.trans_dur, self.wave_style, self.wave_scale, self.normalize, self.limit,
+                   *self.anim.values(), *self.anim_dur.values())
 
     def load(self, s) -> None:
         from studio_hd.ui.video.keymap import DEFAULT_SCHEME
@@ -437,6 +464,16 @@ class VideoPage(SettingsPage):
             self.trans_dur.setValue(0.5)
         self.normalize.setChecked(str(s.value("video/normalize", "1")) not in ("0", "false", "False"))
         self.limit.setValue(int(float(s.value("video/limit_mb", 0) or 0)))
+        from studio_hd.ui.video.visuals import default_anim
+        for kind, combo in self.anim.items():
+            d = default_anim(s, kind)
+            _combo_set(combo, d[0] if d else "")
+            try:
+                sec = float(s.value(f"video/anim_{kind}_dur", 0) or 0) if d else 0.0
+            except (TypeError, ValueError):
+                sec = 0.0
+            self.anim_dur[kind].setValue(sec)
+            self.anim_dur[kind].setEnabled(bool(d))
 
     def save(self, s) -> None:
         s.setValue("video/keymap", self.scheme.currentData())
@@ -445,6 +482,9 @@ class VideoPage(SettingsPage):
         s.setValue("video/wave_scale", self.wave_scale.currentData())
         s.setValue("video/normalize", "1" if self.normalize.isChecked() else "0")
         s.setValue("video/limit_mb", self.limit.value())
+        from studio_hd.ui.video.visuals import set_default_anim
+        for kind, combo in self.anim.items():
+            set_default_anim(s, kind, combo.currentData(), self.anim_dur[kind].value())
 
 
 # ---------------------------------------------------------------- Podgląd i sprzęt (etap 10)

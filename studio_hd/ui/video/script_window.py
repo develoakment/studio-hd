@@ -321,10 +321,11 @@ class ScriptWindow(QDialog):
                                                     "napisy za ostatnim?").format(n=len(p.new)))
         if p.changes == 0 or (not add_new and p.changes == len(p.new)):
             return False
+        anims = self.ws.default_anims() if add_new and p.new else None
         self._applying = True
         try:
             res = self.doc.edit(tr("Scenariusz"), lambda: SC.apply(self.seq, self.doc.pool, self.mapping, blocks,
-                                                                   bool(add_new), plain_label()))
+                                                                   bool(add_new), plain_label(), anims))
         finally:
             self._applying = False
         self.reload(force=True)
