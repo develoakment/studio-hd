@@ -52,8 +52,11 @@ def layout_icon(layout: dict, w: int = 220) -> QIcon:
 class LayoutsGallery(QWidget):
     apply_requested = Signal(dict, str)  # layout, mode: "new" | "replace" | "add"
 
-    def __init__(self, parent=None, compact: bool = True):
+    def __init__(self, parent=None, compact: bool = True, hint_text: str | None = None, menu_label: str | None = None):
+        """``hint_text`` – własny opis nad listą; ``menu_label`` – menu kontekstowe z jedną pozycją (tryb „new”) zamiast
+        trzech (okno „Nowa grafika”: każdy wybór to nowy artboard)."""
         super().__init__(parent)
+        self.menu_label = menu_label
         self.setObjectName("Panel")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 6)
@@ -65,7 +68,7 @@ class LayoutsGallery(QWidget):
         self.filter.addItem(tr("Moje layouty"), "mine")
         self.filter.currentIndexChanged.connect(lambda _i: self.refresh())
         lay.addWidget(self.filter)
-        lay.addWidget(hint(tr("Dwuklik = zastosuj do bieżącego artboardu. Prawy przycisk – więcej opcji.")))
+        lay.addWidget(hint(hint_text or tr("Dwuklik = zastosuj do bieżącego artboardu. Prawy przycisk – więcej opcji.")))
         self.list = QListWidget()
         self.list.setViewMode(QListView.ViewMode.IconMode)
         size = 110 if compact else 170
@@ -106,6 +109,10 @@ class LayoutsGallery(QWidget):
             li.setToolTip(f"{tr(lt['name'])}\n{tr(f.name)} {f.w}×{f.h}\n{tr(lt.get('description', ''))}")
             self.list.addItem(li)
 
+    def current_layout(self) -> dict | None:
+        li = self.list.currentItem()
+        return self._layouts[li.data(Qt.ItemDataRole.UserRole)] if li is not None else None
+
     def _emit(self, li: QListWidgetItem, mode: str) -> None:
         self.apply_requested.emit(self._layouts[li.data(Qt.ItemDataRole.UserRole)], mode)
 
@@ -115,9 +122,12 @@ class LayoutsGallery(QWidget):
             return
         lt = self._layouts[li.data(Qt.ItemDataRole.UserRole)]
         m = QMenu(self)
-        m.addAction(icon("layout"), tr("Zastąp bieżący artboard"), lambda: self._emit(li, "replace"))
-        m.addAction(icon("plus"), tr("Dodaj elementy do artboardu"), lambda: self._emit(li, "add"))
-        m.addAction(icon("new"), tr("Nowy projekt z layoutu"), lambda: self._emit(li, "new"))
+        if self.menu_label:
+            m.addAction(icon("plus"), self.menu_label, lambda: self._emit(li, "new"))
+        else:
+            m.addAction(icon("layout"), tr("Zastąp bieżący artboard"), lambda: self._emit(li, "replace"))
+            m.addAction(icon("plus"), tr("Dodaj elementy do artboardu"), lambda: self._emit(li, "add"))
+            m.addAction(icon("new"), tr("Nowy projekt z layoutu"), lambda: self._emit(li, "new"))
         if not lt.get("builtin"):
             m.addSeparator()
             m.addAction(icon("trash", "#ff6b6b"), tr("Usuń layout"), lambda: self._delete(lt))

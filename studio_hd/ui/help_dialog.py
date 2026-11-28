@@ -33,7 +33,9 @@ FIRST_STEPS = [
                           "trafiają wtedy do biblioteki same (gdy OBS skończy zapis), a pliki usunięte z dysku znikają "
                           "z biblioteki. Listę folderów zmienisz w Ustawieniach → Biblioteka."),
     ("Odtwarzanie", "{play} – odtwórz / pauza, J / K / L – do tyłu / stop / do przodu (kolejne L przyspiesza), "
-                    "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę."),
+                    "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę (także "
+                    "za koniec projektu). Prędkość podglądu 0,25×–10× – przycisk „1×” pod podglądem albo "
+                    "{play_faster} / {play_slower}."),
     ("Cięcie", "{split} dzieli klip w miejscu głowicy, {delete} usuwa klip, {ripple_delete} usuwa i zamyka lukę. "
                "Krawędzie klipu przeciągnij myszą, aby go przyciąć; {snapping} włącza przyciąganie."),
     ("Kopiuj i wklej", "{copy} / {cut} kopiuje / wycina zaznaczone klipy, {paste} wkleja je w miejscu głowicy (zajęte "
@@ -44,7 +46,8 @@ FIRST_STEPS = [
                                   "„Efekty” – przeciągnij kafelek na cięcie albo na klip. Ustawienia klipu otworzysz "
                                   "dwuklikiem na nim (panel „Właściwości”)."),
     ("Właściwości klipu", "Dwuklik na klipie otwiera Właściwości z zakładkami jak w Filmorze: Tekst (napisy), Wideo "
-                          "(skala, położenie, kadr, wygląd), Efekty (też kluczowanie koloru – green screen), Dźwięk, "
+                          "(skala, położenie, kadr, wygląd), Efekty (też kluczowanie koloru – green screen; kolor tła "
+                          "pobierzesz pipetą z podglądu), Dźwięk, "
                           "Kolor, Animacja i Prędkość. Dwuklik na dźwięku otwiera od razu zakładkę Dźwięk. Zmiany "
                           "widać na żywo; „Resetuj” przywraca domyślne wartości bieżącej zakładki, „OK” wraca do "
                           "biblioteki."),

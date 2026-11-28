@@ -259,6 +259,7 @@ QFrame#ThemeTile:hover {{ border-color: {border}; }}
 QFrame#ThemeTile[selected="true"] {{ border-color: {accent}; background: {soft}; }}
 QToolButton#RateBtn {{ font-weight: 600; padding: 2px 6px; min-width: 34px; }}
 QToolButton#RateBtnOn {{ font-weight: 700; color: {accent}; padding: 2px 6px; min-width: 34px; }}
+QFrame#Card[selected="true"] {{ border: 2px solid {accent}; background: {soft}; }}
 """ + t.extra
 
 

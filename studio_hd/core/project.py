@@ -76,6 +76,17 @@ class Project:
     def master(self) -> ArtboardScene:
         return next((s for s in self.scenes if s.is_master), self.scenes[0])
 
+    def unique_scene_name(self, base: str) -> str:
+        """Nazwa artboardu bez powtórek: „Miniatura YouTube”, „Miniatura YouTube 2”, „… 3” (etap 23)."""
+        base = base.strip() or "Grafika"
+        names = {s.name.casefold() for s in self.scenes}
+        if base.casefold() not in names:
+            return base
+        n = 2
+        while f"{base} {n}".casefold() in names:
+            n += 1
+        return f"{base} {n}"
+
     def add_scene(self, data: dict) -> ArtboardScene:
         sc = ArtboardScene(data)
         self.scenes.append(sc)

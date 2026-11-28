@@ -100,7 +100,16 @@ TIPS: dict[str, str] = {
     # --- formaty i layouty
     "Generuj warianty formatów": "Automatycznie tworzy wersje dla innych platform (rolka, post, story…) "
                                  "na podstawie sekcji i ról elementów.",
-    "Dodaj wariant formatu": "Tworzy wariant projektu w innym formacie (YouTube, rolka, post…).",
+    "Nowa grafika": "Dodaje grafikę do projektu: pustą w wybranym formacie, wariant przeliczony z Mastera, kopię "
+                    "bieżącej albo grafikę z layoutu.",
+    "Format grafiki": "Rozmiar i proporcje grafiki dla wybranej platformy.",
+    "Szerokość własnego formatu": "Szerokość grafiki w pikselach (własny rozmiar).",
+    "Wysokość własnego formatu": "Wysokość grafiki w pikselach (własny rozmiar).",
+    "Utwórz grafikę w tym rozmiarze": "Tworzy projekt z grafiką o podanym własnym rozmiarze.",
+    "Nazwa nowej grafiki": "Nazwa zakładki nowej grafiki. Domyślnie nazwa formatu (bez powtórek).",
+    "Kolor tła nowej grafiki": "Kolor tła pustej grafiki (domyślnie biały).",
+    "Nazwa kopii": "Nazwa zakładki kopii bieżącej grafiki.",
+    "Dodaj grafikę do projektu": "Dodaje grafikę wybraną na bieżącej karcie i przechodzi na jej zakładkę.",
     "Przelicz wariant z Mastera": "Układa bieżący wariant od nowa na podstawie Mastera "
                                   "(ręczne poprawki w tym wariancie zostaną zastąpione).",
     "Przelicz z Mastera": "Układa bieżący wariant od nowa na podstawie Mastera "

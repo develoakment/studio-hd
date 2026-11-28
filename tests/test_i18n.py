@@ -177,6 +177,13 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     from studio_hd.core.folder_sync import SyncReport
     dialogs.append(SyncFolderDialog(str(tmp_path), ["Nagrania"], w))                        # etap 22
     dialogs.append(SyncFolderDialog(str(tmp_path), [], w, edit=True))
+    w.set_mode("graphics")                                                                  # etap 23
+    nd = w.new_artboard(run=False)
+    for key in ("blank", "variants", "duplicate", "layout"):
+        nd.set_mode(key)
+        nd.grab()
+    nd.formats.cw.setValue(777)
+    dialogs.append(nd)
     report_text(SyncReport("x", added=[1], changed=[2], removed=[3], failed=[("a", "b")]), "x")
     for d in dialogs:
         if d is not None:

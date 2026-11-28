@@ -74,6 +74,12 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   z przyciskami Dodaj folder… / Zmień… / Usuń z listy… (pyta, czy pliki zostają w bibliotece) / Synchronizuj teraz /
   Synchronizuj od nowa / Otwórz w Eksploratorze. Kolekcja folderu synchronizowanego ma w bibliotece znaczek ze
   strzałkami i pozycję „Synchronizuj teraz” (menu kolekcji w Grafice, prawy przycisk na kategorii w Trybie Wideo).
+- Grafika: **„+” obok zakładek otwiera okno „Nowa grafika”** z wyborem, zamiast zawsze przeliczać Mastera:
+  **Pusta** (siatka formatów jak w oknie powitalnym albo własny rozmiar, nazwa i kolor tła – domyślnie biały),
+  **Wariant z Mastera** (dotychczasowe przeliczenie na wybrane formaty; istniejący wariant jest przeliczany),
+  **Kopia bieżącej** (z podglądem i nazwą) i **Z layoutu** (szablon z galerii jako nowa grafika). Domyślnie zaznaczony
+  jest format bieżącej grafiki, nazwy nie powtarzają się („Miniatura YouTube 2”), dwuklik na formacie / layoucie od
+  razu tworzy grafikę, a okno pamięta ostatnią kartę. To samo okno: menu Formaty → „Nowa grafika…” i menu zakładki.
 
 ## 2.1.1 – 2026-11-27
 
