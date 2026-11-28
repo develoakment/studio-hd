@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## (w przygotowaniu)
+## 2.2.2 – 2026-11-28
 
 - **Domyślna animacja nowych napisów** (Tryb Wideo): we Właściwościach → Animacja przy Wejściu i Wyjściu przycisk
   „Ustaw jako domyślną” zapamiętuje bieżącą animację razem z czasem trwania. Dostaje ją każdy nowy napis – Ctrl+T,
