@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.2.0 – (w przygotowaniu)
+## 2.2.0 – 2026-11-28
 
 - Nowe okno **Ustawień** (Plik → Ustawienia…) w układzie jak w OBS: kategorie z ikonami po lewej (Ogólne, Wygląd,
   Grafika, Tryb Wideo, Podgląd i sprzęt, Biblioteka, Zaawansowane), po prawej grupy ustawień, na dole OK / Anuluj /
