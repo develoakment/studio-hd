@@ -184,6 +184,8 @@ def is_crash_exit(returncode: int, has_report: bool, has_fault: bool, phase: str
         return False
     if returncode == 1 and not has_report and not has_fault and phase in ("running", "clean"):
         return False  # działający program zamknięty z zewnątrz (menedżer zadań, taskkill)
+    if phase == "clean" and not has_report:
+        return False  # padł dopiero przy zwalnianiu bibliotek po poprawnym zamknięciu – nic nie przepadło
     return True
 
 
