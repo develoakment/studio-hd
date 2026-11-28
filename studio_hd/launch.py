@@ -34,7 +34,11 @@ def main() -> None:
 def _exit(rc: int) -> None:
     """Koniec procesu z Qt. W wersji spakowanej bez sprzątania interpretera: po użyciu Media Foundation
     (koder h264_mf) zwalnianie Pythona przez PyInstaller kończyło się naruszeniem pamięci (0xC0000005), a nadzorca
-    pokazywał wtedy okno awarii mimo poprawnego zamknięcia. Logi są już zamknięte (``RunContext.finish``)."""
+    pokazywał wtedy okno awarii mimo poprawnego zamknięcia. Logi są już zamknięte (``RunContext.finish``).
+
+    Na Windows ``TerminateProcess`` zamiast ``os._exit``: ``os._exit`` woła ``ExitProcess``, które nadal uruchamia
+    ``DLL_PROCESS_DETACH`` i statyczne destruktory Qt – tam padało 2.2.1 po samym zamknięciu okna powitalnego
+    („QThreadStorage: entry … destroyed before end of thread”, potem 0xC0000005)."""
     if getattr(sys, "frozen", False):
         import logging
         logging.shutdown()
@@ -43,7 +47,17 @@ def _exit(rc: int) -> None:
                 f.flush()
             except Exception:  # noqa: BLE001 - brak konsoli w programie okienkowym
                 pass
-        os._exit(rc if isinstance(rc, int) else 1)
+        code = rc if isinstance(rc, int) else 1
+        if os.name == "nt":
+            try:
+                import ctypes
+                k32 = ctypes.windll.kernel32
+                k32.GetCurrentProcess.restype = ctypes.c_void_p
+                k32.TerminateProcess.argtypes = (ctypes.c_void_p, ctypes.c_uint)
+                k32.TerminateProcess(k32.GetCurrentProcess(), code & 0xFFFFFFFF)
+            except Exception:  # noqa: BLE001 - awaryjnie zwykłe os._exit
+                pass
+        os._exit(code)
     sys.exit(rc)
 
 

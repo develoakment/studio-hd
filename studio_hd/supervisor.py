@@ -64,6 +64,12 @@ def run(args: list[str]) -> int | None:
             return 130
         crash = diag.analyze_run(run_id, rc)
         if crash is None:
+            if rc and diag.read_json(diag.run_dir(run_id) / "state.json").get("phase") == "clean":
+                diag.setup_logging(run_id)
+                log.warning("Nadzorca: błąd %s po poprawnym zamknięciu (przy zwalnianiu bibliotek) – pominięty",
+                            diag.native_code(rc)[0])
+                logging.shutdown()
+                return 0
             return rc
         diag.run_dir(run_id)
         diag.setup_logging(run_id)

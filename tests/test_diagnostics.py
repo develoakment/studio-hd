@@ -32,6 +32,9 @@ def test_native_codes_and_exit_classification():
     assert diag.is_crash_exit(1, False, False, "startup")      # padł przy uruchamianiu
     assert not diag.is_crash_exit(0xC000013A, False, False, "running")
     assert diag.is_crash_exit(diag.EXIT_STARTUP_FAILED, True, False, "failed")
+    # 2.2.1: naruszenie pamięci dopiero przy zwalnianiu bibliotek po poprawnym zamknięciu – bez okna awarii
+    assert not diag.is_crash_exit(0xC0000005, False, False, "clean")
+    assert diag.is_crash_exit(0xC0000005, True, False, "clean")
 
 
 def test_run_context_clean_and_crashed():

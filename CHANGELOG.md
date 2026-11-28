@@ -2,6 +2,13 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.3 – 2026-11-28
+
+- **Poprawka:** po zamknięciu programu (np. samego okna powitalnego) pojawiało się okno awarii
+  `SHD-N-C0000005` (naruszenie pamięci), choć wszystko zostało zapisane. Błąd powstawał przy zwalnianiu bibliotek Qt
+  już po poprawnym zakończeniu – program kończy się teraz z pominięciem tego kroku, a nadzorca nie zgłasza awarii,
+  która wystąpiła dopiero po poprawnym zamknięciu (zostaje tylko wpis w logu).
+
 ## 2.2.2 – 2026-11-28
 
 - **Domyślna animacja nowych napisów** (Tryb Wideo): we Właściwościach → Animacja przy Wejściu i Wyjściu przycisk
