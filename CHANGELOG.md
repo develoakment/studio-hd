@@ -2,6 +2,16 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.4 – 2026-11-29
+
+- **Poprawka:** panele Trybu Grafika (Assety, Edycja, Warstwy) znikały w każdym nowym projekcie i trzeba było je
+  włączać od nowa. Wybór z menu Widok (albo krzyżykiem na panelu) jest teraz zapamiętywany jako ustawienie
+  i przywracany przy nowym projekcie, przy otwarciu okna i po powrocie z Trybu Wideo.
+- **Short jako nowy projekt:** po utworzeniu Shorta (z highlightu albo szablonem pionowym) pierwszy zapis idzie przez
+  „Zapisz jako” z podpowiedzią „<nazwa> – Shorts.shd” obok oryginału – pierwotny projekt zostaje bez zmian.
+- **Usuwanie jednego punktu zakresu** (Tryb Wideo): „Usuń początek zakresu” (Alt+I) i „Usuń koniec zakresu” (Alt+O)
+  w obu schematach skrótów i w menu sekwencji – drugi punkt zakresu zostaje na miejscu.
+
 ## 2.2.3 – 2026-11-28
 
 - **Poprawka:** po zamknięciu programu (np. samego okna powitalnego) pojawiało się okno awarii

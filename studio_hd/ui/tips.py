@@ -265,6 +265,8 @@ TIPS: dict[str, str] = {
     "Poprzedni znacznik": "Przenosi głowicę do poprzedniego znacznika.",
     "Początek zakresu": "Ustawia początek zakresu (np. fragment do eksportu) w miejscu głowicy.",
     "Koniec zakresu": "Ustawia koniec zakresu w miejscu głowicy.",
+    "Usuń początek zakresu": "Usuwa tylko początek zakresu – koniec zostaje na miejscu.",
+    "Usuń koniec zakresu": "Usuwa tylko koniec zakresu – początek zostaje na miejscu.",
     "Wyczyść zakres": "Usuwa zaznaczony zakres początek–koniec.",
     "Odtwarzaj do tyłu (J)": "Odtwarza wstecz; kolejne naciśnięcia przyspieszają (2×, 4×, 8×).",
     "Zatrzymaj (K)": "Zatrzymuje odtwarzanie.",

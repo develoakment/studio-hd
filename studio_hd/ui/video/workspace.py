@@ -486,6 +486,8 @@ class VideoWorkspace(QWidget):
         V("prev_marker", lambda: self.jump_marker(-1))
         V("mark_in", lambda: self.set_range_point(0), "in_point")
         V("mark_out", lambda: self.set_range_point(1), "out_point")
+        V("clear_in", lambda: self.clear_range_point(0))
+        V("clear_out", lambda: self.clear_range_point(1))
         V("clear_range", self.clear_range)
         V("shuttle_back", lambda: self.player and self.player.shuttle(-1))
         V("shuttle_stop", lambda: self.player and self.player.shuttle(0))
@@ -636,7 +638,8 @@ class VideoWorkspace(QWidget):
         m.addSeparator()
         for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower", "play_faster", None, "split", "delete", "ripple_delete",
                     "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "highlight",
-                    "save_highlight", "next_marker", "prev_marker", "mark_in", "mark_out", "clear_range", None, "prev_edit", "next_edit",
+                    "save_highlight", "next_marker", "prev_marker", "mark_in", "mark_out", "clear_in", "clear_out", "clear_range", None,
+                    "prev_edit", "next_edit",
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addSeparator()
@@ -1926,6 +1929,16 @@ class VideoWorkspace(QWidget):
                 a = None
         self._store_range(a, b)
 
+    def clear_range_point(self, which: int) -> None:
+        """Usuwa tylko początek (0) albo tylko koniec (1) zakresu – drugi punkt zostaje."""
+        if self.seq:
+            a, b = self.seq.in_point, self.seq.out_point
+            if which == 0:
+                a = None
+            else:
+                b = None
+            self._store_range(a, b)
+
     def clear_range(self) -> None:
         if self.seq:
             self._store_range(None, None)
@@ -2276,12 +2289,20 @@ class VideoWorkspace(QWidget):
         self._add_doc(seq)
         self.set_current(len(self.project.sequences) - 1)
         self.sequences_changed.emit()
-        self.status.emit(tr("Utworzono sekwencję pionową: {name}").format(name=seq.name))
+        self.status.emit(tr("Utworzono sekwencję pionową: {name}").format(name=seq.name) + self._save_as_new())
 
     # ================================================================ highlighty i Shortsy seryjnie (etap 8)
     def _sequence_name(self, uid: str) -> str | None:
         s = next((x for x in self.project.sequences if x.uid == uid), None) if self.project else None
         return s.name if s is not None else None
+
+    def _save_as_new(self) -> str:
+        """Po utworzeniu Shorta zapis idzie do nowego pliku (Zapisz jako) – pierwotny projekt zostaje bez zmian.
+        Zwraca dopisek do komunikatu na pasku stanu."""
+        if not self.project or not self.project.path:
+            return ""
+        self.project.save_as_new = True
+        return " " + tr("Zapis utworzy nowy projekt – pierwotny plik zostaje bez zmian.")
 
     def toggle_highlight(self) -> None:
         """H – początek highlightu, drugie H – koniec (w trakcie odtwarzania, bez pauzy)."""
@@ -2422,11 +2443,11 @@ class VideoWorkspace(QWidget):
         self.project.mark_structure_dirty()
         if len(created) == 1:
             self.set_current(len(self.project.sequences) - 1)
-            self.status.emit(tr("Utworzono Shorta: {name}").format(name=created[0][1].name))
+            self.status.emit(tr("Utworzono Shorta: {name}").format(name=created[0][1].name) + self._save_as_new())
         else:
             self._fill_combo()
             self.status.emit(tr("Utworzono Shortsy: {n}. Wyeksportujesz je naraz: Wideo → Eksportuj Shortsy…").format(
-                n=len(created)))
+                n=len(created)) + self._save_as_new())
         self.sequences_changed.emit()
         self.dirty_changed.emit()
         return [sh for _u, sh in created]

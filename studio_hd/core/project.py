@@ -63,6 +63,9 @@ class Project:
         self.mode = mode if mode in MODES else "graphics"   # tryb, w którym projekt się otwiera (etap 13)
         self.media.sequence_source = lambda: self.sequences   # sekwencje zagnieżdżone (etap 9) – po uid
         self.sequence_stacks: list = []     # QUndoStack edytowanych sekwencji (rejestruje tryb Wideo)
+        # po utworzeniu Shorta pierwszy zapis idzie do nowego pliku – pierwotny projekt zostaje bez zmian
+        # (stan sesji, nie trafia do .shd; przeżywa autozapis)
+        self.save_as_new = False
         self.scenes: list[ArtboardScene] = []
         for d in artboards or [new_artboard_data("yt_thumb", master=True)]:
             self.scenes.append(ArtboardScene(d))
@@ -212,7 +215,8 @@ class Project:
 
     def autosave(self) -> None:
         self.save(str(self.autosave_path()), autosave=True)
-        meta = {"original": self.path or "", "name": self.name, "time": time.time()}
+        meta = {"original": self.path or "", "name": self.name, "time": time.time(),
+                "save_as_new": self.save_as_new}
         (autosave_dir() / f"{self.uid}.json").write_text(json.dumps(meta), encoding="utf-8")
 
     def clear_autosave(self) -> None:
