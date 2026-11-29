@@ -85,6 +85,27 @@ def test_mode_switch_hides_graphics(qapp, tmp_path, clip4):
     ws.close()
 
 
+def test_video_menu_grouped_with_show_all(qapp, tmp_path, clip4):
+    """Menu „Wideo” jest krótkie (podmenu z kategoriami), a „Pokaż wszystkie” na końcu ma pełną listę poleceń."""
+    w, ws, _aid = _video_window(tmp_path, clip4)
+    top = [a for a in w.video_menu.actions() if not a.isSeparator()]
+    assert len(top) <= 16
+    assert top[-1].text() == "Pokaż wszystkie" and top[-1].menu() is not None
+
+    def reach(menu):
+        out = set()
+        for a in menu.actions():
+            out |= reach(a.menu()) if a.menu() is not None else {a}
+        return out
+
+    full = reach(top[-1].menu())
+    grouped = set().union(*(reach(a.menu()) if a.menu() is not None else {a} for a in top[:-1]))
+    for aid, a in ws.actions_by_id.items():
+        if a in full:
+            assert a in grouped, aid                    # każde polecenie z pełnej listy jest też w kategoriach
+    ws.close()
+
+
 def test_insert_split_undo_markers_save(qapp, tmp_path, clip4):
     w, ws, aid = _video_window(tmp_path, clip4)
     clips = ws.insert_asset(aid, at=0)

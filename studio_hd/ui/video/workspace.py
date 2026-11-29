@@ -612,15 +612,83 @@ class VideoWorkspace(QWidget):
                     set_tip(btn, key)
 
     def fill_menu(self, m: QMenu) -> None:
-        """Menu „Wideo” w głównym oknie."""
+        """Menu „Wideo” w głównym oknie: pozycje pogrupowane w podmenu, a na końcu „Pokaż wszystkie” z pełną,
+        płaską listą (dawny układ menu)."""
         A = self.actions_by_id
-        for aid in ("export", "batch_export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
-            m.addSeparator() if aid is None else m.addAction(A[aid])
+
+        def sub(parent: QMenu, title: str, ic: str | None, ids) -> QMenu:
+            s = parent.addMenu(icon(ic), tr(title)) if ic else parent.addMenu(tr(title))
+            for aid in ids:
+                s.addSeparator() if aid is None else s.addAction(A[aid])
+            return s
+
+        m.addAction(A["export"])
+        sub(m, "Eksport", "export", ("export", "batch_export", "export_voice", None, "save_frame", "frame_to_thumb"))
+        m.addSeparator()
+        ins = sub(m, "Wstaw", "plus", ("add_text",))
+        ins.addMenu(self._shape_menu())
+        ins.addAction(A["add_transition"])
+        im = ins.addMenu(icon("film"), tr("Wstaw sekwencję"))
+        im.aboutToShow.connect(lambda im=im: self._fill_insert_menu(im))
+        self._add_script_menu(m)
+        m.addSeparator()
+        sub(m, "Klip", "scissors", ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "nudge_left",
+                                    "nudge_right", "toggle_clip", "select_all", None, "properties"))
+        sub(m, "Efekty", "freeze", ("freeze", "reverse", "zoom_region", "add_transition", "blur_bg"))
+        sub(m, "Dźwięk", "volume_off", ("mute_clip", "normalize_clip", "sync_audio", None, "unlink", "link"))
+        sub(m, "Shorts", "phone", ("vertical", "short_from_range", "batch_export"))
+        sub(m, "Znaczniki i zakres", "flag", ("marker", "next_marker", "prev_marker", None, "highlight",
+                                              "save_highlight", None, "mark_in", "mark_out", "clear_in", "clear_out",
+                                              "clear_range", None, "chapter", "chapters"))
+        m.addSeparator()
+        sub(m, "Odtwarzanie", "play", ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower",
+                                       "play_faster", None, "prev_edit", "next_edit", None, "fullscreen"))
+        tl = sub(m, "Oś czasu", "fit", ("zoom_in", "zoom_out", "zoom_fit", None, "snapping", "linking"))
+        tl.addSeparator()
+        self._add_new_track_menu(tl)
+        seq = m.addMenu(icon("film"), tr("Sekwencje"))
+        self._add_sequence_actions(seq)
+        seq.addSeparator()
+        for aid in ("nest", "unnest", "open_nested", "parent_seq"):
+            seq.addAction(A[aid])
+        m.addSeparator()
+        m.addAction(A["library"])
+        self._add_scheme_menu(m)
+        m.addSeparator()
+        self._fill_full_menu(m.addMenu(tr("Pokaż wszystkie")))
+
+    def _add_script_menu(self, m: QMenu) -> None:
+        A = self.actions_by_id
         sm = m.addMenu(icon("section"), tr("Scenariusz"))
         for aid in ("script", "script_styles", None, "script_line1", "script_line2"):
             sm.addSeparator() if aid is None else sm.addAction(A[aid])
         more = sm.addMenu(icon("text"), tr("Wstaw napis scenariusza"))
         more.aboutToShow.connect(lambda more=more: self._fill_script_menu(more))
+
+    def _add_sequence_actions(self, m: QMenu) -> None:
+        m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
+        m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
+        m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
+
+    def _add_new_track_menu(self, m: QMenu) -> None:
+        tm = m.addMenu(tr("Dodaj ścieżkę"))
+        tm.addAction(icon("layers"), tr("Ścieżka obrazu (na górze)"), lambda: self.insert_track(None, group="visual"))
+        tm.addAction(icon("music"), tr("Ścieżka dźwięku (na dole)"), lambda: self.insert_track(None, group="audio"))
+        m.addAction(icon("trash"), tr("Usuń puste ścieżki"), self.remove_empty_tracks)
+
+    def _add_scheme_menu(self, m: QMenu) -> None:
+        km = m.addMenu(tr("Schemat skrótów"))
+        for key, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
+            a = km.addAction(tr(label), lambda k=key: self.apply_scheme(k))
+            a.setCheckable(True)
+            km.aboutToShow.connect(lambda a=a, k=key: a.setChecked(self.scheme == k))
+
+    def _fill_full_menu(self, m: QMenu) -> None:
+        """Wszystkie polecenia Trybu Wideo na jednej liście (pozycja „Pokaż wszystkie”)."""
+        A = self.actions_by_id
+        for aid in ("export", "batch_export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
+            m.addSeparator() if aid is None else m.addAction(A[aid])
+        self._add_script_menu(m)
         m.addMenu(self._shape_menu())
         for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
                     "nudge_left", "nudge_right"):
@@ -635,9 +703,7 @@ class VideoWorkspace(QWidget):
         im = m.addMenu(icon("film"), tr("Wstaw sekwencję"))
         im.aboutToShow.connect(lambda im=im: self._fill_insert_menu(im))
         m.addSeparator()
-        m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
-        m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
-        m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
+        self._add_sequence_actions(m)
         m.addSeparator()
         for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower", "play_faster", None, "split", "delete", "ripple_delete",
                     "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "highlight",
@@ -646,15 +712,8 @@ class VideoWorkspace(QWidget):
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addSeparator()
-        tm = m.addMenu(tr("Dodaj ścieżkę"))
-        tm.addAction(icon("layers"), tr("Ścieżka obrazu (na górze)"), lambda: self.insert_track(None, group="visual"))
-        tm.addAction(icon("music"), tr("Ścieżka dźwięku (na dole)"), lambda: self.insert_track(None, group="audio"))
-        m.addAction(icon("trash"), tr("Usuń puste ścieżki"), self.remove_empty_tracks)
-        km = m.addMenu(tr("Schemat skrótów"))
-        for key, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
-            a = km.addAction(tr(label), lambda k=key: self.apply_scheme(k))
-            a.setCheckable(True)
-            km.aboutToShow.connect(lambda a=a, k=key: a.setChecked(self.scheme == k))
+        self._add_new_track_menu(m)
+        self._add_scheme_menu(m)
 
     def fill_edit_menu(self, m: QMenu) -> list[QAction]:
         """Menu „Edycja” głównego okna: schowek klipów (etap 20). Zwraca dodane pozycje – główne okno pokazuje je
