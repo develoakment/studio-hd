@@ -19,6 +19,8 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "batch_export": ("Eksportuj Shortsy…", "", ""),
     "mark_in": ("Początek zakresu", "I", "I"),
     "mark_out": ("Koniec zakresu", "O", "O"),
+    "clear_in": ("Usuń początek zakresu", "Alt+I", "Alt+I"),
+    "clear_out": ("Usuń koniec zakresu", "Alt+O", "Alt+O"),
     "clear_range": ("Wyczyść zakres", "Alt+X", "Alt+X"),
     "shuttle_back": ("Odtwarzaj do tyłu (J)", "J", "J"),
     "shuttle_stop": ("Zatrzymaj (K)", "K", "K"),

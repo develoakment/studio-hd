@@ -286,6 +286,12 @@ def test_highlight_keys_panel_and_shorts(qapp, tmp_path, clip6):
     ws.set_range_point(1)
     m2 = ws.save_io_highlight()
     assert edit.marker_span(m2) == (3 * S, 5 * S)
+    ws.clear_range_point(1)                                       # Alt+O: tylko koniec
+    assert (ws.seq.in_point, ws.seq.out_point) == (3 * S, None)
+    ws.set_range_point(1)
+    ws.clear_range_point(0)                                       # Alt+I: tylko początek
+    assert (ws.seq.in_point, ws.seq.out_point) == (None, 5 * S)
+    assert ws.timeline.in_point is None and ws.timeline.out_point == 5 * S
     ws.seek(int(0.5 * S))
     ws.add_marker()
     panel = ws.markers

@@ -486,6 +486,8 @@ class VideoWorkspace(QWidget):
         V("prev_marker", lambda: self.jump_marker(-1))
         V("mark_in", lambda: self.set_range_point(0), "in_point")
         V("mark_out", lambda: self.set_range_point(1), "out_point")
+        V("clear_in", lambda: self.clear_range_point(0))
+        V("clear_out", lambda: self.clear_range_point(1))
         V("clear_range", self.clear_range)
         V("shuttle_back", lambda: self.player and self.player.shuttle(-1))
         V("shuttle_stop", lambda: self.player and self.player.shuttle(0))
@@ -636,7 +638,8 @@ class VideoWorkspace(QWidget):
         m.addSeparator()
         for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower", "play_faster", None, "split", "delete", "ripple_delete",
                     "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "highlight",
-                    "save_highlight", "next_marker", "prev_marker", "mark_in", "mark_out", "clear_range", None, "prev_edit", "next_edit",
+                    "save_highlight", "next_marker", "prev_marker", "mark_in", "mark_out", "clear_in", "clear_out", "clear_range", None,
+                    "prev_edit", "next_edit",
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addSeparator()
@@ -1925,6 +1928,16 @@ class VideoWorkspace(QWidget):
             if a is not None and a >= b:
                 a = None
         self._store_range(a, b)
+
+    def clear_range_point(self, which: int) -> None:
+        """Usuwa tylko początek (0) albo tylko koniec (1) zakresu – drugi punkt zostaje."""
+        if self.seq:
+            a, b = self.seq.in_point, self.seq.out_point
+            if which == 0:
+                a = None
+            else:
+                b = None
+            self._store_range(a, b)
 
     def clear_range(self) -> None:
         if self.seq:
