@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## Niewydane (dev)
+## 2.2.5 – 2026-11-29
 
 - **Animacje social media** (Tryb Wideo, nowa zakładka biblioteki **Social**): Subskrybuj / Obserwuj z kursorem
   (przycisk zmienia kolor i tekst, dzwonek się kołysze), przycisk z błyskiem, karta kanału z awatarem, nazwą,
