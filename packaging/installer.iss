@@ -2,7 +2,7 @@
 ; Budowanie: packaging\build.ps1  (albo: ISCC.exe packaging\installer.iss)
 
 #define AppName "Studio-HD"
-#define AppVersion "2.2.3"
+#define AppVersion "2.2.4"
 #define AppExe "Studio-HD.exe"
 
 [Setup]
