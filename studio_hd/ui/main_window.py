@@ -121,6 +121,11 @@ class MainWindow(QMainWindow):
         st = self.settings.value("window_state")
         if st:
             self.restoreState(st)
+        # wybrane panele Grafiki są ustawieniem – window_state niesie tylko ich układ (np. sprzed tej poprawki
+        # mógł zapisać wszystkie schowane)
+        self._apply_gfx_docks()
+        for d in self._docks():
+            d.toggleViewAction().toggled.connect(self._remember_gfx_docks)
 
     # ================================================================ construction
     def _build_center(self):
@@ -694,6 +699,7 @@ class MainWindow(QMainWindow):
             self.video.set_project(project, self.undo_group)
             if self.mode == "video":
                 self.undo_group.setActiveStack(self.video.doc.undo_stack if self.video.doc else None)
+        self._apply_gfx_docks()                  # w Trybie Wideo nic – zrobi to powrót do Grafiki
         QTimer.singleShot(50, self.view.fit_artboard)
 
     # ================================================================ tryb Wideo
@@ -740,6 +746,36 @@ class MainWindow(QMainWindow):
     def _docks(self) -> tuple:
         return (self.dock_left, self.dock_props, self.dock_layers)
 
+    def _gfx_docks_setting(self) -> dict:
+        """Panele Grafiki wybrane przez użytkownika (Widok → Assety / Edycja / Warstwy): {objectName: widoczny}."""
+        try:
+            saved = json.loads(self.settings.value("graphics/docks", "{}") or "{}")
+        except (TypeError, ValueError):
+            saved = {}
+        return {d.objectName(): bool(saved.get(d.objectName(), True)) for d in self._docks()}
+
+    def _apply_gfx_docks(self) -> None:
+        """Pokazuje panele Grafiki zgodnie z ustawieniem – przy starcie, nowym projekcie i powrocie z Trybu Wideo."""
+        if self.mode == "video":
+            return
+        vis = self._gfx_docks_setting()
+        self._docks_switching = True
+        try:
+            for d in self._docks():
+                d.setVisible(vis[d.objectName()])
+        finally:
+            self._docks_switching = False
+
+    def _remember_gfx_docks(self, *_args) -> None:
+        """Włączenie / wyłączenie panelu przez użytkownika w Trybie Grafika zapisuje się jako ustawienie.
+        Stan przełącznika, nie `isVisible`: przed pokazaniem okna i dla nieaktywnej karty doku isVisible jest
+        False, a `toggled` z menu Widok przychodzi jeszcze przed `show()` doku."""
+        if (self.mode == "video" or getattr(self, "_docks_switching", False) or getattr(self, "_closing", False)
+                or not self.isVisible() or self.isMinimized()):
+            return                       # zamknięcie / minimalizacja okna też odznacza przełączniki doków
+        self.settings.setValue("graphics/docks", json.dumps(
+            {d.objectName(): d.toggleViewAction().isChecked() for d in self._docks()}))
+
     def _frame_to_graphics(self, aid: int) -> None:
         """Klatka z filmu jako tło miniatury: przejście do trybu Grafika i wstawienie obrazu."""
         self.set_mode("graphics")
@@ -758,17 +794,21 @@ class MainWindow(QMainWindow):
             if self.view.crop_item is not None:
                 self.view.exit_crop()
             ws = self._ensure_video()
-            # etap 15: Tryb Wideo bez doków (biblioteka jest w panelu Wideo) – oś czasu na całą szerokość okna
-            self._dock_state = {d: d.isVisible() for d in self._docks()}
-            for d in self._dock_state:
-                d.hide()
+            # etap 15: Tryb Wideo bez doków (biblioteka jest w panelu Wideo) – oś czasu na całą szerokość okna;
+            # po powrocie panele wracają z ustawienia „graphics/docks”, nie z chwilowej widoczności
+            self._docks_switching = True
+            try:
+                for d in self._docks():
+                    d.hide()
+            finally:
+                self._docks_switching = False
         else:
             ws = self.video
             if ws is not None and ws.player is not None:
                 ws.player.pause()
-            for d, vis in getattr(self, "_dock_state", {}).items():
-                d.setVisible(vis)
         self.mode = mode
+        if not video:
+            self._apply_gfx_docks()
         for a in self._gfx_actions():
             a.setVisible(not video)
         for a in self.video_edit_actions:
@@ -999,20 +1039,24 @@ class MainWindow(QMainWindow):
             self.video.close()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("window_state", self._graphics_state())
+        self._closing = True
         e.accept()
 
     def _graphics_state(self):
         """Stan doków do zapisu – w Trybie Wideo doki są schowane, więc zapisujemy ich widoczność z Grafiki."""
-        if self.mode != "video" or not getattr(self, "_dock_state", None):
+        if self.mode != "video":
             return self.saveState()
+        vis = self._gfx_docks_setting()
         self.setUpdatesEnabled(False)
+        self._docks_switching = True
         try:
-            for d, vis in self._dock_state.items():
-                d.setVisible(vis)
+            for d in self._docks():
+                d.setVisible(vis[d.objectName()])
             st = self.saveState()
-            for d in self._dock_state:
+            for d in self._docks():
                 d.hide()
         finally:
+            self._docks_switching = False
             self.setUpdatesEnabled(True)
         return st
 

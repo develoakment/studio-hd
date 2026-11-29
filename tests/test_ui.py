@@ -224,3 +224,36 @@ def test_properties_panel_fits_dock(qapp, tmp_path, sample_images):
         assert need <= w.props.viewport().width(), (type(it).__name__, need, w.props.viewport().width())
     w.project.mark_saved()
     w.close()
+
+
+def test_graphics_docks_are_a_setting(qapp, tmp_path):
+    """Assety / Edycja / Warstwy: wybór użytkownika przetrwa nowy projekt, Tryb Wideo (także włączony przed
+    pokazaniem okna – wtedy isVisible doków jest False) i ponowne otwarcie okna."""
+    from studio_hd.core.assets_db import AssetLibrary
+    from studio_hd.core.project import Project, new_artboard_data
+    from studio_hd.ui.main_window import MainWindow
+    w = _window(tmp_path)
+    w.show()
+    assert all(not d.isHidden() for d in w._docks())            # domyślnie wszystkie
+    w.dock_layers.close()                                       # „x” na doku Warstwy
+    w._handle_start("new", {"mode": "graphics", "format": "yt_thumb"})
+    assert w.dock_layers.isHidden() and not w.dock_left.isHidden() and not w.dock_props.isHidden()
+    w.set_mode("video")
+    w.set_mode("graphics")
+    assert w.dock_layers.isHidden() and not w.dock_props.isHidden()
+    w.project.mark_saved()
+    w.close()
+    # nowe okno, start w Trybie Wideo przed show() (jak z okna powitalnego), potem Grafika
+    w2 = MainWindow(settings=w.settings, library=AssetLibrary(tmp_path / "lib"))
+    w2._handle_start("new", {"mode": "video", "seq": None, "name": "S"})
+    w2.show()
+    w2.set_mode("graphics")
+    assert w2.dock_layers.isHidden() and not w2.dock_left.isHidden() and not w2.dock_props.isHidden()
+    w2.dock_layers.toggleViewAction().trigger()                 # Widok → Warstwy z powrotem
+    assert not w2.dock_layers.isHidden()
+    w2.project.mark_saved()
+    w2.video.close()
+    w3 = MainWindow(settings=w.settings, library=AssetLibrary(tmp_path / "lib"))
+    w3.set_project(Project("T", [new_artboard_data("yt_thumb", master=True)]))
+    assert all(not d.isHidden() for d in w3._docks())
+    w3.project.mark_saved()
