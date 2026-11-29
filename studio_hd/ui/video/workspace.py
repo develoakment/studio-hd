@@ -2289,12 +2289,20 @@ class VideoWorkspace(QWidget):
         self._add_doc(seq)
         self.set_current(len(self.project.sequences) - 1)
         self.sequences_changed.emit()
-        self.status.emit(tr("Utworzono sekwencję pionową: {name}").format(name=seq.name))
+        self.status.emit(tr("Utworzono sekwencję pionową: {name}").format(name=seq.name) + self._save_as_new())
 
     # ================================================================ highlighty i Shortsy seryjnie (etap 8)
     def _sequence_name(self, uid: str) -> str | None:
         s = next((x for x in self.project.sequences if x.uid == uid), None) if self.project else None
         return s.name if s is not None else None
+
+    def _save_as_new(self) -> str:
+        """Po utworzeniu Shorta zapis idzie do nowego pliku (Zapisz jako) – pierwotny projekt zostaje bez zmian.
+        Zwraca dopisek do komunikatu na pasku stanu."""
+        if not self.project or not self.project.path:
+            return ""
+        self.project.save_as_new = True
+        return " " + tr("Zapis utworzy nowy projekt – pierwotny plik zostaje bez zmian.")
 
     def toggle_highlight(self) -> None:
         """H – początek highlightu, drugie H – koniec (w trakcie odtwarzania, bez pauzy)."""
@@ -2435,11 +2443,11 @@ class VideoWorkspace(QWidget):
         self.project.mark_structure_dirty()
         if len(created) == 1:
             self.set_current(len(self.project.sequences) - 1)
-            self.status.emit(tr("Utworzono Shorta: {name}").format(name=created[0][1].name))
+            self.status.emit(tr("Utworzono Shorta: {name}").format(name=created[0][1].name) + self._save_as_new())
         else:
             self._fill_combo()
             self.status.emit(tr("Utworzono Shortsy: {n}. Wyeksportujesz je naraz: Wideo → Eksportuj Shortsy…").format(
-                n=len(created)))
+                n=len(created)) + self._save_as_new())
         self.sequences_changed.emit()
         self.dirty_changed.emit()
         return [sh for _u, sh in created]

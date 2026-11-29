@@ -335,6 +335,49 @@ def test_highlight_keys_panel_and_shorts(qapp, tmp_path, clip6):
     ws.close()
 
 
+def test_short_saves_as_new_project(qapp, tmp_path, clip6, monkeypatch):
+    """Po utworzeniu Shorta Ctrl+S idzie przez „Zapisz jako” – pierwotny plik projektu zostaje bez zmian."""
+    from PySide6.QtWidgets import QFileDialog
+    from studio_hd.core.project import Project
+    from tests.test_video_ui import _video_window
+    w, ws, aid = _video_window(tmp_path, clip6)
+    ws.insert_asset(aid, at=0)
+    orig = tmp_path / "odcinek.shd"
+    assert w.project.save(str(orig)) and not w.project.save_as_new
+    m = ws.add_highlight(S, 3 * S, "Boss")
+    w.save()                                                       # zwykły zapis przed Shortem – do oryginału
+    before = orig.read_bytes()
+    asked = []
+
+    def dialog(_parent, title, suggested, _flt):
+        asked.append((title, suggested))
+        return answer[0], ""
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(dialog))
+    shorts = ws.create_shorts([m["uid"]], "titles", blur_bg=False)
+    assert len(shorts) == 1 and w.project.save_as_new
+    answer = [""]                                                   # anulowanie okna – nic nie zapisane
+    assert not w.save() and orig.read_bytes() == before and w.project.path == str(orig)
+    assert asked[-1][1].endswith("odcinek – Shorts.shd") and str(tmp_path) in asked[-1][1]
+    new = tmp_path / "odcinek – Shorts.shd"
+    answer = [str(new)]
+    assert w.save() and new.exists() and orig.read_bytes() == before
+    assert w.project.path == str(new) and not w.project.save_as_new and not w.project.is_dirty()
+    n = len(asked)
+    assert ws.seq is shorts[0]                                      # po Shorcie głowica jest w nowej sekwencji
+    ws.set_current(0)
+    ws.add_highlight(4 * S, 5 * S)
+    assert w.save() and len(asked) == n                             # dalej zwykły zapis do nowego pliku
+    assert len(Project.load(str(orig)).sequences) == 1 and len(Project.load(str(new)).sequences) == 2
+    # flaga przeżywa autozapis i odzyskanie projektu
+    assert ws.create_shorts([m["uid"]], "titles", blur_bg=False) and w.project.save_as_new
+    w.project.autosave()
+    from studio_hd.core.project import pending_autosaves
+    meta = next(a for a in pending_autosaves() if a["file"] == str(w.project.autosave_path()))
+    assert meta["save_as_new"] is True
+    w.project.clear_autosave()
+    ws.close()
+
+
 def test_vertical_dialog_range_mode(qapp):
     from studio_hd.ui.video.layout_dialog import VerticalDialog
     from tests.test_ui import _all_buttons_without_tip

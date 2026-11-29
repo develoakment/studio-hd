@@ -2201,5 +2201,7 @@
   "Czas domyślnej animacji": "Default animation duration",
   "Animacja wejścia, którą dostaje każdy nowy napis (Ctrl+T, T / G scenariusza, wklejony tekst). „Brak” – nowe napisy bez animacji wejścia. Już wstawione napisy się nie zmieniają.": "The entrance animation every new caption gets (Ctrl+T, script T / G, pasted text). “None” – new captions have no entrance animation. Captions already placed do not change.",
   "Animacja wyjścia, którą dostaje każdy nowy napis (Ctrl+T, T / G scenariusza, wklejony tekst). „Brak” – nowe napisy bez animacji wyjścia. Już wstawione napisy się nie zmieniają.": "The exit animation every new caption gets (Ctrl+T, script T / G, pasted text). “None” – new captions have no exit animation. Captions already placed do not change.",
-  "Czas trwania domyślnej animacji. „Jak w animacji” – długość wybranego presetu. Krótki napis przycina animacje do swojej długości.": "Duration of the default animation. “Animation's own” – the length of the chosen preset. A short caption trims the animations to its length."
+  "Czas trwania domyślnej animacji. „Jak w animacji” – długość wybranego presetu. Krótki napis przycina animacje do swojej długości.": "Duration of the default animation. “Animation's own” – the length of the chosen preset. A short caption trims the animations to its length.",
+  "Zapisz jako nowy projekt (pierwotny zostaje bez zmian)": "Save as a new project (the original stays unchanged)",
+  "Zapis utworzy nowy projekt – pierwotny plik zostaje bez zmian.": "Saving will create a new project – the original file stays unchanged."
 }
