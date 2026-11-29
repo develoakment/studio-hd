@@ -28,7 +28,7 @@ from studio_hd.ui.video.preview_edit import PreviewEditor
 from studio_hd.ui.video.script_window import style_icon
 from studio_hd.ui.video.proxy_jobs import HwCheckJob, ProxyJobs, hw_result, proxy_limit_gb
 from studio_hd.ui.video.timeline_view import NEW_AUDIO, NEW_VISUAL, TimelinePanel, track_label
-from studio_hd.ui.video.visuals import MediaVisuals, default_anims, wave_scale, wave_style
+from studio_hd.ui.video.visuals import MediaVisuals, default_anims, script_duration, wave_scale, wave_style
 from studio_hd.video import audiofx as AFX
 from studio_hd.video import clipboard as CB
 from studio_hd.video import edit
@@ -337,7 +337,10 @@ class VideoWorkspace(QWidget):
         self.effects.color_chosen.connect(lambda n: self.apply_color(n))
         # lewa góra: biblioteka z zakładkami (strona 0) albo Właściwości klipu (strona 1)
         from studio_hd.ui.video.library_panel import PropertiesPage, VideoLibraryPanel
-        self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers)
+        from studio_hd.ui.video.cta_panel import CtaPanel
+        self.social = CtaPanel(self.social_profile, self.settings)     # animacje Subskrybuj / Like / Dzwonek
+        self.social.cta_chosen.connect(lambda tid, plat: self.add_cta(tid, plat))
+        self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers, self.social)
         self.library.status.connect(self.status)
         self.library.layouts.chosen.connect(lambda k: self.make_vertical(k))
         self.library.layouts.facecam_requested.connect(lambda: self.edit_facecam())
@@ -1042,9 +1045,15 @@ class VideoWorkspace(QWidget):
         """Domyślne animacje wejścia / wyjścia nowych napisów (Ustawienia → Tryb Wideo, zakładka Animacja)."""
         return default_anims(self.settings, self.seq.fps) if self.seq is not None else {}
 
+    def script_duration(self) -> int:
+        """Długość nowego napisu scenariusza w tickach (Ustawienia → Tryb Wideo → Nowe napisy)."""
+        return s_to_ticks(script_duration(self.settings))
+
     def insert_element(self, data: dict, name: str = "", at: int | None = None, track_uid: str | None = None,
-                       seconds: float = velements.ELEMENT_DURATION_S, show: bool = True, text: bool = False) -> list:
-        """Element na oś; ``text=True`` – nowy napis (dostaje domyślne animacje)."""
+                       seconds: float = velements.ELEMENT_DURATION_S, show: bool = True, text: bool = False,
+                       props: dict | None = None) -> list:
+        """Element na oś; ``text=True`` – nowy napis (dostaje domyślne animacje); ``props`` – dodatkowe właściwości
+        klipu (np. animacja CTA i prostokąt) w tym samym kroku cofania."""
         if self.doc is None:
             return []
         t = self._t() if at is None else at
@@ -1056,6 +1065,8 @@ class VideoWorkspace(QWidget):
             else:
                 track = self.doc.track(track_uid) if track_uid else None
             c = self.seq.insert_element(data, t, s_to_ticks(seconds), track, label)
+            if props:
+                c.props.update(copy.deepcopy(props))
             if anims:
                 P.apply_anims(c, anims)
             return c
@@ -1092,8 +1103,9 @@ class VideoWorkspace(QWidget):
         else:
             st = SC.style(self.seq, which)
         t = self._t() if at is None else at
-        anims = self.default_anims()
-        c = self.doc.edit(tr("Napis scenariusza"), lambda: SC.insert_line(self.seq, t, st["id"], anims=anims))
+        anims, dur = self.default_anims(), self.script_duration()
+        c = self.doc.edit(tr("Napis scenariusza"),
+                          lambda: SC.insert_line(self.seq, t, st["id"], duration=dur, anims=anims))
         if c is not None:
             self.timeline.select([c.uid])
             n = next((e.n for e in SC.entries(self.seq) if e.uid == c.uid), 0)
@@ -1314,6 +1326,9 @@ class VideoWorkspace(QWidget):
             return self.insert_shape(val, at, track_uid, show=False)
         if kind == "title":
             return self.add_animated_text(val, at, track_uid) or []
+        if kind == "cta":
+            tid, _s, plat = val.partition(":")
+            return self.add_cta(tid, plat or None, at, track_uid)
         return []
 
     # ================================================================ media projektu (panel biblioteki, etap 15)
@@ -1462,7 +1477,11 @@ class VideoWorkspace(QWidget):
             return linked + [c for c in aud if c not in linked]
         return aud
 
-    def _edit_text(self, _uid: str) -> None:
+    def _edit_text(self, uid: str) -> None:
+        c = edit.find_clip(self.seq, uid)[1] if self.doc is not None and uid else None
+        if c is not None and isinstance(c.props.get("cta"), dict):     # animacja social media – jej zakładka
+            self.show_properties("cta")
+            return
         self.show_properties("text")
         self.inspector.focus_text()
 
@@ -2153,6 +2172,7 @@ class VideoWorkspace(QWidget):
             spin.blockSignals(False)
         self.proxies.evaluate()
         proxy.cleanup(proxy.limit_bytes(proxy_limit_gb(self.settings)), self.proxies.in_use())
+        self.social.refresh()                    # miniatury animacji z nowym profilem (Ustawienia → Social media)
 
     def clear_proxy_cache(self) -> tuple[int, int]:
         """„Wyczyść cache”: odpina proxy, zamyka czytniki podglądu (Windows blokuje otwarte pliki), usuwa pliki."""
@@ -2863,6 +2883,30 @@ class VideoWorkspace(QWidget):
         self.doc.edit(tr("Animacja napisu"), fn)
         self._edit_text(uid)
         return [edit.find_clip(self.seq, uid)[1]]
+
+    # ================================================================ animacje social media (CTA)
+    def social_profile(self, platform: str) -> dict:
+        """Profil kanału z Ustawień → Social media (puste pola – z profilu wspólnego)."""
+        from studio_hd.video import cta as CTA
+        return CTA.profile_from_settings(self.settings, platform)
+
+    def add_cta(self, template: str, platform: str | None = None, at: int | None = None,
+                track_uid: str | None = None) -> list:
+        """Zakładka „Social”: animacja (Subskrybuj, karta kanału, like…) w miejscu głowicy albo upuszczenia.
+
+        Profil z Ustawień jest kopiowany do klipu – projekt wygląda tak samo na innym komputerze."""
+        from studio_hd.video import cta as CTA
+        if not self.doc or template not in CTA.TEMPLATES:
+            return []
+        plat = platform if platform in CTA.PLATFORMS else self.social.platform()
+        spec = CTA.make_spec(template, plat, self.social_profile(plat))
+        tpl = CTA.TEMPLATES[template]
+        new = self.insert_element(CTA.element_data(template), CTA.label(spec), at, track_uid, seconds=tpl.dur,
+                                  show=False, props={"cta": spec, "rect": CTA.initial_rect(template, self.seq.width,
+                                                                                           self.seq.height)})
+        if new:
+            self.show_properties("cta")
+        return new
 
     # ================================================================ przejścia, efekty, kolor (etap 7)
     def _set_trans_dur(self, v: float) -> None:

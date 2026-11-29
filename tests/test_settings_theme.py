@@ -123,7 +123,7 @@ def test_settings_pages_and_roundtrip(app, tmp_path):
     from studio_hd.ui.settings_dialog import PAGES, SettingsDialog
     w = _window(tmp_path)
     dlg = SettingsDialog(w.settings, w)
-    assert [k for k, *_ in PAGES] == ["general", "appearance", "graphics", "video", "preview", "library", "advanced"]
+    assert [k for k, *_ in PAGES] == ["general", "appearance", "graphics", "video", "preview", "library", "social", "advanced"]
     assert dlg.nav.count() == len(PAGES) == dlg.stack.count()
     for i, (key, *_r) in enumerate(PAGES):
         dlg.nav.setCurrentRow(i)

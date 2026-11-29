@@ -339,6 +339,40 @@ def test_ui_script_window_apply_copy_save(qapp, tmp_path, clip4):
     ws.close()
 
 
+def test_ui_script_window_ctrl_s_and_keeps_scroll(qapp, tmp_path, clip4):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtTest import QTest
+    w, ws = _vw(tmp_path, clip4)
+    for i in range(40):
+        ws.add_script_line(0, at=i * S // 10)
+    ws.show_script()
+    win = ws.script_window
+    win.follow.setChecked(False)
+    win.text.setPlainText(win.text.toPlainText().replace("…", "długi tekst " * 30))
+    assert win.apply(add_new=False)
+    QGuiApplication.processEvents()
+    bar = win.text.verticalScrollBar()
+    bar.setValue(bar.maximum() // 2)
+    QGuiApplication.processEvents()
+    top = lambda: win.text.cursorForPosition(QPoint(0, 0)).blockNumber()
+    cur = win.text.cursorForPosition(QPoint(5, 5))
+    win.text.setTextCursor(cur)
+    v, t, pos = bar.value(), top(), cur.position()
+    win.text.insertPlainText("Ś")
+    win.text.setFocus()
+    QTest.keyClick(win.text, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)          # Ctrl+S = Zastosuj
+    QGuiApplication.processEvents()
+    assert ws.doc.undo_stack.undoText() == "Scenariusz" and not win.dirty
+    assert "Ś" in "".join(e.text for e in SC.entries(ws.seq))
+    assert (bar.value(), top()) == (v, t) and win.text.textCursor().position() == pos + 1
+    win.reload(force=True)                                    # odświeżenie bez zmian – widok i kursor na miejscu
+    ws.doc.changed.emit()
+    QGuiApplication.processEvents()
+    assert (bar.value(), top()) == (v, t) and win.text.textCursor().position() == pos + 1
+    ws.close()
+
+
 def test_ui_script_window_follow_and_new_blocks(qapp, tmp_path, clip4):
     w, ws = _vw(tmp_path, clip4)
     ws.add_script_line(0, at=S)
@@ -357,6 +391,44 @@ def test_ui_script_window_follow_and_new_blocks(qapp, tmp_path, clip4):
     assert win.apply()
     new = SC.entries(ws.seq)[-1]
     assert new.text == "nowy\nz enterem" and new.style == "game" and new.start == b.end
+    ws.close()
+
+
+def test_apply_new_blocks_custom_duration(qapp):
+    seq, pool = _seq()
+    a = SC.insert_line(seq, 1 * S, text="a", duration=5 * S)
+    assert a.start == S and a.end == 6 * S
+    blocks, _e = SC.parse("## 1\na\n\n## 2\nnowy 1\n\n## 3\nnowy 2\n")
+    SC.apply(seq, pool, [a.uid], blocks, duration=8 * S)
+    n1, n2 = SC.entries(seq)[-2:]
+    assert (n1.start, n1.end) == (6 * S, 14 * S) and (n2.start, n2.end) == (14 * S, 22 * S)
+
+
+def test_ui_script_duration_setting(qapp, tmp_path, clip4):
+    from studio_hd.ui.settings_dialog import SettingsDialog
+    from studio_hd.ui.video.visuals import script_duration
+    w, ws = _vw(tmp_path, clip4)
+    assert script_duration(ws.settings) == SC.SCRIPT_DURATION_S        # domyślnie 3 s
+    dlg = SettingsDialog(w.settings, w)
+    vp = dlg.page("video")
+    assert vp.script_dur.value() == SC.SCRIPT_DURATION_S
+    vp.script_dur.setValue(7.5)
+    dlg.apply_now()
+    dlg.done(0)
+    assert float(ws.settings.value("video/script_dur")) == 7.5
+    a = ws.add_script_line(0, at=S)
+    assert a.end - a.start == s_to_ticks(7.5)
+    ws.show_script()
+    win = ws.script_window
+    win.text.setPlainText(win.text.toPlainText() + "\n## 2 · Gra\nnowy\n")
+    win.ask = lambda *_a: True
+    assert win.apply()
+    new = SC.entries(ws.seq)[-1]
+    assert new.start == a.end and new.end - new.start == s_to_ticks(7.5)
+    ws.settings.setValue("video/script_dur", "zepsute")                 # błędna wartość → 3 s
+    assert script_duration(ws.settings) == SC.SCRIPT_DURATION_S
+    ws.settings.setValue("video/script_dur", 500)                       # poza zakresem → 60 s
+    assert script_duration(ws.settings) == 60.0
     ws.close()
 
 

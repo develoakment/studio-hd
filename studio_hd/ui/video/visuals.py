@@ -62,6 +62,19 @@ def default_anims(settings, fps) -> dict:
     return out
 
 
+SCRIPT_DUR_RANGE = (0.5, 60.0)     # Ustawienia → Tryb Wideo: długość nowego napisu scenariusza (s)
+
+
+def script_duration(settings) -> float:
+    """Długość nowego napisu scenariusza w sekundach (domyślnie ``script.SCRIPT_DURATION_S``)."""
+    from studio_hd.video.script import SCRIPT_DURATION_S
+    try:
+        sec = float(settings.value("video/script_dur", SCRIPT_DURATION_S) or SCRIPT_DURATION_S)
+    except (TypeError, ValueError):
+        sec = SCRIPT_DURATION_S
+    return min(max(sec, SCRIPT_DUR_RANGE[0]), SCRIPT_DUR_RANGE[1])
+
+
 def wave_heights(vals: np.ndarray, scale: str) -> np.ndarray:
     """Szczyty (0–1, już pomnożone przez głośność) → ułamek wysokości fali (0–1) w danej skali."""
     v = np.clip(np.asarray(vals, dtype=np.float64), 0.0, 1.0)

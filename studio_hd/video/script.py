@@ -419,10 +419,11 @@ def plan(seq: Sequence, mapping: list[str], blocks: list[Block], plain_label: st
 
 
 def apply(seq: Sequence, pool: MediaPool | None, mapping: list[str], blocks: list[Block], add_new: bool = True,
-          plain_label: str = PLAIN, anims: dict | None = None) -> Plan:
+          plain_label: str = PLAIN, anims: dict | None = None, duration: int | None = None) -> Plan:
     """Zapisuje tekst Scenariusza w sekwencji (wywołujący – w jednym ``doc.edit``). Zwraca ``plan`` wykonanych zmian.
 
-    Nowe bloki (numery spoza mapy) – z ``add_new`` jako napisy scenariusza jeden za drugim po ostatnim napisie."""
+    Nowe bloki (numery spoza mapy) – z ``add_new`` jako napisy scenariusza jeden za drugim po ostatnim napisie,
+    każdy na ``duration`` ticków (None – ``SCRIPT_DURATION_S``)."""
     p = plan(seq, mapping, blocks, plain_label)
     by_n = {b.n: b for b in blocks}
     for n in sorted(set(p.texts) | set(p.styles)):
@@ -441,7 +442,7 @@ def apply(seq: Sequence, pool: MediaPool | None, mapping: list[str], blocks: lis
         t = max((c.end for _t, c in edit.all_clips(seq) if is_script(c)), default=None)
         if t is None:
             t = max((e.end for e in entries(seq, plain=True)), default=0)
-        dur = s_to_ticks(SCRIPT_DURATION_S)
+        dur = s_to_ticks(SCRIPT_DURATION_S) if duration is None else duration
         for b in p.new:
             st = style_by_name(seq, b.style) if b.style else None
             c = insert_line(seq, t, st["id"] if st else None, dur, b.text, anims)

@@ -33,7 +33,7 @@ COLLAPSE_W = 520                       # węższy panel – kategorie zwijają s
 # (klucz, etykieta, ikona) – kolejność jak w Filmorze
 TABS = [("media", "Media", "film"), ("audio", "Audio", "music"), ("titles", "Tytuły", "text"),
         ("transitions", "Przejścia", "magic"), ("effects", "Efekty", "sparkles"), ("elements", "Elementy", "shape"),
-        ("layouts", "Układy", "phone"), ("markers", "Znaczniki", "flag")]
+        ("social", "Social", "heart"), ("layouts", "Układy", "phone"), ("markers", "Znaczniki", "flag")]
 
 TAB_KINDS = {"media": ("video", "image", "background"), "audio": ("music", "sfx", "audio"),
              "elements": ("element", "icon", "cutout", "textstyle")}
@@ -852,7 +852,7 @@ class VideoLibraryPanel(QWidget):
     remove_bg_requested = Signal(int)
     status = Signal(str)
 
-    def __init__(self, ws, titles, transitions, effects, markers, parent=None):
+    def __init__(self, ws, titles, transitions, effects, markers, social=None, parent=None):
         super().__init__(parent)
         self.ws = ws
         self.setObjectName("LibraryPanel")
@@ -870,7 +870,12 @@ class VideoLibraryPanel(QWidget):
         self.pages: dict[str, QWidget] = {}
         self.views: dict[str, VideoAssetView] = {}
         self.layouts = LayoutsPanel()
-        contents = {"titles": titles, "transitions": transitions, "effects": effects, "layouts": self.layouts}
+        if social is None:
+            from studio_hd.ui.video.cta_panel import CtaPanel
+            social = CtaPanel()
+        self.social = social
+        contents = {"titles": titles, "transitions": transitions, "effects": effects, "layouts": self.layouts,
+                    "social": social}
         for key, label, ic in TABS:
             b = QToolButton()
             b.setObjectName("LibraryTab")

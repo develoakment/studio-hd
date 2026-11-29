@@ -43,9 +43,9 @@ from studio_hd.video.transform import (MASKS, VISUAL_DEFAULTS, clip_opacity, cli
                                        scaled_about_center, vprop)
 
 KF_ON = "#ffd43b"
-ORDER = ("text", "video", "fx", "audio", "color", "anim", "speed", "trans")
+ORDER = ("cta", "text", "video", "fx", "audio", "color", "anim", "speed", "trans")
 # etykiety zakładek (tłumaczone w locie – tabela w ``tests/test_i18n.ui_tables``)
-TAB_LABELS = {"text": "Tekst", "video": "Wideo", "fx": "Efekty", "audio": "Dźwięk", "color": "Kolor",
+TAB_LABELS = {"cta": "Social", "text": "Tekst", "video": "Wideo", "fx": "Efekty", "audio": "Dźwięk", "color": "Kolor",
               "anim": "Animacja", "speed": "Prędkość", "trans": "Przejście"}
 TAB_ICONS = {"text": "text", "video": "image", "audio": "volume", "trans": "layers"}
 # nazwy właściwości z klatkami kluczowymi (lista w zakładce Animacja)
@@ -1229,6 +1229,8 @@ class ClipInspector(QWidget):
         self.empty.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.empty.setObjectName("DimPad")
         self.stack.addWidget(self.empty)
+        from studio_hd.ui.video.cta_inspector import CtaTab
+        self.p_cta = CtaTab(self)                 # animacja social media (Subskrybuj, like, dzwonek…)
         self.p_text = TextTab(self)
         self.p_video = VideoTab(self)
         self.p_fx = FxTab(self)
@@ -1237,7 +1239,7 @@ class ClipInspector(QWidget):
         self.p_anim = AnimTab(self)
         self.p_speed = SpeedTab(self)
         self.p_trans = TransitionTab(self)
-        self.pages: dict[str, Page] = {p.key: p for p in (self.p_text, self.p_video, self.p_fx, self.p_audio,
+        self.pages: dict[str, Page] = {p.key: p for p in (self.p_cta, self.p_text, self.p_video, self.p_fx, self.p_audio,
                                                           self.p_color, self.p_anim, self.p_speed, self.p_trans)}
         self._scrolls: dict[str, QScrollArea] = {}
         for k in ORDER:
@@ -1379,5 +1381,7 @@ class ClipInspector(QWidget):
         if c is None:
             return TAB_ICONS["audio"] if self._ctx.audio else ""
         if is_element(c):
+            if self.p_cta.applies_to(self._ctx):
+                return "heart"
             return "text" if self.p_text.applies_to(self._ctx) else "shape"
         return "image"

@@ -31,7 +31,14 @@ def _defaults() -> dict:
         "video/play_rate": 1.0,                                              # etap 18
         "video/anim_in": "", "video/anim_in_dur": 0, "video/anim_out": "", "video/anim_out_dur": 0,  # nowe napisy
         "video/proxy_mode": None, "video/proxy_cache_gb": None,     # None = wartość domyślna z proxy_jobs
+        **{f"social/{p}/{k}": "" for p in ("default", *_social_platforms())     # profil do animacji CTA
+           for k in ("name", "handle", "count", "avatar")},
     }
+
+
+def _social_platforms() -> tuple[str, ...]:
+    from studio_hd.video.cta import PLATFORMS
+    return tuple(PLATFORMS)
 
 
 class _DefaultsView:
@@ -97,6 +104,8 @@ class SettingsPage(QWidget):
                 w.valueChanged.connect(emit)
             elif isinstance(w, QAbstractButton):
                 w.toggled.connect(emit)
+            elif isinstance(w, QLineEdit):
+                w.textChanged.connect(emit)
 
     def load(self, s) -> None:
         pass
@@ -437,6 +446,14 @@ class VideoPage(SettingsPage):
             self.anim[kind], self.anim_dur[kind] = combo, dur
         fa.addRow(_hint(tr("Dostaje ją każdy nowy napis: Ctrl+T, T / G scenariusza, wklejony tekst. Ustawisz ją "
                            "też we Właściwościach → Animacja przyciskiem „Ustaw jako domyślną”.")))
+        from studio_hd.ui.video.visuals import SCRIPT_DUR_RANGE
+        self.script_dur = QDoubleSpinBox()
+        self.script_dur.setRange(*SCRIPT_DUR_RANGE)
+        self.script_dur.setSingleStep(0.5)
+        self.script_dur.setDecimals(1)
+        self.script_dur.setSuffix(" s")
+        set_tip(self.script_dur, "Długość napisu scenariusza")
+        fa.addRow(tr("Długość napisu scenariusza"), self.script_dur)
         f2 = self.group(tr("Eksport"))
         self.normalize = QCheckBox(tr("Normalizuj głośność (−14 LUFS)"))
         set_tip(self.normalize, "Normalizuj głośność (−14 LUFS)")
@@ -450,7 +467,7 @@ class VideoPage(SettingsPage):
         f2.addRow(tr("Limit rozmiaru pliku"), self.limit)
         f2.addRow(_hint(tr("Domyślne wartości okna eksportu – można je zmienić przy każdym eksporcie.")))
         self.watch(self.scheme, self.trans_dur, self.wave_style, self.wave_scale, self.normalize, self.limit,
-                   *self.anim.values(), *self.anim_dur.values())
+                   self.script_dur, *self.anim.values(), *self.anim_dur.values())
 
     def load(self, s) -> None:
         from studio_hd.ui.video.keymap import DEFAULT_SCHEME
@@ -464,7 +481,8 @@ class VideoPage(SettingsPage):
             self.trans_dur.setValue(0.5)
         self.normalize.setChecked(str(s.value("video/normalize", "1")) not in ("0", "false", "False"))
         self.limit.setValue(int(float(s.value("video/limit_mb", 0) or 0)))
-        from studio_hd.ui.video.visuals import default_anim
+        from studio_hd.ui.video.visuals import default_anim, script_duration
+        self.script_dur.setValue(script_duration(s))
         for kind, combo in self.anim.items():
             d = default_anim(s, kind)
             _combo_set(combo, d[0] if d else "")
@@ -482,6 +500,7 @@ class VideoPage(SettingsPage):
         s.setValue("video/wave_scale", self.wave_scale.currentData())
         s.setValue("video/normalize", "1" if self.normalize.isChecked() else "0")
         s.setValue("video/limit_mb", self.limit.value())
+        s.setValue("video/script_dur", round(self.script_dur.value(), 1))
         from studio_hd.ui.video.visuals import set_default_anim
         for kind, combo in self.anim.items():
             set_default_anim(s, kind, combo.currentData(), self.anim_dur[kind].value())
@@ -866,6 +885,140 @@ class AdvancedPage(SettingsPage):
         self.copied.setText(tr("Skopiowano do schowka."))
 
 
+# ---------------------------------------------------------------- Social media (animacje CTA)
+class AvatarField(QWidget):
+    """Okrągły podgląd awatara, „Wybierz awatar…” i „Usuń”. Wybrany obraz jest kopiowany (kwadrat do 512 px)
+    do folderu danych programu – nie zginie po przeniesieniu oryginału."""
+
+    changed = Signal()
+    SIZE = 52
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.path = ""
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.preview = QLabel()
+        self.preview.setFixedSize(self.SIZE, self.SIZE)
+        lay.addWidget(self.preview)
+        self.b_pick = QPushButton(tr("Wybierz awatar…"))
+        set_tip(self.b_pick, "Wybierz awatar")
+        self.b_pick.clicked.connect(self.pick)
+        lay.addWidget(self.b_pick)
+        self.b_clear = QToolButton()
+        self.b_clear.setIcon(icon("trash"))
+        set_tip(self.b_clear, "Usuń awatar")
+        self.b_clear.clicked.connect(lambda: self.set_path("", True))
+        lay.addWidget(self.b_clear)
+        lay.addStretch(1)
+        self.set_path("")
+
+    def set_path(self, path: str, user: bool = False) -> None:
+        import os
+        self.path = path if path and os.path.isfile(path) else ""
+        pm = QPixmap(self.SIZE * 2, self.SIZE * 2)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        clip = QPainterPath()
+        clip.addEllipse(QRectF(2, 2, pm.width() - 4, pm.height() - 4))
+        if self.path:
+            src = QPixmap(self.path)
+            p.setClipPath(clip)
+            p.drawPixmap(pm.rect(), src.scaled(pm.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                               Qt.TransformationMode.SmoothTransformation))
+        else:
+            p.fillPath(clip, QColor(T.current().bg3))
+            p.setPen(QColor(T.current().text_dim))
+            f = p.font()
+            f.setPixelSize(self.SIZE)
+            p.setFont(f)
+            p.drawText(pm.rect(), int(Qt.AlignmentFlag.AlignCenter), "?")
+        p.end()
+        pm.setDevicePixelRatio(2.0)
+        self.preview.setPixmap(pm)
+        self.b_clear.setEnabled(bool(self.path))
+        if user:
+            self.changed.emit()
+
+    def pick(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        path, _f = QFileDialog.getOpenFileName(self, tr("Wybierz awatar"), "",
+                                               tr("Obrazy") + " (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if not path:
+            return
+        saved = import_avatar(path, self.objectName() or "avatar")
+        if saved:
+            self.set_path(saved, True)
+        else:
+            QMessageBox.warning(self, tr("Awatar"), tr("Nie udało się wczytać obrazu."))
+
+
+def import_avatar(src: str, key: str = "avatar") -> str:
+    """Kopia obrazu jako kwadrat (najwyżej 512×512) PNG w folderze danych programu (``avatars``); "" – błąd.
+
+    Każdy wybór to nowy plik: animacje wstawione wcześniej zachowują dawny awatar."""
+    import time
+    from PySide6.QtGui import QImage
+    from studio_hd.paths import sub_dir
+    img = QImage(src)
+    if img.isNull():
+        return ""
+    side = min(img.width(), img.height())
+    img = img.copy((img.width() - side) // 2, (img.height() - side) // 2, side, side)
+    if side > 512:
+        img = img.scaled(512, 512, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    safe = "".join(ch for ch in key if ch.isalnum() or ch in "-_") or "avatar"
+    out = sub_dir("avatars") / f"{safe}_{int(time.time() * 1000)}.png"
+    return str(out) if img.save(str(out), "PNG") else ""
+
+
+class SocialPage(SettingsPage):
+    """Profil kanału do animacji z zakładki Social (karta kanału, awatar z plusem, komentarz) – osobno dla platform."""
+
+    key = "social"
+    FIELDS = ("name", "handle", "count")
+
+    def build(self) -> None:
+        from studio_hd.video.cta import PLATFORMS
+        self._lay.addWidget(_hint(tr("Awatar, nazwa kanału i @handle trafiają do animacji z zakładki Social w Trybie "
+                                     "Wideo (karta kanału, awatar z plusem, komentarz). Puste pole platformy bierze "
+                                     "wartość z profilu wspólnego. Zmiana dotyczy nowo wstawianych animacji – "
+                                     "w już wstawionych kliknij „Pobierz profil z Ustawień” we Właściwościach.")))
+        self.rows: dict[str, dict] = {}
+        for plat, title in (("default", tr("Wspólny profil")), *((k, v.label) for k, v in PLATFORMS.items())):
+            f = self.group(title)
+            av = AvatarField()
+            av.setObjectName(plat)
+            av.changed.connect(self.changed.emit)
+            f.addRow(tr("Awatar"), av)
+            row: dict = {"avatar": av}
+            for k, label, ph in (("name", "Nazwa kanału", "np. Studio HD Gaming"),
+                                 ("handle", "@handle", "np. @studiohd"),
+                                 ("count", "Subskrybenci / obserwujący", "np. 12,3 tys.")):
+                e = QLineEdit()
+                e.setPlaceholderText(tr("jak w profilu wspólnym") if plat != "default" else tr(ph))
+                set_tip(e, label)
+                f.addRow(tr(label), e)
+                self.watch(e)
+                row[k] = e
+            self.rows[plat] = row
+
+    def load(self, s) -> None:
+        for plat, row in self.rows.items():
+            for k in self.FIELDS:
+                row[k].setText(str(s.value(f"social/{plat}/{k}", "") or ""))
+            row["avatar"].set_path(str(s.value(f"social/{plat}/avatar", "") or ""))
+
+    def save(self, s) -> None:
+        for plat, row in self.rows.items():
+            for k in self.FIELDS:
+                s.setValue(f"social/{plat}/{k}", row[k].text().strip())
+            s.setValue(f"social/{plat}/avatar", row["avatar"].path)
+
+
 # ---------------------------------------------------------------- rejestr stron
 PAGES: list[tuple[str, str, str, type]] = [
     ("general", "Ogólne", "settings", GeneralPage),
@@ -874,6 +1027,7 @@ PAGES: list[tuple[str, str, str, type]] = [
     ("video", "Tryb Wideo", "film", VideoPage),
     ("preview", "Podgląd i sprzęt", "monitor", PreviewPage),
     ("library", "Biblioteka", "layers", LibraryPage),
+    ("social", "Social media", "heart", SocialPage),
     ("advanced", "Zaawansowane", "tools", AdvancedPage),
 ]
 
