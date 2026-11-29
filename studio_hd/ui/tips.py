@@ -744,11 +744,11 @@ TIPS.update({
     "Odśwież z osi": "Wczytuje scenariusz od nowa z osi czasu (niezapisane zmiany w oknie przepadną).",
     "Tekst scenariusza": "Każdy blok zaczyna linia „## numer” (po niej czas i nazwa stylu), pod nią treść napisu – "
                          "entery zostają. Numer wiąże blok z napisem na osi; zmiana nazwy stylu zmienia styl napisu, "
-                         "nowy numer za ostatnim dodaje nowy napis. Ctrl+Enter – Zastosuj.",
+                         "nowy numer za ostatnim dodaje nowy napis. Ctrl+Enter albo Ctrl+S – Zastosuj.",
     "Kopiuj scenariusz": "Kopiuje cały tekst scenariusza do schowka (np. do sprawdzenia albo tłumaczenia).",
     "Zapisz scenariusz (.md)": "Zapisuje tekst scenariusza do pliku Markdown.",
     "Zapisz napisy (.srt)": "Zapisuje napisy w formacie SubRip (.srt) z czasami z osi – np. do YouTube.",
-    "Zastosuj scenariusz": "Zapisuje tekst w napisach na osi (jeden krok cofania). Skrót: Ctrl+Enter.",
+    "Zastosuj scenariusz": "Zapisuje tekst w napisach na osi (jeden krok cofania). Skróty: Ctrl+Enter, Ctrl+S.",
     "Style napisów scenariusza": "Style napisów tej sekwencji. 1. styl wstawia klawisz T, 2. – G.",
     "Dodaj styl napisów": "Nowy styl na wzór zaznaczonego.",
     "Usuń styl napisów": "Usuwa styl – jego napisy dostają 1. styl z listy.",
@@ -774,4 +774,56 @@ TIPS.update({
                                  "się nie zmieniają.",
     "Czas domyślnej animacji": "Czas trwania domyślnej animacji. „Jak w animacji” – długość wybranego presetu. "
                                "Krótki napis przycina animacje do swojej długości.",
+    "Długość napisu scenariusza": "Ile trwa nowy napis scenariusza (T / G na osi i nowe bloki z okna Scenariusza). "
+                                  "Napis nie zachodzi na następny – kończy się na jego początku. Już wstawione "
+                                  "napisy się nie zmieniają.",
+})
+
+# animacje social media (zakładka Social, Ustawienia → Social media, Właściwości → Social)
+TIPS.update({
+    "Biblioteka – Social": "Animowane wezwania do działania: Subskrybuj / Obserwuj z kursorem, karta kanału z "
+                           "awatarem, like, komentarz, udostępnij, zapisz, dzwonek i pasek Like + Subskrybuj + "
+                           "Dzwonek. Klik wstawia animację w miejscu głowicy.",
+    "Platforma animacji": "Kolory, teksty i profil kanału (awatar, nazwa) tej platformy – YouTube, TikTok, Instagram, "
+                          "Facebook albo Twitch.",
+    "Animacja: Przycisk z kursorem": "Przycisk Subskrybuj / Obserwuj: kursor go klika, przycisk zmienia kolor i "
+                                     "tekst, a dzwonek obok się kołysze.",
+    "Animacja: Przycisk z błyskiem": "Przycisk Subskrybuj / Obserwuj bez kursora – błysk przesuwa się po nim i "
+                                     "przycisk zmienia stan.",
+    "Animacja: Karta kanału": "Pasek z awatarem, nazwą kanału, @handle i liczbą subskrybentów oraz przyciskiem, "
+                              "który klika kursor.",
+    "Animacja: Awatar z plusem": "Awatar w kółku z odznaką „+”, która po stuknięciu zmienia się w ptaszek (styl "
+                                 "TikToka i Instagrama).",
+    "Animacja: Like": "Kciuk albo serce: wciśnięcie, wybuch kropek i licznik, który rośnie o jeden.",
+    "Animacja: Komentarz": "Dymek komentarza: najpierw „pisze…”, potem pojawia się treść komentarza z Twoim "
+                           "awatarem.",
+    "Animacja: Udostępnij": "Strzałka udostępniania odlatuje i wraca w kolorze platformy.",
+    "Animacja: Zapisz": "Zakładka wypełnia się kolorem od dołu.",
+    "Animacja: Dzwonek": "Dzwonek kołysze się, rozchodzą się fale i pojawia się kropka powiadomienia.",
+    "Animacja: Like + Subskrybuj + Dzwonek": "Kursor klika po kolei: like, przycisk Subskrybuj i dzwonek.",
+    "Wybierz awatar": "Wybiera obraz awatara (PNG, JPG, WebP). Program zapisuje jego kopię – kwadrat do 512 px – "
+                      "więc przeniesienie oryginału niczego nie psuje.",
+    "Usuń awatar": "Usuwa awatar z profilu – animacje pokażą inicjały na kole w kolorze platformy.",
+    "Nazwa kanału": "Nazwa kanału na karcie kanału i w komentarzu.",
+    "@handle": "Nazwa użytkownika (np. @studiohd) pod awatarem, na karcie kanału i w komentarzu.",
+    "Subskrybenci / obserwujący": "Tekst liczby subskrybentów albo obserwujących na karcie kanału, np. „12,3 tys.”.",
+    "Szablon animacji": "Rodzaj animacji. Platforma, kolory, profil i własne teksty zostają; skala i środek też.",
+    "Tekst animacji": "Tekst przycisku przed kliknięciem (np. SUBSKRYBUJ) albo podpis pod ikoną.",
+    "Tekst po kliknięciu": "Tekst przycisku po kliknięciu (np. SUBSKRYBUJESZ).",
+    "Treść komentarza": "Komentarz, który „wpisuje się” w dymku po kliknięciu.",
+    "Chwila kliknięcia": "Po ilu sekundach od początku klipu kursor klika (kolejne kliknięcia – dzwonek, przycisk w "
+                         "pasku – idą za nim).",
+    "Kolor platformy": "Kolor przycisku, wypełnienia like'a, fal dzwonka i pierścienia awatara.",
+    "Kolor tekstu i ikon": "Kolor tekstu na przycisku i ikon na ciemnym tle.",
+    "Kolor po kliknięciu": "Kolor przycisku po kliknięciu (stan „Subskrybujesz”).",
+    "Ikona like": "Kciuk w górę albo serce.",
+    "Licznik startowy": "Liczba like'ów przed kliknięciem – po kliknięciu rośnie o jeden.",
+    "Animacja – Kursor": "Pokazuje kursor, który dojeżdża do przycisku i go klika.",
+    "Animacja – Dzwonek": "Dzwonek powiadomień obok przycisku – klikany zaraz po nim.",
+    "Animacja – Licznik": "Licznik like'ów pod ikoną albo liczba subskrybentów na karcie kanału.",
+    "Animacja – Ikona platformy": "Mała ikona (play, nuta, aparat…) w przycisku przed kliknięciem.",
+    "Animacja – Ciemne tło": "Ciemne tło kart i ikon reakcji; wyłączone – jasne.",
+    "Pobierz profil z Ustawień": "Wstawia do tej animacji aktualny awatar, nazwę i @handle z Ustawień → Social media "
+                                 "(dla wybranej platformy).",
+    "Inny awatar dla tego klipu": "Wybiera awatar tylko dla tej animacji – profil w Ustawieniach się nie zmienia.",
 })

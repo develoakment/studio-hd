@@ -70,7 +70,8 @@ def test_all_tabs_switch_pages_and_have_tips(qapp, tmp_path):
     from tests.test_ui import _all_buttons_without_tip
     w, ws, _ = _ws(tmp_path)
     lib = ws.library
-    assert [t[0] for t in TABS] == ["media", "audio", "titles", "transitions", "effects", "elements", "layouts",
+    assert [t[0] for t in TABS] == ["media", "audio", "titles", "transitions", "effects", "elements", "social",
+                                    "layouts",
                                     "markers"]
     seen = []
     lib.tab_changed.connect(seen.append)

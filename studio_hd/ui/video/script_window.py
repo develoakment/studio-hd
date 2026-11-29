@@ -11,7 +11,8 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QKeySequence, QShortcut, QSyntaxHighlighter, QTextCharFormat
+from PySide6.QtGui import (QColor, QFont, QGuiApplication, QKeySequence, QShortcut, QSyntaxHighlighter,
+                           QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
                                QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
@@ -149,7 +150,7 @@ class ScriptWindow(QDialog):
         row.addWidget(self.apply_btn)
         row.addWidget(close)
         lay.addLayout(row)
-        for k in ("Ctrl+Return", "Ctrl+Enter"):
+        for k in ("Ctrl+Return", "Ctrl+Enter", "Ctrl+S"):            # Ctrl+S w tym oknie = Zastosuj
             sc = QShortcut(QKeySequence(k), self)
             sc.activated.connect(lambda: self.apply())
         self.text.installEventFilter(self)          # Ctrl+Enter w polu tekstowym (pole zjada skrót okna)
@@ -233,21 +234,40 @@ class ScriptWindow(QDialog):
             md += "\n" + tr("Brak napisów scenariusza. Na osi czasu wciśnij {a} (pierwszy styl) albo {b} (drugi "
                             "styl) – napis wstawi się w miejscu głowicy, także w trakcie odtwarzania.").format(
                 a=self._key("script_line1"), b=self._key("script_line2")) + "\n"
-        cur = self.text.textCursor()
-        block, col = cur.blockNumber(), cur.positionInBlock()
-        bar = self.text.verticalScrollBar().value()
         self.loaded = md
-        self.text.blockSignals(True)
-        self.text.setPlainText(md)
-        self.text.blockSignals(False)
-        b = self.text.document().findBlockByNumber(min(block, self.text.document().blockCount() - 1))
-        cur = self.text.textCursor()
-        cur.setPosition(b.position() + min(col, max(0, b.length() - 1)))
-        self.text.setTextCursor(cur)
-        self.text.verticalScrollBar().setValue(bar)
+        self._set_text(md)
         self.banner.setVisible(False)
         self.highlighter.rehighlight()
         self.update_status()
+
+    def _set_text(self, md: str) -> None:
+        """Podmienia tylko zmieniony fragment tekstu. ``setPlainText`` układa dokument od nowa i przy zawijaniu
+        wierszy przesuwa widok – przy długim scenariuszu skakał po każdym odświeżeniu i „Zastosuj”."""
+        old = self.text.toPlainText()
+        if md == old:
+            return
+        n = min(len(old), len(md))
+        p = 0
+        while p < n and old[p] == md[p]:
+            p += 1
+        s = 0
+        while s < n - p and old[-1 - s] == md[-1 - s]:
+            s += 1
+
+        def u16(t: str) -> int:                     # pozycje w Qt liczone w jednostkach UTF-16
+            return len(t.encode("utf-16-le")) // 2
+
+        doc = self.text.document()
+        cur = QTextCursor(doc)                      # osobny kursor – bez przewijania do miejsca zmiany
+        cur.setPosition(u16(old[:p]))
+        cur.setPosition(u16(old[:len(old) - s]), QTextCursor.MoveMode.KeepAnchor)
+        self.text.blockSignals(True)
+        doc.setUndoRedoEnabled(False)               # wczytanie z osi to nie krok cofania w polu tekstu
+        try:
+            cur.insertText(md[p:len(md) - s])
+        finally:
+            doc.setUndoRedoEnabled(True)
+            self.text.blockSignals(False)
 
     def _key(self, aid: str) -> str:
         a = self.ws.actions_by_id.get(aid)
@@ -322,10 +342,11 @@ class ScriptWindow(QDialog):
         if p.changes == 0 or (not add_new and p.changes == len(p.new)):
             return False
         anims = self.ws.default_anims() if add_new and p.new else None
+        dur = self.ws.script_duration()
         self._applying = True
         try:
             res = self.doc.edit(tr("Scenariusz"), lambda: SC.apply(self.seq, self.doc.pool, self.mapping, blocks,
-                                                                   bool(add_new), plain_label(), anims))
+                                                                   bool(add_new), plain_label(), anims, dur))
         finally:
             self._applying = False
         self.reload(force=True)

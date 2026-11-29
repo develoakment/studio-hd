@@ -155,6 +155,8 @@ class Project:
                     it["props"]["original_src"] = remap(it["props"].get("original_src", ""))
         for el in _sequence_elements(data):           # obrazy w napisach/elementach na osi czasu
             _map_element_images(el, remap)
+        for spec in _sequence_ctas(data):             # awatary animacji social media
+            _map_cta_avatar(spec, remap)
         tmp = path + ".tmp"
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("project.json", json.dumps(data, ensure_ascii=False, indent=1))
@@ -202,6 +204,8 @@ class Project:
                             it["props"][k] = str(dest / v)
         for el in _sequence_elements(data):
             _map_element_images(el, lambda v: str(dest / v) if v.startswith("assets/") else v)
+        for spec in _sequence_ctas(data):
+            _map_cta_avatar(spec, lambda v: str(dest / v) if v.startswith("assets/") else v)
         media = MediaPool.from_list(data.get("media", []))
         media.resolve(path)
         sequences = [Sequence.from_dict(q) for q in data.get("sequences", [])]
@@ -233,6 +237,22 @@ def _sequence_elements(data: dict):
                 el = (c.get("props") or {}).get("element")
                 if isinstance(el, dict):
                     yield el
+
+
+def _sequence_ctas(data: dict):
+    """Specyfikacje animacji social media (``props["cta"]``) klipów wszystkich sekwencji."""
+    for q in data.get("sequences", []):
+        for t in q.get("tracks", []):
+            for c in t.get("clips", []):
+                spec = (c.get("props") or {}).get("cta")
+                if isinstance(spec, dict):
+                    yield spec
+
+
+def _map_cta_avatar(spec: dict, fn) -> None:
+    prof = spec.get("profile")
+    if isinstance(prof, dict) and prof.get("avatar"):
+        prof["avatar"] = fn(str(prof["avatar"]))
 
 
 def _map_element_images(el: dict, fn) -> None:

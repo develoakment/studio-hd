@@ -2,6 +2,24 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## Niewydane (dev)
+
+- **Animacje social media** (Tryb Wideo, nowa zakładka biblioteki **Social**): Subskrybuj / Obserwuj z kursorem
+  (przycisk zmienia kolor i tekst, dzwonek się kołysze), przycisk z błyskiem, karta kanału z awatarem, nazwą,
+  @handle i liczbą subskrybentów, awatar z plusem (TikTok / Instagram), reakcje – like z licznikiem, komentarz,
+  udostępnij, zapisz, dzwonek – oraz pasek Like + Subskrybuj + Dzwonek. Kolory i teksty dla YouTube, TikToka,
+  Instagrama, Facebooka i Twitcha; ikony własne, bez logotypów. Animacja rysuje się klatka po klatce (podgląd =
+  eksport), a położenie, skala, wejście/wyjście i efekty działają jak dla każdej nakładki.
+- **Ustawienia → Social media:** awatar, nazwa kanału, @handle i liczba subskrybentów – wspólny profil i osobno dla
+  każdej platformy. Profil jest kopiowany do wstawionej animacji, a awatar zapisuje się w pliku projektu.
+- **Właściwości → Social:** szablon, platforma, teksty przed i po kliknięciu, komentarz, kolory, kursor, dzwonek,
+  licznik, chwila kliknięcia, „Pobierz profil z Ustawień” i osobny awatar dla klipu.
+- **Długość napisu scenariusza** (Ustawienia → Tryb Wideo → Nowe napisy): ile trwa nowy blok scenariusza – wstawiony
+  na osi (T / G) i dodany z okna Scenariusza. Domyślnie jak dotąd 3 s, do wyboru od 0,5 do 60 s.
+- **Scenariusz:** Ctrl+S w oknie Scenariusza działa jak „Zastosuj” (obok Ctrl+Enter).
+- **Poprawka:** przy długim scenariuszu „Zastosuj” i odświeżenie (także po zmianie na osi czy zapisie) nie
+  przesuwają już tekstu – widok i kursor zostają w tym samym miejscu.
+
 ## 2.2.4 – 2026-11-29
 
 - **Poprawka:** panele Trybu Grafika (Assety, Edycja, Warstwy) znikały w każdym nowym projekcie i trzeba było je

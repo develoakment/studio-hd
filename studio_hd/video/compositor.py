@@ -24,6 +24,7 @@ from studio_hd.video import keyframes as KF
 from studio_hd.video import timemap as TM
 from studio_hd.video.decoder import EXPORT_CACHE, FRAME_CACHE, PREFETCH_GAP_S, AudioReader, Prefetcher, ReaderPool, VideoReader
 from studio_hd.video.lru import LRU
+from studio_hd.video.cta import CtaRenderer
 from studio_hd.video.elements import ElementRenderer
 from studio_hd.video.presets import anim_at
 from studio_hd.video.timeline import (MAX_NEST_DEPTH, SEQ_AUDIO, TICKS_PER_SECOND, Clip, MediaPool, Sequence, Track,
@@ -106,6 +107,7 @@ class Compositor:
         self.use_proxy = not export
         self._la: tuple | None = None
         self.elements = ElementRenderer()
+        self.cta = CtaRenderer()         # animacje Subskrybuj / Like / Dzwonek – klatka po klatce
         self._shadows = LRU(SHADOW_CACHE, 96)
         self._ns = ""                    # przestrzeń nazw czytników w sekwencji zagnieżdżonej (ścieżka uid klipów)
         self._stack: list[str] = []      # sekwencje w trakcie renderu (ochrona przed cyklem)
@@ -321,9 +323,10 @@ class Compositor:
         data = c.props.get("element") or {}
         mods = mods or {}
         w, h = rect.width() * px, rect.height() * px
-        reveal = mods.get("reveal")
+        cta = c.props.get("cta")
+        reveal = None if cta else mods.get("reveal")
         blur = float(mods.get("blur", 0.0)) * px
-        glow = float(mods.get("glow", 0.0))
+        glow = 0.0 if cta else float(mods.get("glow", 0.0))
         if glow > 0:                                  # poświata: rozmyta kopia pod napisem (neon)
             gimg, gx, gy = self.elements.render_anim(data, w, h, reveal, mods.get("reveal_mode", "chars"),
                                                      max(6.0, 0.06 * h))
@@ -332,7 +335,14 @@ class Compositor:
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
             p.drawImage(rect.adjusted(-gx / px, -gy / px, gx / px, gy / px), gimg)
             p.restore()
-        if reveal is None and blur < 0.5:
+        if isinstance(cta, dict):                     # CTA: klatka animacji w chwili klipu (podgląd = eksport)
+            tl = (tg if tg is not None else c.start) - c.start
+            img, mx, my = self.cta.render(cta, tl / TICKS_PER_SECOND, (c.end - c.start) / TICKS_PER_SECOND, w, h)
+            if blur >= 0.5:
+                from studio_hd.video.elements import _blurred
+                pad = int(math.ceil(blur * 2))
+                img, mx, my = _blurred(img, blur, pad), mx + pad, my + pad
+        elif reveal is None and blur < 0.5:
             img, mx, my = self.elements.render(data, w, h)
         else:
             img, mx, my = self.elements.render_anim(data, w, h, reveal, mods.get("reveal_mode", "chars"), blur)

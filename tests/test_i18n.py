@@ -50,6 +50,8 @@ def ui_tables() -> dict[str, list[str]]:
     from studio_hd.ui.video import inspector as INS, titles_panel as TP
     from studio_hd.video import export as E, hwcheck as HW, keyframes as KF, layouts as L, presets as P
     from studio_hd.video import clipboard as CB, script as SC, transitions as TR, vfx as VFX
+    from studio_hd.video import cta as CTA
+    from studio_hd.ui.video import cta_inspector as CI
     return {
         "TIPS (klucze)": list(T.TIPS),
         "TIPS (opisy)": list(T.TIPS.values()),
@@ -80,6 +82,10 @@ def ui_tables() -> dict[str, list[str]]:
         "settings pages": [p[1] for p in SD.PAGES],
         "paste attributes": [g[0] for g in CB.ATTR_GROUPS.values()],                   # etap 20
         "script": list(SC.POSITIONS.values()) + [SC.PLAIN],                           # etap 24
+        "cta": [t.label for t in CTA.TEMPLATES.values()] + [c[1] for c in CTA.CATEGORIES]
+               + [x for p in CTA.PLATFORMS.values() for x in (p.action, p.done, p.audience)]
+               + [t.text for t in CTA.TEMPLATES.values() if t.text not in ("", "action")]
+               + [v for _k, v in CI.TOGGLES] + list(CI.LIKE_ICONS.values()),
     }
 
 
