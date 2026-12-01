@@ -535,6 +535,10 @@ TIPS.update({
                               "poprzednią nazwę.",
     "Duplikuj sekwencję": "Pełna, niezależna kopia sekwencji w nowej zakładce – np. druga wersja Shorta do "
                           "porównania.",
+    "Nowa sekwencja z zaznaczenia": "Kopia zaznaczonych klipów (z dźwiękiem, efektami i napisami) w nowej "
+                                    "sekwencji od 0 – ten sam rozmiar i kl/s. Otwiera się w nowej zakładce.",
+    "Nowa sekwencja z zakresu I/O": "Cały materiał zakresu I/O (wszystkie ścieżki, cięcia na granicach) w nowej "
+                                    "sekwencji – np. 20-minutowy film z 2-godzinnego nagrania.",
     "Rozdziały z zakresu I/O": "Tylko znaczniki z zakresu I/O, czasy liczone od jego początku – jak w eksporcie "
                                "zakresu.",
     "Kopiuj rozdziały": "Kopiuje listę rozdziałów do schowka – wklej ją w opis filmu na YouTube.",

@@ -166,6 +166,7 @@ class TimelineCanvas(QWidget):
     nested_activated = Signal(str)               # dwuklik na klipie sekwencji zagnieżdżonej (uid sekwencji)
     clip_activated = Signal(str)                 # dwuklik na zwykłym klipie – Właściwości (etap 15)
     anim_activated = Signal(str)                 # dwuklik na strefie animacji – zakładka Animacja (etap 19)
+    clips_to_sequence = Signal(list, str, bool)  # klipy upuszczone na zakładkę: uid klipów, uid sekwencji, kopia (etap 26)
 
     def __init__(self, visuals: MediaVisuals | None = None, parent=None):
         super().__init__(parent)
@@ -202,6 +203,9 @@ class TimelineCanvas(QWidget):
         self._vol_hits: list[tuple[QRectF, str]] = []           # suwaki głośności ścieżek (obszar, uid ścieżki)
         self.levels: dict[str, list[float]] = {}                # uid ścieżki → [szczyt, RMS] (wyświetlane, z opadaniem)
         self._drag_label: tuple[QPointF, str] | None = None     # wartość przy przeciąganiu (dB, s)
+        # etap 26: przeciąganie klipów na zakładkę innej sekwencji – workspace podpina pasek zakładek
+        self.tab_probe = None                    # (punkt ekranu) -> (uid, nazwa) | None
+        self.tab_hover = None                    # (uid | None) – podświetlenie zakładki-celu
         self.trans_sel: str | None = None                       # zaznaczone przejście (uid klipu prawego)
         self._trans_hits: list[tuple[QRectF, str, int]] = []    # (blok, uid klipu prawego, cięcie)
         self._drop_cut: tuple[str, int] | None = None           # przeciągane przejście: (uid ścieżki, cięcie)
@@ -770,6 +774,8 @@ class TimelineCanvas(QWidget):
                 self._drag = {"mode": "scrub"}
                 self.scrub_active.emit(True)
                 self.seek_requested.emit(self._scrub_time(pos.x()))
+            elif e.button() == Qt.MouseButton.RightButton:       # pusta linijka: zakres I/O (etap 26)
+                self.context_requested.emit(e.globalPosition().toPoint(), None, None, ("ruler", self.x_to_t(pos.x())))
             return
         row = self.row_at(pos.y())
         if row is not None and row.track is not None and row.track.uid != self.ghost:
@@ -982,12 +988,45 @@ class TimelineCanvas(QWidget):
             self._update_cursor(pos)
             return
         self._last_pos = QPointF(pos)
+        if d["mode"] == "move" and self._tab_drop(d, e.globalPosition(), e.modifiers()):
+            self._auto.stop()
+            self.update()
+            return
         if d["mode"] in ("move", "trim", "scrub") and self._edge_speed(pos, d["mode"] == "scrub") != (0.0, 0.0):
             if not self._auto.isActive():
                 self._auto.start()
         else:
             self._auto.stop()
         self._drag_step(pos)
+
+    def _tab_drop(self, d: dict, gpos, mods) -> bool:
+        """Kursor nad zakładką innej sekwencji (etap 26): podgląd przesunięcia na osi wycofany, zakładka
+        podświetlona, dymek „Przenieś / Kopiuj (Ctrl) na koniec „X””. False – zwykłe przeciąganie po osi."""
+        hit = self.tab_probe(gpos) if self.tab_probe is not None and self.seq is not None else None
+        if hit is None or hit[0] == self.seq.uid:            # bieżąca zakładka jako cel – ignorowana
+            if d.get("tab"):
+                d["tab"] = None
+                self._set_tab_hover(None)
+                self._drag_label = None
+            return False
+        uid, name = hit
+        copy = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        if d.get("tab") is None and self.doc is not None and self.doc.dragging:
+            self.doc.preview(lambda: None)                   # klipy wracają na miejsce
+        d["tab"], d["copy"] = uid, copy
+        self._set_tab_hover(uid)
+        self.ghost = None
+        self.drop_row = None
+        self._snap_line = None
+        local = self.mapFromGlobal(gpos)
+        text = (tr("Kopiuj na koniec „{name}”") if copy else tr("Przenieś na koniec „{name}”")).format(name=name)
+        self._drag_label = (QPointF(max(HEADER_W, min(local.x(), self.width() - 8)), self.height() - 6), text)
+        self.setCursor(Qt.CursorShape.DragCopyCursor if copy else Qt.CursorShape.DragMoveCursor)
+        return True
+
+    def _set_tab_hover(self, uid: str | None) -> None:
+        if self.tab_hover is not None:
+            self.tab_hover(uid)
 
     # --- autoprzewijanie (etap 14): kursor przy krawędzi osi w czasie przeciągania klipu / krawędzi
     def _edge_speed(self, pos: QPointF, scrub: bool = False) -> tuple[float, float]:
@@ -1180,6 +1219,7 @@ class TimelineCanvas(QWidget):
         self._drag_label = None
         self.ghost = None
         self.drop_row = None
+        self._set_tab_hover(None)
         self.unsetCursor()
 
     def keyPressEvent(self, e):
@@ -1226,6 +1266,10 @@ class TimelineCanvas(QWidget):
                 self.doc.commit(tr("Długość przejścia"))
             else:
                 self.doc.cancel()
+        elif mode == "move" and d.get("tab"):                # upuszczenie na zakładkę innej sekwencji (etap 26)
+            self.doc.cancel()
+            copy = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            self.clips_to_sequence.emit(sorted(d["uids"]), d["tab"], copy)
         elif mode == "move":
             if d["moved"]:
                 self.doc.commit(tr("Przesuń klip"))

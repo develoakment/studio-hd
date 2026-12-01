@@ -19,6 +19,17 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 - **Shortsy zostają w projekcie filmu**: Short z highlightu otwiera się w nowej zakładce (kilka naraz – każdy w swojej,
   aktywny pierwszy), a Ctrl+S zapisuje ten sam plik – nie ma już pytania o nowy projekt „… – Shorts.shd”.
   Sekwencje zagnieżdżone nie dostają zakładki, dopóki nie otworzysz ich dwuklikiem na klipie.
+- **Kopiuj / Przenieś do sekwencji** (prawy przycisk na klipie, menu Edycja, menu Wideo → Sekwencje): zaznaczone
+  klipy – z dźwiękiem, efektami, animacjami, przejściami między nimi i highlightami z zakresu – lądują **na końcu**
+  wybranej sekwencji projektu albo **w miejscu jej głowicy** (zajęte miejsce → nowa ścieżka, jak przy Ctrl+V). Inne
+  kl/s – cięcia wyrównane do klatek celu; klip 16:9 trafia do Shorta 9:16 bez zmian kadru.
+- **Przeciągnij klip na zakładkę** innej sekwencji: bez klawisza – przeniesienie na jej koniec, z **Ctrl** – kopia;
+  zakładka-cel się podświetla, a ty zostajesz w bieżącej. Przeniesienie zostawia w źródle lukę (jak Ctrl+X); Ctrl+Z
+  cofa osobno w każdej zakładce („Wklej z …” w celu, „Przenieś do …” w źródle). Kafelek biblioteki albo plik
+  upuszczony na zakładkę – przejście na nią i wstawienie na końcu.
+- **Nowa sekwencja z zaznaczenia, z zakresu I/O albo z highlightu** (np. 20-minutowy film z 2-godzinnego nagrania) –
+  ten sam rozmiar i kl/s, zawartość od 0, otwiera się w nowej zakładce. Menu highlightu (linijka i panel
+  Znaczników): „Kopiuj highlight do sekwencji ▸”; prawy przycisk na pustej linijce – zakres I/O.
 
 ## 2.2.6 – 2026-12-01
 

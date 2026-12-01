@@ -6,7 +6,8 @@ uid sekwencji (kolejność zakładek ≠ kolejność ``project.sequences``).
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QTabBar, QToolButton, QToolTip, QWidget
 
 from studio_hd.i18n import tr
@@ -59,6 +60,22 @@ class SeqTabBar(QTabBar):
                 return
         super().mouseReleaseEvent(e)
 
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        i = self.owner.index_of(self.owner.drop_target) if self.owner.drop_target else -1
+        if i < 0:
+            return
+        from studio_hd.ui import theme
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        acc = QColor(theme.current_accent())
+        fill = QColor(acc)
+        fill.setAlpha(60)
+        p.setPen(QPen(acc, 2))
+        p.setBrush(fill)
+        p.drawRoundedRect(QRectF(self.tabRect(i)).adjusted(1, 1, -1, -1), 4, 4)
+        p.end()
+
     def event(self, e):
         if e.type() == QEvent.Type.ToolTip:
             i = self.tabAt(e.pos())
@@ -80,6 +97,7 @@ class SequenceTabs(QWidget):
     rename_requested = Signal(str)
     open_shorts_requested = Signal()
     close_others_requested = Signal(str)
+    payload_dropped = Signal(str, object)    # kafelek biblioteki / plik upuszczony na zakładkę (etap 26)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -91,6 +109,8 @@ class SequenceTabs(QWidget):
         self._nested: set[str] = set()
         self._kinds: dict[str, str] = {}
         self.is_dirty = lambda uid: False          # workspace podmienia: niezapisane zmiany sekwencji
+        self.drop_target: str | None = None        # zakładka podświetlona przy przeciąganiu (etap 26)
+        self.setAcceptDrops(True)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(8, 0, 8, 4)
         lay.setSpacing(2)
@@ -204,6 +224,56 @@ class SequenceTabs(QWidget):
     def tab_text(self, uid: str) -> str:
         i = self.index_of(uid)
         return self.bar.tabText(i) if i >= 0 else ""
+
+    # ------------------------------------------------------------ przeciąganie na zakładkę (etap 26)
+    def tab_at_global(self, gpos) -> str | None:
+        """uid zakładki pod punktem ekranu (przeciąganie klipów z osi – mysz „złapana” przez oś)."""
+        p = self.bar.mapFromGlobal(QPoint(int(gpos.x()), int(gpos.y())))
+        if not self.bar.rect().contains(p):
+            return None
+        i = self.bar.tabAt(p)
+        return self.bar.tabData(i) if i >= 0 else None
+
+    def set_drop_target(self, uid: str | None) -> None:
+        if uid != self.drop_target:
+            self.drop_target = uid
+            self.bar.update()
+
+    @staticmethod
+    def _payload(md):
+        from studio_hd.ui.video.timeline_view import TimelineCanvas
+        pl = TimelineCanvas._payload(md)
+        return pl if pl is not None and pl[0] != "fx" else None
+
+    def _tab_under(self, pos) -> str | None:
+        return self.tab_at_global(self.mapToGlobal(pos.toPoint()))
+
+    def dragEnterEvent(self, e):
+        if self._payload(e.mimeData()) is not None:
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e):
+        uid = self._tab_under(e.position())
+        self.set_drop_target(uid)
+        if uid and self._payload(e.mimeData()) is not None:
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragLeaveEvent(self, e):
+        self.set_drop_target(None)
+
+    def dropEvent(self, e):
+        uid = self._tab_under(e.position())
+        pl = self._payload(e.mimeData())
+        self.set_drop_target(None)
+        if uid and pl is not None:
+            e.acceptProposedAction()
+            self.payload_dropped.emit(uid, pl)
+        else:
+            e.ignore()
 
     # ------------------------------------------------------------ zdarzenia
     def _emit_at(self, sig, i: int) -> None:

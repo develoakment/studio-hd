@@ -85,6 +85,8 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "close_seq": ("Zamknij zakładkę sekwencji", "Ctrl+W", "Ctrl+W"),
     "rename_seq": ("Zmień nazwę sekwencji…", "", ""),
     "duplicate_seq": ("Duplikuj sekwencję", "", ""),
+    "seq_from_sel": ("Nowa sekwencja z zaznaczenia", "", ""),
+    "seq_from_io": ("Nowa sekwencja z zakresu I/O", "", ""),
     "properties": ("Właściwości klipu", "Alt+P", "Alt+P"),
     "library": ("Pokaż bibliotekę", "", ""),
 }

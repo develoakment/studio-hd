@@ -319,6 +319,7 @@ class VideoWorkspace(QWidget):
         self.markers.short_requested.connect(lambda uids: self.short_from_highlights(uids))
         self.markers.export_requested.connect(self.export_marker_range)
         self.markers.io_requested.connect(self.io_from_marker)
+        self.markers.highlight_menu = self.add_highlight_menu
         self.markers.chapters_requested.connect(self.show_chapters)
         self.markers.short_name = self._sequence_name
         from studio_hd.ui.video.titles_panel import TitlesPanel
@@ -404,6 +405,10 @@ class VideoWorkspace(QWidget):
         t.nested_activated.connect(self.open_sequence)
         t.clip_activated.connect(self._clip_activated)
         t.anim_activated.connect(lambda _u: self.show_properties("anim"))     # etap 19: dwuklik na strefie animacji
+        t.tab_probe = self._tab_probe                    # etap 26: przeciąganie klipów na zakładkę
+        t.tab_hover = self.seq_tabs.set_drop_target
+        t.clips_to_sequence.connect(lambda uids, dst, cp: self.transfer_clips(uids, dst, "end", move=not cp))
+        self.seq_tabs.payload_dropped.connect(self._drop_on_tab)
         t.selection_changed.connect(self._update_actions)
         t.selection_changed.connect(self._on_selection)
         t.selection_changed.connect(self.preview.update)
@@ -569,6 +574,8 @@ class VideoWorkspace(QWidget):
         V("close_seq", lambda: self.seq and self.close_tab(self.seq.uid), "close")
         V("rename_seq", lambda: self.rename_sequence(), "pen")
         V("duplicate_seq", lambda: self.duplicate_sequence(), "duplicate")
+        V("seq_from_sel", lambda: self.new_sequence_from(), "film")
+        V("seq_from_io", self.new_sequence_from_io, "in_point")
         V("properties", lambda: self.show_properties() if self.timeline.selection or self.timeline.trans_sel
           else self.status.emit(tr("Zaznacz klip na osi czasu, aby zobaczyć jego właściwości.")), "settings")
         V("library", lambda: self.show_library(), "image")
@@ -660,6 +667,10 @@ class VideoWorkspace(QWidget):
         seq = m.addMenu(icon("film"), tr("Sekwencje"))
         self._add_sequence_actions(seq)
         seq.addSeparator()
+        self._add_transfer_menus(seq, lazy=True)
+        seq.addAction(A["seq_from_sel"])
+        seq.addAction(A["seq_from_io"])
+        seq.addSeparator()
         for aid in ("nest", "unnest", "open_nested", "parent_seq"):
             seq.addAction(A[aid])
         m.addSeparator()
@@ -745,6 +756,11 @@ class VideoWorkspace(QWidget):
             else:
                 m.addAction(A[aid])
                 out.append(A[aid])
+        out.append(m.addSeparator())
+        out += self._add_transfer_menus(m, lazy=True)          # etap 26
+        for aid in ("seq_from_sel", "seq_from_io"):
+            m.addAction(A[aid])
+            out.append(A[aid])
         return out
 
     # ================================================================ projekt i sekwencje
@@ -2187,6 +2203,231 @@ class VideoWorkspace(QWidget):
             self.timeline.select(res.uids)
         return [edit.find_clip(self.seq, u)[1] for u in res.uids]
 
+    # ================================================================ między sekwencjami (etap 26)
+    def _other_sequences(self) -> list[Sequence]:
+        """Cele „Kopiuj / Przenieś do sekwencji”: otwarte zakładki (w ich kolejności), potem reszta projektu."""
+        if not self.project or self.seq is None:
+            return []
+        cur = self.seq.uid
+        opened = [u for u in self.open_tabs() if u != cur]
+        rest = [q.uid for q in self.project.sequences if q.uid != cur and q.uid not in opened]
+        return [s for s in (self._find_seq(u) for u in opened + rest) if s is not None]
+
+    def _tab_probe(self, gpos) -> tuple[str, str] | None:
+        uid = self.seq_tabs.tab_at_global(gpos)
+        seq = self._find_seq(uid) if uid else None
+        return (uid, seq.name) if seq is not None else None
+
+    def _drop_on_tab(self, uid: str, payload) -> None:
+        """Kafelek biblioteki / plik upuszczony na zakładkę: przejście na nią i wstawienie na końcu."""
+        if self._find_seq(uid) is None:
+            return
+        if self.seq is None or self.seq.uid != uid:
+            self._pause()
+            self.set_current(uid)
+        self._on_drop(payload, self.seq.duration, None)
+
+    def tab_time(self, uid: str) -> int:
+        """Zapamiętana głowica zakładki (bieżąca – głowica odtwarzacza)."""
+        if self.seq is not None and uid == self.seq.uid:
+            return int(self._t())
+        seq = self._find_seq(uid)
+        return self._view_of(seq)[0] if seq is not None and self.project else 0
+
+    def _set_tab_time(self, uid: str, t: int) -> None:
+        v = self.project.seq_views.setdefault(uid, {})
+        v["t"] = int(t)
+
+    def transfer_clips(self, uids=None, dst_uid: str = "", where: str = "end", move: bool = False) -> list[str]:
+        """„Kopiuj / Przenieś do sekwencji” i upuszczenie klipów na zakładkę: wklejka na końcu (albo w zapamiętanej
+        głowicy) sekwencji ``dst_uid``. Dwa kroki cofania – najpierw w celu „Wklej z „X””, potem (przeniesienie, gdy
+        coś wklejono) w źródle „Przenieś do „Y””. Zostajemy w bieżącej zakładce. Zwraca uid nowych klipów w celu."""
+        if not self.doc or self._text_focus():
+            return []
+        src = self.seq
+        dst = self._find_seq(dst_uid)
+        sel = list(uids) if uids is not None else self._sel()
+        if dst is None or dst is src or dst.uid not in self.docs:
+            return []
+        if move:
+            sel = CB.movable(src, sel, self.timeline.linked)
+        data = CB.copy_clips(src, sel, self.doc.pool, self.timeline.linked,
+                             source={"project": getattr(self.project, "uid", "")}) if sel else None
+        if data is None:
+            self.status.emit(tr("Zaznacz klipy do przeniesienia.") if move else tr("Zaznacz klipy do skopiowania."))
+            return []
+        return self._transfer_data(data, dst, where, move)
+
+    def _transfer_data(self, data: dict, dst: Sequence, where: str, move: bool) -> list[str]:
+        src, pool = self.seq, self.doc.pool
+        self._pause()
+        at = CB.dest_time(dst, where, self.tab_time(dst.uid))
+        base = CB.base_track(dst)
+        res = self.docs[dst.uid].edit(tr("Wklej z „{src}”").format(src=src.name),
+                                      lambda: CB.paste_clips(dst, data, at, pool, base))
+        if res.skipped:
+            self.status.emit(tr("Pominięto sekwencję zagnieżdżoną – wklejenie do „{dst}” utworzyłoby pętlę: "
+                                "{names}").format(dst=dst.name, names=", ".join(res.skipped)))
+        if not res.uids:
+            if not res.skipped:
+                self.status.emit(tr("Nic nie wklejono do „{dst}”.").format(dst=dst.name))
+            return []
+        self._set_tab_time(dst.uid, res.end)            # jak Ctrl+V: głowica celu za wklejonym fragmentem
+        if move:
+            marks = CB.copied_marker_uids(data) if res.markers else set()
+            self.doc.edit(tr("Przenieś do „{dst}”").format(dst=dst.name),
+                          lambda: CB.remove_copied(src, res.src_uids, marks))
+            self.timeline.clear_selection()
+        if self.player is not None:                     # cel bywa zagnieżdżony w bieżącej sekwencji
+            self.player.refresh()
+        n = len(res.uids)
+        if res.skipped:
+            pass
+        elif move:
+            text = tr("Przeniesiono klipy ({n}) na koniec „{dst}”") if where == "end" else \
+                tr("Przeniesiono klipy ({n}) do „{dst}” w miejscu głowicy")
+            self.status.emit(text.format(n=n, dst=dst.name) + " – " +
+                             tr("Ctrl+Z cofa osobno w każdej zakładce."))
+        else:
+            text = tr("Skopiowano klipy ({n}) na koniec „{dst}”.") if where == "end" else \
+                tr("Skopiowano klipy ({n}) do „{dst}” w miejscu głowicy.")
+            self.status.emit(text.format(n=n, dst=dst.name))
+        self._update_actions()
+        return list(res.uids)
+
+    def copy_highlight_to(self, marker_uid: str, dst_uid: str, where: str = "end") -> list[str]:
+        """Menu highlightu → „Kopiuj highlight do sekwencji ▸”: materiał zakresu (wszystkie ścieżki, przecięty na
+        granicach jak przy Shorcie) wklejony do innej sekwencji."""
+        mk = self._marker(marker_uid)
+        dst = self._find_seq(dst_uid)
+        if mk is None or dst is None or dst is self.seq:
+            return []
+        a, b = edit.short_span(self.seq, mk)
+        data = CB.copy_range(self.seq, a, b, self.doc.pool, skip_marker=marker_uid)
+        if data is None:
+            self.status.emit(tr("W zakresie highlightu nie ma klipów."))
+            return []
+        return self._transfer_data(data, dst, where, False)
+
+    def fill_transfer_menu(self, m: QMenu, move: bool, uids=None, marker: str | None = None) -> QMenu:
+        """Podmenu „Kopiuj / Przenieś do sekwencji ▸”: każda inna sekwencja ▸ „Na końcu” / „W miejscu głowicy (0:42)”.
+        ``marker`` – kopiowanie highlightu (bez zaznaczenia klipów)."""
+        from studio_hd.ui.video.seq_tabs import KIND_ICON, seq_kind
+        from studio_hd.video.media import format_duration
+        m.clear()
+        has = marker is not None or bool(list(uids) if uids is not None else self._sel())
+        others = self._other_sequences()
+        if not others:
+            m.addAction(tr("Brak innych sekwencji – nową dodasz przyciskiem „+” przy zakładkach")).setEnabled(False)
+        nested = self.project.nested_sequence_uids() if self.project else set()
+        opened = set(self.open_tabs())
+        sep = False
+        for s in others:
+            if not sep and s.uid not in opened and m.actions():
+                m.addSeparator()
+                sep = True
+            sm = m.addMenu(icon(KIND_ICON[seq_kind(s, nested)]), s.name)
+            sm.setEnabled(has)
+            t = format_duration(ticks_to_s(self.tab_time(s.uid)))
+            for where, label, ic in (("end", tr("Na końcu"), "to_end"),
+                                     ("playhead", tr("W miejscu głowicy ({t})").format(t=t), "in_point")):
+                if marker is not None:
+                    fn = (lambda u=s.uid, w=where: self.copy_highlight_to(marker, u, w))
+                else:
+                    fn = (lambda u=s.uid, w=where: self.transfer_clips(uids, u, w, move))
+                a = sm.addAction(icon(ic), label, fn)
+                a.setProperty("seq_uid", s.uid)
+                a.setProperty("where", where)
+        if marker is None:
+            m.addSeparator()
+            m.addAction(self.actions_by_id["seq_from_sel"])
+        return m
+
+    def _add_transfer_menus(self, m: QMenu, lazy: bool = False) -> list:
+        """„Kopiuj do sekwencji ▸” i „Przenieś do sekwencji ▸” (``lazy`` – wypełniane przy otwarciu: menu główne)."""
+        out = []
+        for move, label, ic in ((False, tr("Kopiuj do sekwencji"), "copy"), (True, tr("Przenieś do sekwencji"), "arrow")):
+            sm = m.addMenu(icon(ic), label)
+            sm.setProperty("transfer", "move" if move else "copy")
+            if lazy:
+                sm.aboutToShow.connect(lambda sm=sm, mv=move: self.fill_transfer_menu(sm, mv))
+            else:
+                self.fill_transfer_menu(sm, move)
+            out.append(sm.menuAction())
+        return out
+
+    def _new_sequence_with(self, seq: Sequence, select: list[str] | None = None) -> Sequence:
+        """Dopisuje gotową sekwencję do projektu, otwiera jej zakładkę i przechodzi na nią (decyzja etapu 26)."""
+        self._pause()
+        self.project.sequences.append(seq)
+        self.project.mark_structure_dirty()
+        self._add_doc(seq)
+        self.set_current(seq.uid)
+        self.timeline.zoom_fit()
+        if select:
+            self.timeline.select(select)
+        self.sequences_changed.emit()
+        self.dirty_changed.emit()
+        self.status.emit(tr("Nowa sekwencja „{name}” – otwarta w nowej zakładce.").format(name=seq.name))
+        return seq
+
+    def new_sequence_from(self, uids=None, span: tuple[int, int] | None = None, name: str | None = None,
+                          marker: str | None = None) -> Sequence | None:
+        """Nowa sekwencja (rozmiar i fps źródła, zawartość od 0) w nowej zakładce:
+        ``span`` – cały materiał zakresu (I/O, highlight; ``marker`` – pomijany znacznik), inaczej tylko zaznaczone
+        klipy (z połączonymi) – od pierwszego zaznaczonego."""
+        if not self.doc or not self.project:
+            return None
+        src = self.seq
+        base = name or tr("{name} – fragment").format(name=src.name)
+        title = self.project.unique_sequence_name(base)
+        if span is not None:
+            from studio_hd.video.subseq import extract_range
+            a, b = sorted(int(x) for x in span)
+            if b - a < frame_ticks(src.fps):
+                self.status.emit(tr("Zakres jest pusty."))
+                return None
+            out = extract_range(src, a, b, title, skip_marker=marker)
+            return self._new_sequence_with(out)
+        sel = list(uids) if uids is not None else self._sel()
+        data = CB.copy_clips(src, sel, self.doc.pool, self.timeline.linked) if sel else None
+        if data is None:
+            self.status.emit(tr("Zaznacz klipy, z których powstanie nowa sekwencja."))
+            return None
+        out = Sequence.create(title, src.width, src.height, src.fps)
+        if src.script_styles is not None:              # style napisów scenariusza jak w źródle
+            out.script_styles = copy.deepcopy(src.script_styles)
+        res = CB.paste_clips(out, data, 0, self.doc.pool, CB.base_track(out))
+        return self._new_sequence_with(out, res.uids)
+
+    def new_sequence_from_io(self) -> Sequence | None:
+        s = self.seq
+        if s is None or s.in_point is None or s.out_point is None:
+            self.status.emit(tr("Ustaw zakres I/O (I i O), z którego powstanie nowa sekwencja."))
+            return None
+        return self.new_sequence_from(span=(s.in_point, s.out_point))
+
+    def new_sequence_from_highlight(self, uid: str) -> Sequence | None:
+        mk = self._marker(uid)
+        if mk is None:
+            return None
+        name = (mk.get("name") or "").strip() or None
+        return self.new_sequence_from(span=edit.short_span(self.seq, mk), name=name, marker=uid)
+
+    def add_highlight_menu(self, m: QMenu, uid: str) -> None:
+        """Pozycje highlightu (menu linijki i panelu Znaczników): nowa sekwencja / kopia do innej sekwencji."""
+        m.addAction(icon("film"), tr("Nowa sekwencja z highlightu"), lambda: self.new_sequence_from_highlight(uid))
+        sm = m.addMenu(icon("copy"), tr("Kopiuj highlight do sekwencji"))
+        self.fill_transfer_menu(sm, False, marker=uid)
+
+    def ruler_menu(self, t: int | None = None) -> QMenu:
+        """Prawy przycisk na pustej linijce: zakres I/O i nowa sekwencja z niego (bez ``exec`` – testy)."""
+        A = self.actions_by_id
+        m = QMenu(self)
+        for aid in ("mark_in", "mark_out", "clear_range", None, "seq_from_io", "save_highlight", None, "marker"):
+            m.addSeparator() if aid is None else m.addAction(A[aid])
+        return m
+
     def paste_attributes(self, groups=None, run: bool = True):
         """Ctrl+Alt+V: wybrane atrybuty (efekty, kolor, animacje, położenie, prędkość, dźwięk) z klipu w schowku na
         zaznaczone klipy. ``groups`` – bez okna (testy); ``run=False`` – zwraca okno bez ``exec``."""
@@ -2320,6 +2561,10 @@ class VideoWorkspace(QWidget):
             self.actions_by_id[aid].setEnabled(has)
         self.actions_by_id["link"].setEnabled(len(self.timeline.selection) >= 2)
         self.actions_by_id["nest"].setEnabled(has)
+        self.actions_by_id["seq_from_sel"].setEnabled(has)
+        s = self.seq
+        self.actions_by_id["seq_from_io"].setEnabled(s is not None and s.in_point is not None
+                                                     and s.out_point is not None)
         nested = self._selected_nested() is not None
         self.actions_by_id["unnest"].setEnabled(nested)
         self.actions_by_id["open_nested"].setEnabled(nested)
@@ -2356,6 +2601,9 @@ class VideoWorkspace(QWidget):
             f.setBold(True)
             a.setFont(f)
             m.addAction(icon("trash"), tr("Usuń przejście"), lambda: self.remove_transition(uid))
+        elif isinstance(t, tuple) and t[0] == "ruler":       # pusta linijka – zakres I/O (etap 26)
+            m.deleteLater()
+            return self.ruler_menu(t[1])
         elif isinstance(t, tuple) and t[0] == "marker":
             uid = t[1]
             mk = edit.find_marker(self.seq, uid)
@@ -2372,6 +2620,7 @@ class VideoWorkspace(QWidget):
             if mk is not None and edit.is_range(mk):
                 m.addAction(icon("export"), tr("Eksportuj zakres…"), lambda: self.export_marker_range(uid))
                 m.addAction(icon("in_point"), tr("Ustaw I/O z zakresu"), lambda: self.io_from_marker(uid))
+                self.add_highlight_menu(m, uid)
             m.addSeparator()
             m.addAction(tr("Zmień nazwę…"), lambda: self.rename_marker(uid))
             m.addAction(icon("trash"), tr("Usuń znacznik"),
@@ -2385,6 +2634,7 @@ class VideoWorkspace(QWidget):
             m.addSeparator()
             for aid in ("cut", "copy", "paste", "paste_attrs", "duplicate"):
                 m.addAction(A[aid])
+            self._add_transfer_menus(m)                       # etap 26: do innej sekwencji projektu
             m.addSeparator()
             if c0 is not None and c0.nested:
                 m.addAction(A["open_nested"])
@@ -2454,6 +2704,8 @@ class VideoWorkspace(QWidget):
         elif track_uid:
             a = m.addAction(icon("paste"), tr("Wklej tutaj"), lambda: self.paste(at=t, track_uid=track_uid))
             a.setEnabled(self.has_clipboard())
+            if self.actions_by_id["seq_from_io"].isEnabled():
+                m.addAction(A["seq_from_io"])
             m.addSeparator()
             m.addAction(tr("Zamknij lukę"),
                         lambda: self.doc.edit(tr("Zamknij lukę"), lambda: edit.close_gap(self.seq, track_uid, t)))

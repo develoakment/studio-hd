@@ -37,6 +37,7 @@ class MarkersPanel(QWidget):
         super().__init__(parent)
         self.doc: SequenceDocument | None = None
         self.short_name = lambda _uid: None   # ustawiane przez obszar roboczy: uid sekwencji → nazwa albo None
+        self.highlight_menu = None            # (menu, uid) – pozycje highlightu z obszaru roboczego (etap 26)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
         top = QHBoxLayout()
@@ -218,11 +219,16 @@ class MarkersPanel(QWidget):
         if not it.isSelected():
             self.tree.clearSelection()
             it.setSelected(True)
-        uid = self._uid(it)
+        m = self.build_menu(self._uid(it))
+        if m is not None:
+            m.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def build_menu(self, uid: str) -> QMenu | None:
+        """Menu znacznika (zaznaczenie w liście) – bez ``exec`` (testy)."""
         mk = self._marker(uid)
-        if mk is None:
-            return
-        uids = self.selected_uids()
+        if mk is None or self.doc is None:
+            return None
+        uids = self.selected_uids() or [uid]
         m = QMenu(self)
         n = len(uids)
         m.addAction(icon("phone"), tr("Utwórz Shorta…") if n == 1 else tr("Utwórz Shorta z {n} highlightów…").format(n=n),
@@ -231,6 +237,8 @@ class MarkersPanel(QWidget):
         a.setEnabled(edit.is_range(mk))
         a = m.addAction(icon("in_point"), tr("Ustaw I/O z zakresu"), lambda: self.io_requested.emit(uid))
         a.setEnabled(edit.is_range(mk))
+        if self.highlight_menu is not None and n == 1 and edit.is_range(mk):
+            self.highlight_menu(m, uid)              # etap 26: nowa sekwencja / kopia do innej sekwencji
         m.addSeparator()
         m.addAction(tr("Zmień nazwę"), lambda: self._edit_cell(uid, C_NAME))
         m.addAction(tr("Notatka"), lambda: self._edit_cell(uid, C_NOTE))
@@ -251,4 +259,4 @@ class MarkersPanel(QWidget):
         m.addAction(tr("Rozdziały YouTube…"), self.chapters_requested.emit)
         m.addSeparator()
         m.addAction(icon("trash"), tr("Usuń znacznik"), self.delete_selected)
-        m.exec(self.tree.viewport().mapToGlobal(pos))
+        return m

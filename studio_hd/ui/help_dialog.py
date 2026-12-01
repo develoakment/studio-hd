@@ -68,6 +68,11 @@ FIRST_STEPS = [
                                  "(też zamknięte i zagnieżdżone). {next_seq} / {prev_seq} przełącza zakładki, "
                                  "{close_seq} zamyka zakładkę (sekwencja zostaje w projekcie), dwuklik zmienia nazwę. "
                                  "Każda zakładka pamięta głowicę, powiększenie i zaznaczenie."),
+    ("Wycinki między filmami", "Prawy przycisk na klipie → „Kopiuj do sekwencji” / „Przenieś do sekwencji”: wycinek "
+                               "trafia na koniec wybranej sekwencji albo w miejsce jej głowicy. Klip przeciągnięty na "
+                               "zakładkę innej sekwencji przenosi się na jej koniec (z Ctrl – kopiuje); w źródle "
+                               "zostaje luka, a Ctrl+Z cofa osobno w każdej zakładce. Nową sekwencję zrobisz też z "
+                               "zaznaczenia, zakresu I/O albo highlightu (menu Wideo → Sekwencje, menu znacznika)."),
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "

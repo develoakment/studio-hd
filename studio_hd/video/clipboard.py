@@ -121,6 +121,8 @@ class Pasted:
     new_tracks: int = 0
     markers: int = 0
     new_media: list[MediaRef] = field(default_factory=list)
+    src_uids: list[str] = field(default_factory=list)   # uid klipów źródła, które wklejono (przenoszenie, etap 26)
+    start: int = 0                                      # chwila wklejenia (wyrównana do klatki)
 
 
 def merge_media(pool: MediaPool, refs: list[dict]) -> tuple[dict[str, str], list[MediaRef]]:
@@ -262,7 +264,7 @@ def paste_clips(seq: Sequence, data: dict, t: int, pool: MediaPool, target: str 
     połączone ze sobą, nie z oryginałem)."""
     res = Pasted()
     t = snap_to_frame(max(0, int(t)), seq.fps)
-    res.end = t
+    res.end = res.start = t
     if not is_clip_data(data):
         return res
     src_fps = Fraction(*data.get("fps", [seq.fps_num, seq.fps_den]))
@@ -333,9 +335,10 @@ def paste_clips(seq: Sequence, data: dict, t: int, pool: MediaPool, target: str 
             fresh = not _fits(_stack(seq, g), base, placed)
         rows, made = _rows_for(seq, g, base, n, fresh)
         res.new_tracks += made
-        for r, c in placed:
+        for (r, c), (e, _c) in zip(placed, items):
             rows[r].clips.append(c)
             res.uids.append(c.uid)
+            res.src_uids.append(str((e.get("clip") or {}).get("uid", "")))
     edit.fix_transitions(seq, before)
     if data.get("script_styles"):              # style napisów scenariusza, których tu nie ma (etap 24)
         from studio_hd.video.script import merge_styles
@@ -373,6 +376,70 @@ def duplicate(seq: Sequence, uids, pool: MediaPool, linked: bool = True) -> Past
     if data is None:
         return Pasted()
     return paste_clips(seq, data, int(data["t1"]), pool, markers=False)
+
+
+# ---------------------------------------------------------------- między sekwencjami (etap 26)
+
+WHERE = ("end", "playhead")
+
+
+def dest_time(dst: Sequence, where: str = "end", t: int | None = None) -> int:
+    """Chwila wklejenia w sekwencji docelowej: koniec (pusta – 0) albo zapamiętana głowica (wyrównana do klatki)."""
+    if where == "playhead" and t is not None:
+        return snap_to_frame(max(0, int(t)), dst.fps)
+    return snap_to_frame(dst.duration, dst.fps)
+
+
+def base_track(dst: Sequence) -> str | None:
+    """Ścieżka bazowa wklejki w innej sekwencji: najniższa ścieżka obrazu (resztę układu robią kolizje)."""
+    stack = dst.visual_stack()
+    return stack[0].uid if stack else None
+
+
+def copy_range(seq: Sequence, a: int, b: int, pool: MediaPool | None = None, skip_marker=None) -> dict | None:
+    """Dane schowka z zakresu [a, b) wszystkich ścieżek (highlight → „Kopiuj do sekwencji”): klipy przecięte na
+    granicach jak przy Shorcie (``subseq.extract_range``), czas liczony od ``a`` – luka na początku zakresu zostaje."""
+    from studio_hd.video.subseq import extract_range
+    part = extract_range(seq, a, b, seq.name, skip_marker=skip_marker)
+    uids = [c.uid for _t, c in edit.all_clips(part)]
+    data = copy_clips(part, uids, pool, linked=True, markers=True, source={"seq_name": seq.name})
+    if data is None:
+        return None
+    data["t0"], data["t1"] = 0, max(int(data["t1"]), part.duration)
+    data["source"]["seq"] = seq.uid
+    return data
+
+
+def remove_copied(src: Sequence, uids, marker_uids=()) -> int:
+    """Przenoszenie / Wytnij: usuwa z ``src`` dokładnie te klipy (bez dobierania połączonych – kopia już je
+    objęła) i skopiowane znaczniki. Luka zostaje (jak „Usuń klip”). Zwraca liczbę usuniętych klipów."""
+    n = edit.delete(src, list(uids), False, False)
+    for uid in marker_uids:
+        edit.remove_marker(src, uid)
+    return n
+
+
+def movable(src: Sequence, uids, linked: bool = True) -> list[str]:
+    """Klipy, które da się przenieść: z połączonymi, bez klipów na zablokowanych ścieżkach (tych „Usuń” nie rusza)."""
+    targets = edit.with_linked(src, uids, linked)
+    return [c.uid for t, c in edit.all_clips(src) if c.uid in targets and not t.locked]
+
+
+def transfer(src: Sequence, uids, dst: Sequence, pool: MediaPool, where: str = "end", t: int | None = None,
+             move: bool = False, markers: bool = True, linked: bool = True) -> Pasted:
+    """Kopiuj / Przenieś zaznaczone klipy (z połączonymi) do innej sekwencji projektu – na koniec albo w chwili
+    ``t`` (``where="playhead"``), od najniższej ścieżki obrazu; kolizje → nowe ścieżki (jak Ctrl+V). Inne fps –
+    cięcia wyrównane do klatek celu, rozmiar kadru bez zmian. ``move`` – wklejone klipy (i skopiowane znaczniki)
+    znikają ze źródła, luka zostaje; pominięte (pętla sekwencji zagnieżdżonych) zostają w źródle."""
+    if move:
+        uids = movable(src, uids, linked)
+    data = copy_clips(src, uids, pool, linked, markers=markers)
+    if data is None or src is dst:
+        return Pasted()
+    res = paste_clips(dst, data, dest_time(dst, where, t), pool, base_track(dst), markers=markers)
+    if move and res.uids:
+        remove_copied(src, res.src_uids, copied_marker_uids(data) if res.markers else ())
+    return res
 
 
 # ---------------------------------------------------------------- wklej atrybuty
