@@ -12,7 +12,7 @@ from studio_hd.video import keyframes as KF
 from studio_hd.video import timemap as TM
 from studio_hd.video.elements import single_text
 from studio_hd.video.media import probe
-from studio_hd.video.subseq import extract_range, short_from_marker
+from studio_hd.video.subseq import concat_ranges, extract_range, merge_spans, short_from_marker, short_from_markers
 from studio_hd.video.timeline import MediaPool, MediaRef, Sequence, s_to_ticks
 from tests.media_samples import make_video
 
@@ -190,6 +190,50 @@ def test_short_from_point_marker_and_render(qapp, clip6):
     assert img.width() == 270 and img.height() == 480
 
 
+# ---------------------------------------------------------------- kilka highlightów w jednym Shorcie
+
+def test_merge_spans_orders_and_joins_overlaps():
+    assert merge_spans([(5, 7), (1, 2), (6, 9), (2, 3), (4, 4)]) == [(1, 3), (5, 9)]
+
+
+def test_concat_ranges_glues_fragments(clip6):
+    seq, pool = _seq(clip6)
+    v = seq.tracks[0].clips[0]
+    edit.add_marker(seq, int(4.5 * S), "W drugim")
+    edit.add_marker(seq, int(2.5 * S), "Pomiędzy")              # poza fragmentami – nie trafia
+    part = concat_ranges(seq, [(4 * S, 5 * S), (S, 2 * S)], "Razem")
+    assert part.duration == 2 * S and part.name == "Razem"
+    vids = sorted(part.tracks[0].clips, key=lambda c: c.start)
+    assert [(c.start, c.end) for c in vids] == [(0, S), (S, 2 * S)]
+    assert TM.src_time(vids[0], 0) == TM.src_time(v, S)           # najpierw wcześniejszy na osi
+    assert TM.src_time(vids[1], S) == TM.src_time(v, 4 * S)
+    for c in vids:                                               # obraz i dźwięk połączone w obrębie fragmentu
+        assert len(edit.with_linked(part, [c.uid])) == 3
+    assert len({c.link for c in vids}) == 2
+    assert [(m["name"], m["time"]) for m in part.markers] == [("W drugim", int(1.5 * S))]
+    assert sum(len(t.clips) for t in seq.tracks) == 3            # źródło bez zmian
+
+
+@pytest.mark.parametrize("template", ["titles", "facecam"])
+def test_short_from_many_highlights(clip6, template):
+    seq, pool = _seq(clip6)
+    a = edit.add_range(seq, 4 * S, 5 * S, "Boss")
+    b = edit.add_range(seq, S, int(2.5 * S), "Klucz")
+    c = edit.add_range(seq, 2 * S, 3 * S, "Nachodzi")            # nachodzi na „Klucz” – materiał raz
+    sh = short_from_markers(seq, pool, [a, b, c], template, bottom_text="Sub!")
+    assert (sh.width, sh.height) == (1080, 1920) and sh.duration == 3 * S
+    assert sh.name == "Klucz + Nachodzi + Boss"
+    assert sh.origin["markers"] == [b["uid"], c["uid"], a["uid"]] and sh.origin["marker"] == b["uid"]
+    assert (sh.origin["start"], sh.origin["end"]) == (S, 5 * S)
+    assert not sh.markers                                        # użyte highlighty nie są kopiowane
+    named = short_from_markers(seq, pool, [a, b], template, name="Najlepsze")
+    assert named.name == "Najlepsze" and named.duration == int(2.5 * S)
+    if template == "titles":
+        texts = [single_text(x.props["element"])["props"]["text"] for t in named.tracks_of("overlay")
+                 for x in t.clips if x.stream == "element"]
+        assert texts[0] == "Najlepsze"
+
+
 # ---------------------------------------------------------------- eksport seryjny
 
 def _short_jobs(clip, tmp_path, n=3, secs=1.0):
@@ -318,13 +362,27 @@ def test_highlight_keys_panel_and_shorts(qapp, tmp_path, clip6):
     ws.doc.undo_stack.undo()                                       # cofnięcie zdejmuje powiązanie
     assert not any(m.get("short") for m in src.markers)
     ws.doc.undo_stack.redo()
+    # oba highlighty w jednym Shorcie – kolejność na osi, oba pamiętają nowego Shorta
+    n1 = len(w.project.sequences)
+    joined = ws.create_joined_short([m["uid"] for m in src.markers if edit.is_range(m)][::-1], "titles",
+                                    blur_bg=False)
+    assert len(joined) == 1 and len(w.project.sequences) == n1 + 1 and ws.seq is joined[0]
+    assert joined[0].duration == sum(edit.marker_span(m)[1] - edit.marker_span(m)[0]
+                                     for m in src.markers if edit.is_range(m))
+    assert all(m.get("short") == joined[0].uid for m in src.markers if edit.is_range(m))
+    stack = ws.docs[src.uid].undo_stack                            # powiązania zapisane w cofaniu źródła
+    stack.undo()
+    assert all(m.get("short") != joined[0].uid for m in src.markers if edit.is_range(m))
+    stack.redo()
+    ws.set_current(0)
     # okno eksportu seryjnego: obie sekwencje pionowe, nazwy plików wg wzorca
     dlg = ws.batch_export(run=False)
-    assert dlg.tree.topLevelItemCount() == 2 and not _all_buttons_without_tip(dlg)
+    assert dlg.tree.topLevelItemCount() == 3 and not _all_buttons_without_tip(dlg)
     assert dlg.tree.topLevelItem(1).text(2) == f"{src.name} – {shorts[1].name}.mp4"
     dlg.folder.setText(str(tmp_path / "shorts"))
     dlg.opts.res.setCurrentIndex(dlg.opts.res.count() - 1)          # 720×1280 – szybciej
     dlg.tree.topLevelItem(0).setCheckState(0, Qt.CheckState.Unchecked)
+    dlg.tree.topLevelItem(2).setCheckState(0, Qt.CheckState.Unchecked)
     assert len(dlg.jobs()) == 1
     dlg.start()
     assert dlg.wait(120) and dlg.result is not None
@@ -389,7 +447,15 @@ def test_vertical_dialog_range_mode(qapp):
     assert "60" not in dlg.range_len.text()
     assert dlg.b_all is not None and not _all_buttons_without_tip(dlg)
     dlg.b_all.click()
-    assert dlg.all_selected and dlg.result() == dlg.DialogCode.Accepted
+    assert dlg.all_selected and not dlg.joined and dlg.result() == dlg.DialogCode.Accepted
+    dlg.deleteLater()
+    # „Połącz w jednego Shorta”: łączna długość w przycisku, nazwa „H1 + H2” w kolejności na osi
+    dlg = VerticalDialog("Odcinek", ["YouTube klasyk"], ranges=rs, duration_s=120)
+    assert "76,0" in dlg.b_join.text() and dlg.joined_name() == "Klucz + Boss"
+    dlg.name.setText("Najlepsze")
+    assert dlg.joined_name() == "Najlepsze"
+    dlg.b_join.click()
+    assert dlg.joined and not dlg.all_selected and dlg.result() == dlg.DialogCode.Accepted
     dlg.deleteLater()
 
 

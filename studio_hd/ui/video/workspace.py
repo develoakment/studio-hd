@@ -2492,6 +2492,8 @@ class VideoWorkspace(QWidget):
         kw = dict(facecam_share=dlg.share.value() / 100, bottom_text=dlg.bottom.text().strip(),
                   title_style=BUILTIN_TEXT_STYLES.get(dlg.style.currentText()), blur_bg=dlg.blur_bg.isChecked(),
                   top_text=None if dlg.top_from_name.isChecked() else dlg.top.text().strip())
+        if dlg.joined:
+            return self.create_joined_short(uids, dlg.template.currentData(), name=dlg.joined_name(), **kw)
         if dlg.all_selected:
             return self.create_shorts(uids, dlg.template.currentData(), **kw)
         a, b = dlg.span()
@@ -2533,6 +2535,29 @@ class VideoWorkspace(QWidget):
         self.sequences_changed.emit()
         self.dirty_changed.emit()
         return [sh for _u, sh in created]
+
+    def create_joined_short(self, uids: list[str], template: str, name: str = "", **kw) -> list:
+        """Jeden Short 9:16 z kilku highlightów sklejonych w kolejności na osi; każdy highlight pamięta tego Shorta."""
+        from studio_hd.video.subseq import short_from_markers
+        src = self.seq
+        marks = [m for m in (self._marker(u) for u in uids) if m is not None]
+        if not marks:
+            return []
+        sh = short_from_markers(src, self.project.media, marks, template, name=name, **kw)
+        if sh.duration <= 0:
+            self.status.emit(tr("Zakres highlightu jest pusty – nie ma z czego zrobić Shorta."))
+            return []
+        self.project.sequences.append(sh)
+        self._add_doc(sh)
+        self.doc.edit(tr("Połącz highlighty w jednego Shorta"),
+                      lambda: [edit.update_marker(src, m["uid"], short=sh.uid) for m in marks])
+        self.project.mark_structure_dirty()
+        self.set_current(len(self.project.sequences) - 1)
+        self.status.emit(tr("Utworzono Shorta z {n} highlightów: {name}").format(n=len(marks), name=sh.name)
+                         + self._save_as_new())
+        self.sequences_changed.emit()
+        self.dirty_changed.emit()
+        return [sh]
 
     def batch_export(self, checked: set[str] | None = None, run: bool = True):
         """„Eksportuj Shortsy…” – sekwencje pionowe projektu naraz."""

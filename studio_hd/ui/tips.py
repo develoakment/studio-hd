@@ -308,6 +308,8 @@ TIPS: dict[str, str] = {
     "Koniec zakresu Shorta": "Koniec fragmentu filmu, z którego powstanie Short (sekundy).",
     "Utwórz dla wszystkich zaznaczonych": "Tworzy Shorta z każdego zaznaczonego highlightu – ten sam szablon i styl, "
                                           "każdy z własnym zakresem i nazwą.",
+    "Połącz w jednego Shorta": "Skleja wszystkie zaznaczone highlighty w jednego Shorta – w kolejności na osi, "
+                               "cięcia na styk. Nachodzące na siebie zakresy liczą się raz.",
     "Zaznacz wszystkie sekwencje": "Zaznacza wszystkie sekwencje pionowe do eksportu.",
     "Odznacz wszystkie sekwencje": "Odznacza wszystkie sekwencje pionowe.",
     "Folder Shortsów": "Folder, do którego trafią wszystkie wyeksportowane Shortsy.",

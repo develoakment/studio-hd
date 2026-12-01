@@ -1,5 +1,7 @@
 """Wycinanie fragmentu sekwencji (etap 8): zakres highlightu → nowa sekwencja → Short 9:16.
 
+``concat_ranges`` / ``short_from_markers`` – kilka highlightów sklejonych w jednego Shorta (kolejność na osi).
+
 ``extract_range`` robi kopię sekwencji, tnie ją w początku i końcu zakresu tą samą operacją co „Podziel”
 (``edit.split`` – czas źródła, prędkość, klatki kluczowe, animacje i przejścia liczone w jednym miejscu),
 wyrzuca klipy spoza zakresu i przesuwa resztę do zera. Klipy dostają nowe uid, połączenia obraz–dźwięk zostają
@@ -14,12 +16,13 @@ from studio_hd.video.layouts import vertical_sequence
 from studio_hd.video.timeline import MediaPool, Sequence, new_uid, snap_to_frame
 
 
-def extract_range(seq: Sequence, start: int, end: int, name: str = "", skip_marker: str | None = None) -> Sequence:
+def extract_range(seq: Sequence, start: int, end: int, name: str = "", skip_marker=None) -> Sequence:
     """Nowa sekwencja z fragmentu [start, end) sekwencji ``seq`` (wszystkie ścieżki), przesunięta do 0.
 
-    Znaczniki z zakresu są przesunięte (zakresy przycięte do granic); ``skip_marker`` – pomijany (highlight,
-    z którego powstaje Short). Zakres I/O nie jest kopiowany.
+    Znaczniki z zakresu są przesunięte (zakresy przycięte do granic); ``skip_marker`` – uid albo zbiór uid
+    pomijanych (highlighty, z których powstaje Short). Zakres I/O nie jest kopiowany.
     """
+    skip = {skip_marker} if isinstance(skip_marker, str) else set(skip_marker or ())
     a = snap_to_frame(max(0, int(start)), seq.fps)
     b = snap_to_frame(min(int(end), seq.duration), seq.fps)
     out = Sequence.from_dict(copy.deepcopy(seq.to_dict()))
@@ -50,7 +53,7 @@ def extract_range(seq: Sequence, start: int, end: int, name: str = "", skip_mark
     # znaczniki z zakresu
     marks = []
     for m in seq.markers:
-        if m["uid"] == skip_marker:
+        if m["uid"] in skip:
             continue
         s0, s1 = edit.marker_span(m)
         if edit.is_range(m):
@@ -73,6 +76,47 @@ def extract_range(seq: Sequence, start: int, end: int, name: str = "", skip_mark
     return out
 
 
+def merge_spans(spans) -> list[tuple[int, int]]:
+    """Zakresy w kolejności na osi; nachodzące / stykające się – połączone (ten sam materiał nie powtórzy się)."""
+    out: list[list[int]] = []
+    for a, b in sorted((int(a), int(b)) for a, b in spans if b > a):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(a, b) for a, b in out]
+
+
+def concat_ranges(seq: Sequence, spans, name: str = "", skip_markers=()) -> Sequence:
+    """Nowa sekwencja z kilku fragmentów ``seq`` sklejonych jeden za drugim (kolejność na osi, cięcia na styk).
+
+    Każdy fragment to ``extract_range`` (ta sama struktura ścieżek co źródło), więc ścieżka *j* fragmentu trafia
+    na ścieżkę *j* wyniku, przesunięta o łączną długość poprzednich. Znaczniki jadą razem z materiałem.
+    """
+    fps, dur = seq.fps, seq.duration
+    spans = merge_spans((snap_to_frame(max(0, int(a)), fps), snap_to_frame(min(int(b), dur), fps)) for a, b in spans)
+    skip = set(skip_markers)
+    if not spans:
+        return extract_range(seq, 0, 0, name, skip)
+    parts = [extract_range(seq, a, b, name, skip) for a, b in spans]
+    out = parts[0]
+    offset = spans[0][1] - spans[0][0]
+    for (a, b), part in zip(spans[1:], parts[1:]):
+        for dst, src in zip(out.tracks, part.tracks):
+            for c in src.sorted_clips():
+                c.start += offset
+                dst.clips.append(c)
+        for m in part.markers:
+            m["time"] += offset
+            if "end" in m:
+                m["end"] += offset
+            out.markers.append(m)
+        offset += b - a
+    out.markers.sort(key=lambda x: x["time"])
+    edit.fix_transitions(out)
+    return out
+
+
 def short_from_marker(seq: Sequence, pool: MediaPool, marker: dict, template: str, span: tuple[int, int] | None = None,
                       top_text: str | None = None, **kw) -> Sequence:
     """Short 9:16 z highlightu (zakres) albo znacznika punktowego (``edit.short_span``).
@@ -87,4 +131,24 @@ def short_from_marker(seq: Sequence, pool: MediaPool, marker: dict, template: st
                             top_text=hname if top_text is None else top_text, **kw)
     out.origin = {"seq": seq.uid, "seq_name": seq.name, "marker": marker.get("uid", ""), "name": hname,
                   "start": int(a), "end": int(b)}
+    return out
+
+
+def short_from_markers(seq: Sequence, pool: MediaPool, markers: list[dict], template: str, name: str = "",
+                       top_text: str | None = None, **kw) -> Sequence:
+    """Jeden Short 9:16 z kilku highlightów sklejonych w kolejności na osi (``concat_ranges``).
+
+    Nazwa domyślnie „H1 + H2…”; ``origin`` jak przy jednym highlighcie (pierwszy w ``marker``), a ``markers``
+    – wszystkie użyte, ``start`` / ``end`` – granice całości w źródle.
+    """
+    markers = sorted(markers, key=lambda m: edit.short_span(seq, m)[0])
+    spans = [edit.short_span(seq, m) for m in markers]
+    names = [(m.get("name") or "").strip() for m in markers]
+    hname = (name or "").strip() or " + ".join(n for n in names if n)
+    part = concat_ranges(seq, spans, hname, skip_markers=[m.get("uid") for m in markers])
+    out = vertical_sequence(part, pool, template, hname or f"{seq.name} – Short",
+                            top_text=hname if top_text is None else top_text, **kw)
+    out.origin = {"seq": seq.uid, "seq_name": seq.name, "marker": markers[0].get("uid", "") if markers else "",
+                  "markers": [m.get("uid", "") for m in markers], "name": hname,
+                  "start": int(min((a for a, _b in spans), default=0)), "end": int(max((b for _a, b in spans), default=0))}
     return out
