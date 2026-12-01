@@ -338,8 +338,9 @@ class VideoWorkspace(QWidget):
         # lewa góra: biblioteka z zakładkami (strona 0) albo Właściwości klipu (strona 1)
         from studio_hd.ui.video.library_panel import PropertiesPage, VideoLibraryPanel
         from studio_hd.ui.video.cta_panel import CtaPanel
-        self.social = CtaPanel(self.social_profile, self.settings)     # animacje Subskrybuj / Like / Dzwonek
+        self.social = CtaPanel(self.cta_spec, self.settings)     # animacje Subskrybuj / Like / Dzwonek
         self.social.cta_chosen.connect(lambda tid, plat: self.add_cta(tid, plat))
+        self.social.schedule_requested.connect(self.social_schedule_dialog)
         self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers, self.social)
         self.library.status.connect(self.status)
         self.library.layouts.chosen.connect(lambda k: self.make_vertical(k))
@@ -628,6 +629,7 @@ class VideoWorkspace(QWidget):
         ins = sub(m, "Wstaw", "plus", ("add_text",))
         ins.addMenu(self._shape_menu())
         ins.addAction(A["add_transition"])
+        ins.addAction(icon("heart"), tr("Animacje social media co X minut…"), self.social_schedule_dialog)
         im = ins.addMenu(icon("film"), tr("Wstaw sekwencję"))
         im.aboutToShow.connect(lambda im=im: self._fill_insert_menu(im))
         self._add_script_menu(m)
@@ -690,6 +692,7 @@ class VideoWorkspace(QWidget):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         self._add_script_menu(m)
         m.addMenu(self._shape_menu())
+        m.addAction(icon("heart"), tr("Animacje social media co X minut…"), self.social_schedule_dialog)
         for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
                     "nudge_left", "nudge_right"):
             m.addAction(A[aid])
@@ -2949,6 +2952,12 @@ class VideoWorkspace(QWidget):
         from studio_hd.video import cta as CTA
         return CTA.profile_from_settings(self.settings, platform)
 
+    def cta_spec(self, template: str, platform: str, lang: str | None = None) -> dict:
+        """Nowa animacja z Ustawień tego komputera: język i wersja językowa, profil platformy i zapisane
+        „domyślne” tej animacji (Właściwości → Social → Zapisz jako domyślne)."""
+        from studio_hd.video import cta as CTA
+        return CTA.spec_from_settings(self.settings, template, platform, lang)
+
     def add_cta(self, template: str, platform: str | None = None, at: int | None = None,
                 track_uid: str | None = None) -> list:
         """Zakładka „Social”: animacja (Subskrybuj, karta kanału, like…) w miejscu głowicy albo upuszczenia.
@@ -2958,7 +2967,7 @@ class VideoWorkspace(QWidget):
         if not self.doc or template not in CTA.TEMPLATES:
             return []
         plat = platform if platform in CTA.PLATFORMS else self.social.platform()
-        spec = CTA.make_spec(template, plat, self.social_profile(plat))
+        spec = self.cta_spec(template, plat, self.social.lang())
         tpl = CTA.TEMPLATES[template]
         new = self.insert_element(CTA.element_data(template), CTA.label(spec), at, track_uid, seconds=tpl.dur,
                                   show=False, props={"cta": spec, "rect": CTA.initial_rect(template, self.seq.width,
@@ -2966,6 +2975,48 @@ class VideoWorkspace(QWidget):
         if new:
             self.show_properties("cta")
         return new
+
+    def social_schedule_dialog(self) -> None:
+        """Okno „Animacje social media co X minut” – wzór z sekwencji, ostatni z tego komputera albo domyślny."""
+        from studio_hd.ui.video.cta_schedule_dialog import SocialScheduleDialog, save_pattern, saved_pattern
+        from studio_hd.video import cta_schedule as CS
+        if not self.doc:
+            return
+        pat = CS.current_pattern(self.seq) or saved_pattern(self.settings) or \
+            {"platform": self.social.platform(), "lang": self.social.lang()}
+        dlg = SocialScheduleDialog(pat, ticks_to_s(CS.content_end(self.seq)), len(CS.auto_clips(self.seq)), self)
+        if not dlg.exec():
+            return
+        if dlg.result_action == "remove":
+            self.remove_social_schedule()
+        elif dlg.result_action == "apply":
+            save_pattern(self.settings, dlg.pattern())
+            self.apply_social_schedule(dlg.pattern())
+
+    def apply_social_schedule(self, pattern: dict) -> list:
+        """Rozkłada animacje według wzoru na ścieżce „Social” (jeden krok cofania; poprzednio rozłożone – zastąpione).
+        Każda animacja dostaje profil, wersję językową i zapisane domyślne z tego komputera."""
+        from studio_hd.video import cta_schedule as CS
+        if not self.doc:
+            return []
+        new = self.doc.edit(tr("Animacje social media co X minut"),
+                            lambda: CS.apply(self.seq, pattern, lambda t, p, lang: self.cta_spec(t, p, lang))) or []
+        p = CS.norm_pattern(pattern)
+        if new:
+            self.timeline.select([c.uid for c in new])
+            self.status.emit(tr("Wstawiono {n} animacji social media – co {every}, pierwsza w {first}.").format(
+                n=len(new), every=CS.format_time(p["every_s"]), first=CS.format_time(p["first_s"])))
+        else:
+            self.status.emit(tr("Film jest za krótki na ten wzór – nie wstawiono animacji."))
+        return new
+
+    def remove_social_schedule(self) -> int:
+        from studio_hd.video import cta_schedule as CS
+        if not self.doc:
+            return 0
+        n = self.doc.edit(tr("Usuń animacje social media co X minut"), lambda: CS.remove_auto(self.seq)) or 0
+        self.status.emit(tr("Usunięto {n} rozłożonych animacji social media.").format(n=n))
+        return n
 
     # ================================================================ przejścia, efekty, kolor (etap 7)
     def _set_trans_dur(self, v: float) -> None:

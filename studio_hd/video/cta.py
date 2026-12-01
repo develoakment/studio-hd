@@ -42,23 +42,82 @@ PROFILE_KEYS = ("name", "handle", "count", "avatar")
 class Platform:
     label: str          # nazwa własna – bez tłumaczenia
     accent: str
-    action: str         # tekst przycisku przed kliknięciem (klucz tr)
-    done: str           # … i po kliknięciu
+    verb: str           # "subscribe" | "follow" – teksty przycisku z wersji językowej (TEXT_KEYS)
     glyph: str          # ikona w przycisku (cta_icons)
     like: str           # "thumb" | "heart"
-    audience: str       # „subskrybentów” / „obserwujących” (klucz tr)
+    audience: str       # "subscribers" | "followers" (TEXT_KEYS)
     bell: bool          # dzwonek przy przycisku domyślnie włączony
+
+    @property
+    def done_key(self) -> str:
+        return "subscribed" if self.verb == "subscribe" else "following"
 
 
 PLATFORMS: dict[str, Platform] = {
-    "youtube": Platform("YouTube", "#e62117", "SUBSKRYBUJ", "SUBSKRYBUJESZ", "play", "thumb", "subskrybentów", True),
-    "tiktok": Platform("TikTok", "#fe2c55", "Obserwuj", "Obserwujesz", "note", "heart", "obserwujących", False),
-    "instagram": Platform("Instagram", "#e1306c", "Obserwuj", "Obserwujesz", "camera", "heart", "obserwujących",
-                          False),
-    "facebook": Platform("Facebook", "#1877f2", "Obserwuj", "Obserwujesz", "thumb", "thumb", "obserwujących", False),
-    "twitch": Platform("Twitch", "#9146ff", "Obserwuj", "Obserwujesz", "heart", "heart", "obserwujących", False),
+    "youtube": Platform("YouTube", "#e62117", "subscribe", "play", "thumb", "subscribers", True),
+    "tiktok": Platform("TikTok", "#fe2c55", "follow", "note", "heart", "followers", False),
+    "instagram": Platform("Instagram", "#e1306c", "follow", "camera", "heart", "followers", False),
+    "facebook": Platform("Facebook", "#1877f2", "follow", "thumb", "thumb", "followers", False),
+    "twitch": Platform("Twitch", "#9146ff", "follow", "heart", "heart", "followers", False),
 }
 DEFAULT_PLATFORM = "youtube"
+
+
+# ---------------------------------------------------------------- wersje językowe
+# Teksty animacji nie zależą od języka interfejsu: każdy klip ma własny język (``spec["lang"]``), a wbudowane
+# teksty każdego języka można zmienić w Ustawieniach → Social media (zapis na tym komputerze, ``lang_pack``).
+
+LANGS: dict[str, str] = {"pl": "Polski", "en": "English", "de": "Deutsch", "es": "Español", "fr": "Français",
+                         "it": "Italiano", "pt": "Português", "cs": "Čeština", "uk": "Українська"}
+# klucze wersji językowej edytowalne w Ustawieniach (etykiety – przez tr)
+TEXT_KEYS: dict[str, str] = {
+    "subscribe": "Subskrybuj", "subscribed": "Subskrybuj – po kliknięciu", "follow": "Obserwuj",
+    "following": "Obserwuj – po kliknięciu", "share": "Udostępnij", "save": "Zapisz", "bell": "Dzwonek",
+    "comment": "Komentarz", "subscribers": "subskrybentów", "followers": "obserwujących",
+}
+_K = ("subscribe", "subscribed", "follow", "following", "share", "save", "bell", "comment", "subscribers",
+      "followers", "channel", "you")
+STRINGS: dict[str, dict[str, str]] = {lang: dict(zip(_K, vals)) for lang, vals in {
+    "pl": ("SUBSKRYBUJ", "SUBSKRYBUJESZ", "Obserwuj", "Obserwujesz", "Udostępnij", "Zapisz", "Powiadomienia",
+           "Napisz w komentarzu, co myślisz!", "subskrybentów", "obserwujących", "Twój kanał", "Ty"),
+    "en": ("SUBSCRIBE", "SUBSCRIBED", "Follow", "Following", "Share", "Save", "Notifications",
+           "Tell us what you think in the comments!", "subscribers", "followers", "Your channel", "You"),
+    "de": ("ABONNIEREN", "ABONNIERT", "Folgen", "Gefolgt", "Teilen", "Speichern", "Benachrichtigungen",
+           "Schreib uns in die Kommentare, was du denkst!", "Abonnenten", "Follower", "Dein Kanal", "Du"),
+    "es": ("SUSCRIBIRSE", "SUSCRITO", "Seguir", "Siguiendo", "Compartir", "Guardar", "Notificaciones",
+           "¡Cuéntanos en los comentarios qué opinas!", "suscriptores", "seguidores", "Tu canal", "Tú"),
+    "fr": ("S'ABONNER", "ABONNÉ", "Suivre", "Suivi", "Partager", "Enregistrer", "Notifications",
+           "Dis-nous en commentaire ce que tu en penses !", "abonnés", "abonnés", "Ta chaîne", "Toi"),
+    "it": ("ISCRIVITI", "ISCRITTO", "Segui", "Segui già", "Condividi", "Salva", "Notifiche",
+           "Scrivi nei commenti cosa ne pensi!", "iscritti", "follower", "Il tuo canale", "Tu"),
+    "pt": ("INSCREVER-SE", "INSCRITO", "Seguir", "Seguindo", "Compartilhar", "Salvar", "Notificações",
+           "Conta nos comentários o que você achou!", "inscritos", "seguidores", "Seu canal", "Você"),
+    "cs": ("ODEBÍRAT", "ODEBÍRÁTE", "Sledovat", "Sledujete", "Sdílet", "Uložit", "Oznámení",
+           "Napište do komentářů, co si myslíte!", "odběratelů", "sledujících", "Váš kanál", "Vy"),
+    "uk": ("ПІДПИСАТИСЯ", "ВИ ПІДПИСАНІ", "Стежити", "Ви стежите", "Поділитися", "Зберегти", "Сповіщення",
+           "Напишіть у коментарях, що думаєте!", "підписників", "читачів", "Ваш канал", "Ви"),
+}.items()}
+# liczby: separator tysięcy, przecinek dziesiętny, „tysiące”, „miliony”
+NUMBERS: dict[str, tuple[str, str, str, str]] = {
+    "pl": (" ", ",", " tys.", " mln"), "en": (",", ".", "K", "M"), "de": (".", ",", " Tsd.", " Mio."),
+    "es": (".", ",", " mil", " M"), "fr": (" ", ",", " k", " M"), "it": (".", ",", "K", " Mln"),
+    "pt": (".", ",", " mil", " mi"), "cs": (" ", ",", " tis.", " mil."), "uk": (" ", ",", " тис.", " млн"),
+}
+
+
+def default_lang() -> str:
+    """Język nowych animacji, gdy nie wybrano innego: język interfejsu (albo angielski)."""
+    lang = language()
+    return lang if lang in LANGS else "en"
+
+
+def spec_lang(spec: dict) -> str:
+    lang = spec.get("lang")
+    return lang if lang in LANGS else default_lang()
+
+
+def builtin_texts(lang: str) -> dict[str, str]:
+    return dict(STRINGS.get(lang) or STRINGS["en"])
 
 
 # ---------------------------------------------------------------- pomocnicze: czas
@@ -506,7 +565,8 @@ def draw_card(p: QPainter, ctx: _Ctx) -> None:
     # nazwa, @handle, liczba subskrybentów
     tx = ac.x() + 100 + 40
     tw = max(40.0, btn.left() - 24 - tx)
-    name = str(prof.get("name") or "").strip() or handle_text(prof) or tr("Twój kanał")
+    L = builtin_texts(spec_lang(s))
+    name = str(prof.get("name") or "").strip() or handle_text(prof) or L["channel"]
     fn = _font(54)
     name = QFontMetricsF(fn).elidedText(name, Qt.TextElideMode.ElideRight, tw)
     te = ease("ease_out", _ph(t, 0.25, 0.5))
@@ -517,7 +577,7 @@ def draw_card(p: QPainter, ctx: _Ctx) -> None:
     parts = [handle_text(prof)] if prof.get("name") and prof.get("handle") else []
     if s.get("counter", True) and prof.get("count"):
         plat = PLATFORMS.get(s.get("platform"), PLATFORMS[DEFAULT_PLATFORM])
-        parts.append(f"{prof['count']} {tr(plat.audience)}")
+        parts.append(f"{prof['count']} {s.get('audience') or L[plat.audience]}")
     line2 = " · ".join(x for x in parts if x)
     if line2:
         f2 = _font(32, QFont.Weight.Medium)
@@ -628,7 +688,7 @@ def _reaction(p: QPainter, ctx: _Ctx, icon: str, label: str, fill_mode: str = "f
         for val, op, dy in ((n, 1 - e2, -44 * e2), (n + 1, e2, 44 * (1 - e2))):
             if op > 0.001:
                 p.setOpacity(ctx.fade * op)
-                txt = format_count(val)
+                txt = format_count(val, spec_lang(ctx.s))
                 _text(p, lab.translated(0, dy), txt, _fit_font(txt, 56, W - 20), tcol, outline=QColor(0, 0, 0, 200),
                       ow=8)
         p.restore()
@@ -709,7 +769,7 @@ def draw_comment(p: QPainter, ctx: _Ctx) -> None:
         ctx.avatar(p, ac, 40)
         tx = box.left() + 120
         tw = box.right() - 24 - tx
-        who = handle_text(prof) or str(prof.get("name") or "") or tr("Ty")
+        who = handle_text(prof) or str(prof.get("name") or "") or builtin_texts(spec_lang(s))["you"]
         fw = _font(28)
         _text(p, QRectF(tx, box.top() + 14, tw, 40), QFontMetricsF(fw).elidedText(who, Qt.TextElideMode.ElideRight, tw),
               fw, sub, Qt.AlignmentFlag.AlignLeft)
@@ -792,7 +852,7 @@ class Template:
     cursor: bool = True
     width: float = 0.35             # szerokość po wstawieniu – ułamek szerokości kadru 16:9
     anchor: str = "bottom"          # bottom | bottom_left | center
-    text: str = "action"            # domyślny tekst: action (z platformy) | klucz tr | ""
+    text: str = "action"            # domyślny tekst: action (z platformy) | klucz TEXT_KEYS | ""
 
 
 CATEGORIES = [("buttons", "Przyciski"), ("cards", "Karty z awatarem"), ("reactions", "Reakcje"),
@@ -810,11 +870,11 @@ TEMPLATES: dict[str, Template] = {
     "comment": Template("Komentarz", "reactions", (720, 260), 5.0, 1.4, draw_comment, cursor=False, width=0.4,
                         anchor="bottom", text=""),
     "share": Template("Udostępnij", "reactions", (320, 400), 3.5, 1.1, draw_share, cursor=False, width=0.13,
-                      anchor="center", text="Udostępnij"),
+                      anchor="center", text="share"),
     "save": Template("Zapisz", "reactions", (320, 400), 3.5, 1.1, draw_save, cursor=False, width=0.13,
-                     anchor="center", text="Zapisz"),
+                     anchor="center", text="save"),
     "bell": Template("Dzwonek", "reactions", (320, 400), 3.5, 1.1, draw_bell, cursor=False, width=0.13,
-                     anchor="center", text="Powiadomienia"),
+                     anchor="center", text="bell"),
     "combo": Template("Like + Subskrybuj + Dzwonek", "bars", (1240, 240), 6.0, 1.3, draw_combo, width=0.6),
 }
 DEFAULT_TEMPLATE = "button"
@@ -839,64 +899,131 @@ def norm_profile(profile: dict | None) -> dict:
     return out
 
 
-def default_texts(template: str, platform: str) -> tuple[str, str]:
+CLIP_TEXTS = ("text", "done", "comment", "audience")          # teksty klipu zależne od języka
+STYLE_KEYS = ("accent", "fg", "done_color", "icon", "cursor", "bell", "counter", "glyph", "dark", "likes",
+              "click_at")                                     # wygląd zapisywany jako domyślny (bez języka)
+_FIXED = ("v", "template", "platform", "lang", "profile", "versions")
+
+
+def default_texts(template: str, platform: str, lang: str | None = None,
+                  pack: dict | None = None) -> dict[str, str]:
+    """Teksty nowego klipu w języku ``lang``; ``pack`` – wersja językowa z Ustawień (``lang_pack``)."""
     T = TEMPLATES.get(template, TEMPLATES[DEFAULT_TEMPLATE])
     P = PLATFORMS.get(platform, PLATFORMS[DEFAULT_PLATFORM])
+    L = dict(pack) if pack else builtin_texts(lang if lang in LANGS else default_lang())
     if T.text == "action":
-        return tr(P.action), tr(P.done)
-    return (tr(T.text) if T.text else ""), ""
+        text, done = L.get(P.verb, ""), L.get(P.done_key, "")
+    else:
+        text, done = (L.get(T.text, "") if T.text else ""), ""
+    return {"text": text, "done": done, "comment": L.get("comment", "") if template == "comment" else "",
+            "audience": L.get(P.audience, "")}
 
 
-def make_spec(template: str, platform: str, profile: dict | None = None) -> dict:
-    """Pełna specyfikacja nowego CTA (``props["cta"]``) z domyślnymi tekstami i kolorami platformy."""
+def _style_ok(spec: dict, k: str, v) -> bool:
+    if k not in STYLE_KEYS:
+        return False
+    if k == "click_at":
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return type(v) is type(spec[k])
+
+
+def make_spec(template: str, platform: str, profile: dict | None = None, lang: str | None = None,
+              pack: dict | None = None, preset: dict | None = None) -> dict:
+    """Pełna specyfikacja nowego CTA (``props["cta"]``): teksty w języku ``lang`` (z wersji językowej ``pack``),
+    kolory platformy i – jeśli zapisano – domyślne ustawienia tej animacji z tego komputera (``preset``)."""
     template = template if template in TEMPLATES else DEFAULT_TEMPLATE
     platform = platform if platform in PLATFORMS else DEFAULT_PLATFORM
+    lang = lang if lang in LANGS else default_lang()
     T, P = TEMPLATES[template], PLATFORMS[platform]
-    text, done = default_texts(template, platform)
-    return {
-        "v": SPEC_VERSION, "template": template, "platform": platform,
-        "text": text, "done": done,
-        "comment": tr("Napisz w komentarzu, co myślisz!") if template == "comment" else "",
+    spec = {
+        "v": SPEC_VERSION, "template": template, "platform": platform, "lang": lang,
+        **default_texts(template, platform, lang, pack),
         "accent": P.accent, "fg": "#ffffff", "done_color": "#3f3f3f", "icon": P.like,
         "cursor": T.cursor, "bell": P.bell if template in ("button", "card") else template == "combo",
         "counter": True, "glyph": True, "dark": True, "likes": 1234, "click_at": T.click_at,
         "profile": norm_profile(profile),
     }
+    if preset:
+        for k, v in (preset.get("style") or {}).items():
+            if _style_ok(spec, k, v):
+                spec[k] = v
+        for k, v in ((preset.get("texts") or {}).get(lang) or {}).items():
+            if k in CLIP_TEXTS and isinstance(v, str):
+                spec[k] = v
+    return spec
 
 
-def with_platform(spec: dict, platform: str, profile: dict | None = None) -> dict:
-    """Ta sama animacja na innej platformie: kolor, teksty domyślne (jeśli nie zmienione) i profil."""
-    if platform not in PLATFORMS:
-        return spec
-    old = copy.deepcopy(spec)
-    tpl = old.get("template", DEFAULT_TEMPLATE)
-    new = make_spec(tpl, platform, profile if profile is not None else old.get("profile"))
-    ot, od = default_texts(tpl, old.get("platform", DEFAULT_PLATFORM))
-    for k in ("cursor", "counter", "glyph", "dark", "likes", "click_at", "comment", "fg", "done_color"):
-        if k in old:
-            new[k] = old[k]
-    if old.get("text") != ot:
-        new["text"] = old.get("text", "")
-    if old.get("done") != od:
-        new["done"] = old.get("done", "")
+def _carry(old: dict, old_def: dict, new: dict, skip=()) -> dict:
+    """Zmiany wprowadzone w klipie (różne od jego ustawień domyślnych) przechodzą do ``new``."""
+    for k, v in old.items():
+        if k in _FIXED or k in skip or k not in new:
+            continue
+        if k not in old_def or old_def[k] != v:
+            new[k] = copy.deepcopy(v)
+    if old.get("versions"):
+        new["versions"] = copy.deepcopy(old["versions"])
     return new
 
 
-def with_template(spec: dict, template: str) -> dict:
-    """Inny szablon z zachowaniem platformy, kolorów, profilu i własnych tekstów."""
+Defaults = Callable[[str, str, str], dict]      # (szablon, platforma, język) -> domyślna specyfikacja
+
+
+def _pure(template: str, platform: str, lang: str) -> dict:
+    return make_spec(template, platform, None, lang)
+
+
+def with_platform(spec: dict, platform: str, profile: dict | None = None, defaults: Defaults | None = None) -> dict:
+    """Ta sama animacja na innej platformie: kolor, ikona i teksty domyślne platformy, własne zmiany zostają."""
+    if platform not in PLATFORMS:
+        return spec
+    defaults = defaults or _pure
+    old = copy.deepcopy(spec)
+    tpl, lang = old.get("template", DEFAULT_TEMPLATE), spec_lang(old)
+    new = defaults(tpl, platform, lang)
+    new["profile"] = norm_profile(profile if profile is not None else old.get("profile"))
+    return _carry(old, defaults(tpl, old.get("platform", DEFAULT_PLATFORM), lang), new, skip=("accent", "icon"))
+
+
+def with_template(spec: dict, template: str, defaults: Defaults | None = None) -> dict:
+    """Inny szablon z zachowaniem platformy, języka, profilu i własnych zmian (teksty – gdy pasują do szablonu)."""
     if template not in TEMPLATES:
         return spec
+    defaults = defaults or _pure
     old = copy.deepcopy(spec)
-    plat = old.get("platform", DEFAULT_PLATFORM)
-    new = make_spec(template, plat, old.get("profile"))
-    ot, od = default_texts(old.get("template", DEFAULT_TEMPLATE), plat)
-    for k in ("accent", "fg", "done_color", "icon", "counter", "glyph", "dark", "likes"):
-        if k in old:
-            new[k] = old[k]
-    if old.get("text") != ot and TEMPLATES[template].text == TEMPLATES[old.get("template", DEFAULT_TEMPLATE)].text:
-        new["text"] = old.get("text", "")
-    if old.get("done") != od and new["done"]:
-        new["done"] = old.get("done", "")
+    otpl, plat, lang = old.get("template", DEFAULT_TEMPLATE), old.get("platform", DEFAULT_PLATFORM), spec_lang(old)
+    new = defaults(template, plat, lang)
+    new["profile"] = norm_profile(old.get("profile"))
+    same_text = TEMPLATES[template].text == TEMPLATES.get(otpl, TEMPLATES[DEFAULT_TEMPLATE]).text
+    skip = ("cursor", "click_at") + (() if same_text else ("text", "done"))
+    return _carry(old, defaults(otpl, plat, lang), new, skip=skip)
+
+
+def with_lang(spec: dict, lang: str, defaults: Defaults | None = None) -> dict:
+    """Wersja językowa klipu: teksty w języku ``lang``. Własne teksty poprzedniego języka zostają zapamiętane
+    w klipie (``versions``) i wracają po przełączeniu z powrotem."""
+    if lang not in LANGS:
+        return spec
+    defaults = defaults or _pure
+    new = copy.deepcopy(spec)
+    tpl, plat, old_lang = new.get("template", DEFAULT_TEMPLATE), new.get("platform", DEFAULT_PLATFORM), spec_lang(new)
+    if lang == old_lang and new.get("lang") == lang:
+        return new
+    old_def = defaults(tpl, plat, old_lang)
+    versions = dict(new.get("versions") or {})
+    own = {k: new[k] for k in CLIP_TEXTS if k in new and new[k] != old_def.get(k, "")}
+    if own:
+        versions[old_lang] = own
+    else:
+        versions.pop(old_lang, None)
+    nd = defaults(tpl, plat, lang)
+    for k in CLIP_TEXTS:
+        new[k] = nd.get(k, "")
+    new.update({k: v for k, v in (versions.get(lang) or {}).items() if k in CLIP_TEXTS})
+    new["lang"] = lang
+    if versions:
+        new["versions"] = versions
+    else:
+        new.pop("versions", None)
     return new
 
 
@@ -935,17 +1062,13 @@ def label(spec: dict) -> str:
     return f"{tr(T.label)} · {P.label}"
 
 
-def format_count(n: int) -> str:
-    """Licznik like'ów: 999, 1 234 (PL) / 1,234 (EN), 12,3 tys. / 12.3K, 1,2 mln / 1.2M."""
-    en = language() == "en"
-    sep = "," if en else " "
+def format_count(n: int, lang: str | None = None) -> str:
+    """Licznik like'ów w języku ``lang``: 1 234 / 12,3 tys. / 1,2 mln (PL), 1,234 / 12.3K / 1.2M (EN)…"""
+    sep, dec, k, m = NUMBERS.get(lang if lang in LANGS else default_lang(), NUMBERS["en"])
     if n < 10_000:
         return f"{n:,}".replace(",", sep)
-    if n < 1_000_000:
-        v = f"{n / 1000:.1f}".rstrip("0").rstrip(".")
-        return f"{v}K" if en else v.replace(".", ",") + " tys."
-    v = f"{n / 1_000_000:.1f}".rstrip("0").rstrip(".")
-    return f"{v}M" if en else v.replace(".", ",") + " mln"
+    v, suf = (n / 1000, k) if n < 1_000_000 else (n / 1_000_000, m)
+    return f"{v:.1f}".rstrip("0").rstrip(".").replace(".", dec) + suf
 
 
 # ---------------------------------------------------------------- profil z Ustawień
@@ -964,6 +1087,90 @@ def profile_from_settings(settings, platform: str) -> dict:
             v = fb if fb and os.path.isfile(fb) else ""
         out[k] = v
     return out
+
+
+# ---------------------------------------------------------------- wersje językowe i domyślne z Ustawień
+# Klucze QSettings (ten komputer):
+#   social/lang                         – język nowych animacji
+#   social/texts/<lang>/<klucz>         – własny tekst wersji językowej (puste = wbudowany, TEXT_KEYS)
+#   social/preset/<szablon>/<platforma> – JSON {"style": {...}, "texts": {<lang>: {...}}} („Zapisz jako domyślne”)
+
+def current_lang(settings) -> str:
+    v = str(settings.value("social/lang", "") or "") if settings is not None else ""
+    return v if v in LANGS else default_lang()
+
+
+def lang_pack(settings, lang: str) -> dict[str, str]:
+    """Teksty wersji językowej: wbudowane, nadpisane własnymi z Ustawień → Social media."""
+    out = builtin_texts(lang)
+    if settings is not None:
+        for k in TEXT_KEYS:
+            v = str(settings.value(f"social/texts/{lang}/{k}", "") or "").strip()
+            if v:
+                out[k] = v
+    return out
+
+
+def _preset_key(template: str, platform: str) -> str:
+    return f"social/preset/{template}/{platform}"
+
+
+def load_preset(settings, template: str, platform: str) -> dict:
+    if settings is None:
+        return {}
+    raw = settings.value(_preset_key(template, platform), "")
+    try:
+        data = json.loads(raw) if isinstance(raw, str) and raw else {}
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def has_preset(settings, template: str, platform: str, lang: str | None = None) -> bool:
+    data = load_preset(settings, template, platform)
+    if lang is None:
+        return bool(data.get("style") or data.get("texts"))
+    return bool(data.get("style") or (data.get("texts") or {}).get(lang))
+
+
+def save_preset(settings, spec: dict) -> None:
+    """„Zapisz jako domyślne”: wygląd tej animacji i jej teksty w bieżącym języku – dla nowych klipów
+    tego szablonu na tej platformie (teksty innych języków zapisanych wcześniej zostają)."""
+    tpl, plat, lang = spec.get("template", DEFAULT_TEMPLATE), spec.get("platform", DEFAULT_PLATFORM), spec_lang(spec)
+    data = load_preset(settings, tpl, plat)
+    data["style"] = {k: spec[k] for k in STYLE_KEYS if k in spec}
+    texts = dict(data.get("texts") or {})
+    texts[lang] = {k: str(spec.get(k, "")) for k in CLIP_TEXTS}
+    data["texts"] = texts
+    settings.setValue(_preset_key(tpl, plat), json.dumps(data, ensure_ascii=False, sort_keys=True))
+
+
+def clear_preset(settings, template: str, platform: str) -> None:
+    settings.remove(_preset_key(template, platform))
+
+
+def preset_count(settings) -> int:
+    if settings is None:
+        return 0
+    return sum(1 for t in TEMPLATES for p in PLATFORMS if has_preset(settings, t, p))
+
+
+def clear_all_presets(settings) -> None:
+    settings.remove("social/preset")
+
+
+def spec_from_settings(settings, template: str, platform: str, lang: str | None = None,
+                       profile: dict | None = None) -> dict:
+    """Nowy klip z Ustawień tego komputera: język, wersja językowa, profil platformy i zapisane domyślne."""
+    lang = lang if lang in LANGS else current_lang(settings)
+    prof = profile if profile is not None else profile_from_settings(settings, platform)
+    return make_spec(template, platform, prof, lang, lang_pack(settings, lang),
+                     load_preset(settings, template, platform))
+
+
+def settings_defaults(settings) -> Defaults:
+    """Domyślne specyfikacje z Ustawień (do ``with_platform`` / ``with_template`` / ``with_lang``)."""
+    return lambda t, p, lang: spec_from_settings(settings, t, p, lang, empty_profile())
 
 
 # ---------------------------------------------------------------- renderowanie

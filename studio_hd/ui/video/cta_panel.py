@@ -2,14 +2,14 @@
 komentarz, udostępnij, zapisz, dzwonek) i pasek Like + Subskrybuj + Dzwonek.
 
 Klik wstawia animację w miejscu głowicy, przeciągnięcie na oś – w miejscu upuszczenia (``ITEM_MIME``
-„cta:<szablon>:<platforma>”). Miniatury pokazują profil z Ustawień → Social media; po najechaniu kafelek
-odtwarza animację w pętli.
+„cta:<szablon>:<platforma>”). Miniatury pokazują profil z Ustawień → Social media, wybrany język napisów
+i zapisane „domyślne” każdej animacji; po najechaniu kafelek odtwarza animację w pętli.
 """
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPixmap
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtWidgets import QComboBox, QPushButton
 
 from studio_hd.canvas.view import ITEM_MIME
 from studio_hd.i18n import tr
@@ -21,7 +21,7 @@ THUMB_W, THUMB_H = 192, 108
 HOVER_FPS = 20
 
 
-def cta_thumbnail(template: str, platform: str, profile: dict | None, t: float | None = None) -> QImage:
+def cta_thumbnail(template: str, platform: str, spec: dict | None, t: float | None = None) -> QImage:
     """Kafelek: klatka animacji na ciemnym tle (jak miniatury Tytułów)."""
     img = QImage(THUMB_W, THUMB_H, QImage.Format.Format_ARGB32_Premultiplied)
     bg = QLinearGradient(0, 0, THUMB_W, THUMB_H)
@@ -30,7 +30,7 @@ def cta_thumbnail(template: str, platform: str, profile: dict | None, t: float |
     p = QPainter(img)
     p.fillRect(0, 0, THUMB_W, THUMB_H, bg)
     try:
-        frame = C.thumbnail(C.make_spec(template, platform, profile), THUMB_W - 8, THUMB_H - 8, t)
+        frame = C.thumbnail(spec or C.make_spec(template, platform), THUMB_W - 8, THUMB_H - 8, t)
         p.drawImage(4, 4, frame)
     except Exception:  # noqa: BLE001 – miniatura to tylko podpowiedź
         pass
@@ -56,15 +56,27 @@ class CtaTile(Tile):
 
 class CtaPanel(TilePanel):
     cta_chosen = Signal(str, str)            # szablon, platforma
+    schedule_requested = Signal()            # „Co X minut…” – animacje rozłożone przez cały film
 
     CATEGORIES = C.CATEGORIES
 
-    def __init__(self, profile_fn=None, settings=None, parent=None):
+    def __init__(self, spec_fn=None, settings=None, parent=None):
         super().__init__(tr("Kliknij animację, aby wstawić ją w miejscu głowicy, albo przeciągnij ją na oś czasu. "
                             "Awatar, nazwę kanału i @handle ustawisz w Ustawieniach → Social media; teksty, kolory "
-                            "i chwilę kliknięcia – we Właściwościach (zakładka Social)."), parent)
-        self.profile_fn = profile_fn or (lambda _p: C.empty_profile())
+                            "i chwilę kliknięcia – we Właściwościach (zakładka Social), gdzie zapiszesz je też "
+                            "jako domyślne na tym komputerze."), parent)
+        self.spec_fn = spec_fn or (lambda t, p, lang=None: C.make_spec(t, p, None, lang))
         self.settings = settings
+        self._specs: dict[str, dict] = {}
+        self.lang_box = QComboBox()
+        for key, name in C.LANGS.items():
+            self.lang_box.addItem(name, key)
+        set_tip(self.lang_box, "Język animacji")
+        self._sync_lang()
+        self.lang_box.currentIndexChanged.connect(self._lang_changed)
+        self.b_schedule = QPushButton(tr("Co X minut…"))
+        set_tip(self.b_schedule, "Animacje social media co X minut")
+        self.b_schedule.clicked.connect(self.schedule_requested.emit)
         self.platform_box = QComboBox()
         for key, plat in C.PLATFORMS.items():
             self.platform_box.addItem(plat.label, key)
@@ -95,8 +107,29 @@ class CtaPanel(TilePanel):
         if i >= 0:
             self.platform_box.setCurrentIndex(i)
 
+    def lang(self) -> str:
+        return str(self.lang_box.currentData() or C.default_lang())
+
+    def set_lang(self, key: str) -> None:
+        i = self.lang_box.findData(key)
+        if i >= 0:
+            self.lang_box.setCurrentIndex(i)
+
+    def _sync_lang(self) -> None:
+        """Język z Ustawień (social/lang) – wspólny z Ustawieniami → Social media."""
+        cur = C.current_lang(self.settings)
+        if self.lang_box.currentData() != cur:
+            self.lang_box.blockSignals(True)
+            self.lang_box.setCurrentIndex(max(0, self.lang_box.findData(cur)))
+            self.lang_box.blockSignals(False)
+
+    def _lang_changed(self, _i: int) -> None:
+        if self.settings is not None:
+            self.settings.setValue("social/lang", self.lang())
+        self.refresh()
+
     def bar_widgets(self):
-        return [self.platform_box]
+        return [self.platform_box, self.lang_box, self.b_schedule]
 
     def _platform_changed(self, _i: int) -> None:
         if self.settings is not None:
@@ -105,11 +138,13 @@ class CtaPanel(TilePanel):
 
     def refresh(self) -> None:
         """Miniatury od nowa (zmiana platformy albo profilu w Ustawieniach)."""
-        plat = self.platform()
-        prof = self.profile_fn(plat)
+        self._sync_lang()
+        plat, lang = self.platform(), self.lang()
+        self._specs = {}
         for tid, b in self.buttons.items():
             b.payload = f"cta:{tid}:{plat}".encode("utf-8")
-            img = cta_thumbnail(tid, plat, prof)
+            self._specs[tid] = spec = self.spec_fn(tid, plat, lang)
+            img = cta_thumbnail(tid, plat, spec)
             b.image = img
             b.setIcon(QIcon(QPixmap.fromImage(img)))
 
@@ -134,8 +169,7 @@ class CtaPanel(TilePanel):
             self._timer.stop()
             return
         tpl = C.TEMPLATES[tile.template]
-        plat = self.platform()
-        img = cta_thumbnail(tile.template, plat, self.profile_fn(plat), self._hover_t)
+        img = cta_thumbnail(tile.template, self.platform(), self._specs.get(tile.template), self._hover_t)
         tile.setIcon(QIcon(QPixmap.fromImage(img)))
         self._hover_t += 1.0 / HOVER_FPS
         if self._hover_t > tpl.dur + 0.4:         # krótka pauza i od początku

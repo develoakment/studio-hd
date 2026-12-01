@@ -250,3 +250,152 @@ def test_settings_social_page_saves_profile(qapp, tmp_path, avatar):
     prof = C.profile_from_settings(s, "youtube")
     assert prof == {"name": "Kanał", "handle": "@ja", "count": "", "avatar": saved}
     dlg.deleteLater()
+
+
+# ---------------------------------------------------------------- wersje językowe i zapisane domyślne
+def _ini(tmp_path, name="s.ini") -> QSettings:
+    return QSettings(str(tmp_path / name), QSettings.Format.IniFormat)
+
+
+def _ctas(ws) -> list[dict]:
+    from studio_hd.video.edit import all_clips
+    return [c.props["cta"] for _t, c in all_clips(ws.seq) if C.is_cta(c)]
+
+
+def test_language_versions_texts_numbers_and_render(qapp):
+    assert set(C.STRINGS) == set(C.LANGS) == set(C.NUMBERS)
+    assert all(set(v) >= set(C.TEXT_KEYS) | {"channel", "you"} and all(v.values()) for v in C.STRINGS.values())
+    en = C.make_spec("button", "youtube", PROFILE, "en")
+    assert (en["lang"], en["text"], en["done"]) == ("en", "SUBSCRIBE", "SUBSCRIBED")
+    de = C.make_spec("card", "tiktok", PROFILE, "de")
+    assert (de["text"], de["done"], de["audience"]) == ("Folgen", "Gefolgt", "Follower")
+    assert C.make_spec("comment", "youtube", None, "es")["comment"].startswith("¡")
+    assert C.make_spec("share", "youtube", None, "fr")["text"] == "Partager"
+    assert C.format_count(12345, "en") == "12.3K" and C.format_count(1234, "de") == "1.234"
+    assert C.format_count(2_500_000, "de") == "2,5 Mio."
+    old = C.make_spec("button", "youtube")
+    del old["lang"]                                            # klip z 2.2.5 – język interfejsu
+    assert C.spec_lang(old) == "pl"
+    pl = C.make_spec("card", "youtube", PROFILE, "pl")
+    assert _frame(pl, 2.0)[0] != _frame(dict(pl, audience="widzów"), 2.0)[0]
+
+
+def test_with_lang_remembers_own_texts_per_language(qapp):
+    pl = C.make_spec("button", "youtube", PROFILE, "pl")
+    pl["text"] = "DOŁĄCZ"
+    en = C.with_lang(pl, "en")
+    assert (en["lang"], en["text"], en["done"]) == ("en", "SUBSCRIBE", "SUBSCRIBED")
+    assert en["versions"] == {"pl": {"text": "DOŁĄCZ"}}
+    en["done"] = "THANKS!"
+    back = C.with_lang(en, "pl")
+    assert (back["text"], back["done"]) == ("DOŁĄCZ", "SUBSKRYBUJESZ")
+    assert C.with_lang(back, "en")["done"] == "THANKS!"
+    assert C.with_lang(pl, "xx") is pl
+    tt = C.with_platform(en, "tiktok")                         # platforma zachowuje język
+    assert (tt["lang"], tt["text"]) == ("en", "Follow")
+
+
+def test_lang_pack_presets_and_spec_from_settings(tmp_path):
+    s = _ini(tmp_path)
+    assert C.current_lang(s) == "pl"
+    s.setValue("social/lang", "en")
+    s.setValue("social/texts/en/subscribe", "JOIN US")
+    s.setValue("social/youtube/name", "Kanał")
+    spec = C.spec_from_settings(s, "button", "youtube")
+    assert (spec["lang"], spec["text"], spec["done"], spec["profile"]["name"]) == \
+        ("en", "JOIN US", "SUBSCRIBED", "Kanał")
+    assert C.spec_from_settings(s, "button", "youtube", "pl")["text"] == "SUBSKRYBUJ"
+    # „Zapisz jako domyślne” – wygląd bez języka, teksty osobno dla języków
+    own = dict(spec, accent="#123456", cursor=False, click_at=2.2, text="HIT IT")
+    C.save_preset(s, own)
+    pl = dict(C.spec_from_settings(s, "button", "youtube", "pl"), done="JESTEŚ!")
+    C.save_preset(s, pl)
+    assert C.has_preset(s, "button", "youtube") and not C.has_preset(s, "card", "youtube")
+    assert C.preset_count(s) == 1
+    s.sync()
+    s2 = _ini(tmp_path)                                         # nowe uruchomienie – z dysku
+    en2 = C.spec_from_settings(s2, "button", "youtube")
+    assert (en2["accent"], en2["cursor"], en2["click_at"], en2["text"]) == ("#123456", False, 2.2, "HIT IT")
+    pl2 = C.spec_from_settings(s2, "button", "youtube", "pl")
+    assert (pl2["text"], pl2["done"], pl2["accent"]) == ("SUBSKRYBUJ", "JESTEŚ!", "#123456")
+    assert C.spec_from_settings(s2, "button", "tiktok")["accent"] == C.PLATFORMS["tiktok"].accent
+    # zmiana platformy w klipie bierze domyślne nowej platformy, własne zmiany zostają
+    dfl = C.settings_defaults(s2)
+    tt = C.with_platform(dict(en2, likes=7), "tiktok", None, dfl)
+    assert (tt["accent"], tt["text"], tt["likes"]) == (C.PLATFORMS["tiktok"].accent, "Follow", 7)
+    C.clear_preset(s2, "button", "youtube")
+    assert C.preset_count(s2) == 0 and C.spec_from_settings(s2, "button", "youtube")["cursor"] is True
+    s2.setValue("social/preset/card/youtube", "{zepsute")
+    assert C.load_preset(s2, "card", "youtube") == {}
+    C.clear_all_presets(s2)
+    assert C.preset_count(s2) == 0
+
+
+def test_social_language_save_default_and_lang_to_all(qapp, tmp_path, clip2):
+    from tests.test_ui import _all_buttons_without_tip
+    from tests.test_video_overlays import _video_window
+    w, ws = _video_window(tmp_path, clip2)
+    ws.library.set_tab("social")
+    ws.social.set_platform("youtube")
+    ws.social.set_lang("de")
+    assert ws.settings.value("social/lang") == "de"
+    assert ws.social._specs["button"]["text"] == "ABONNIEREN"
+    ws.insert_item("cta:button:youtube", at=0)
+    c = ws.selected_visual_clip()
+    assert (c.props["cta"]["lang"], c.props["cta"]["text"]) == ("de", "ABONNIEREN")
+    tab = ws.inspector.p_cta
+    assert _all_buttons_without_tip(ws.inspector) == [] and not tab.b_forget.isEnabled()
+    tab.text.setText("JETZT ABONNIEREN")
+    tab._timers["text"].timeout.emit()
+    tab.toggles["cursor"].setChecked(False)
+    tab.save_default()
+    assert tab.b_forget.isEnabled() and C.has_preset(ws.settings, "button", "youtube", "de")
+    assert ws.social._specs["button"]["text"] == "JETZT ABONNIEREN"           # miniatura z zapisanych
+    ws.insert_item("cta:button:youtube", at=S * 5)
+    c2 = ws.selected_visual_clip()
+    assert (c2.props["cta"]["text"], c2.props["cta"]["cursor"]) == ("JETZT ABONNIEREN", False)
+    ws.insert_item("cta:like:youtube", at=S * 10)
+    tab.lang.setCurrentIndex(tab.lang.findData("en"))
+    tab._apply_lang(0)
+    assert ws.selected_visual_clip().props["cta"]["lang"] == "en"
+    n = ws.doc.undo_stack.count()
+    assert tab.lang_to_all() == 2 and ws.doc.undo_stack.count() == n + 1       # jeden krok cofania
+    specs = _ctas(ws)
+    assert {s["lang"] for s in specs} == {"en"}
+    assert {s["text"] for s in specs if s["template"] == "button"} == {"SUBSCRIBE"}
+    ws.doc.undo_stack.undo()
+    assert sorted(s["lang"] for s in _ctas(ws)) == ["de", "de", "en"]
+    ws.timeline.select({c2.uid})
+    assert tab._spec()["template"] == "button"
+    tab.forget_default()
+    assert not C.has_preset(ws.settings, "button", "youtube") and not tab.b_forget.isEnabled()
+    w.project.mark_saved()
+    w.close()
+
+
+def test_settings_social_page_language_texts(qapp, tmp_path):
+    from studio_hd.ui.settings_dialog import SettingsDialog
+    s = _ini(tmp_path)
+    C.save_preset(s, C.make_spec("card", "youtube", None, "pl"))
+    dlg = SettingsDialog(s)
+    page = dlg.page("social")
+    assert page.lang.currentData() == "pl" and page.texts["subscribe"].placeholderText() == "SUBSKRYBUJ"
+    assert page.b_presets.isEnabled()
+    page.lang.setCurrentIndex(page.lang.findData("en"))
+    page.edit_lang.setCurrentIndex(page.edit_lang.findData("en"))
+    assert page.texts["subscribe"].placeholderText() == "SUBSCRIBE"
+    page.texts["subscribe"].setText("JOIN")
+    page.edit_lang.setCurrentIndex(page.edit_lang.findData("pl"))            # przełączenie nie gubi zmian
+    page.texts["follow"].setText("Śledź")
+    page._clear_presets()
+    assert dlg.b_apply.isEnabled()
+    dlg.apply_now()
+    assert s.value("social/lang") == "en" and s.value("social/texts/en/subscribe") == "JOIN"
+    assert s.value("social/texts/pl/follow") == "Śledź" and s.value("social/texts/pl/subscribe") is None
+    assert C.preset_count(s) == 0
+    assert C.spec_from_settings(s, "button", "youtube")["text"] == "JOIN"
+    assert C.spec_from_settings(s, "button", "tiktok", "pl")["text"] == "Śledź"
+    page.texts["follow"].setText("")
+    dlg.apply_now()
+    assert s.value("social/texts/pl/follow") is None
+    dlg.deleteLater()

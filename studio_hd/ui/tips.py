@@ -829,4 +829,36 @@ TIPS.update({
     "Pobierz profil z Ustawień": "Wstawia do tej animacji aktualny awatar, nazwę i @handle z Ustawień → Social media "
                                  "(dla wybranej platformy).",
     "Inny awatar dla tego klipu": "Wybiera awatar tylko dla tej animacji – profil w Ustawieniach się nie zmienia.",
+    # wersje językowe i zapisane domyślne
+    "Język animacji": "Język napisów nowych animacji (SUBSKRYBUJ / SUBSCRIBE / ABONNIEREN…). Wybór zapisuje się "
+                      "na tym komputerze – ten sam co w Ustawieniach → Social media.",
+    "Język tej animacji": "Wersja językowa napisów tej animacji. Własne teksty poprzedniego języka zostają "
+                          "zapamiętane w klipie i wracają po przełączeniu z powrotem.",
+    "Słowo przy liczbie subskrybentów": "Słowo po liczbie na karcie kanału, np. „subskrybentów”, „subscribers”.",
+    "Zapisz animację jako domyślną": "Zapisuje na tym komputerze wygląd tej animacji i jej teksty w bieżącym "
+                                     "języku – każda nowa animacja tego rodzaju na tej platformie zacznie od nich.",
+    "Usuń zapisane domyślne animacji": "Nowe animacje tego rodzaju na tej platformie wrócą do ustawień fabrycznych "
+                                       "(wstawione klipy się nie zmienią).",
+    "Ten język we wszystkich animacjach": "Ustawia język tej animacji we wszystkich animacjach social media "
+                                          "w sekwencji – np. żeby wyeksportować wersję filmu w innym języku.",
+    "Język nowych animacji": "Język napisów, w którym wstawiają się nowe animacje z zakładki Social.",
+    "Edytowana wersja językowa": "Którą wersję językową tekstów edytujesz poniżej.",
+    "Tekst wersji językowej": "Własny tekst tej wersji językowej dla wszystkich nowych animacji. Puste pole – tekst "
+                              "wbudowany (widoczny w polu).",
+    "Usuń wszystkie zapisane domyślne animacji": "Usuwa wszystkie domyślne zapisane przyciskiem „Zapisz jako "
+                                                 "domyślne” – po „Zastosuj”.",
+    # animacje co X minut
+    "Animacje social media co X minut": "Rozkłada animacje social media w stałym rytmie przez cały film (np. "
+                                        "Subskrybuj co 5 minut) na osobnej ścieżce „Social” – bez wstawiania ręcznie.",
+    "Animacje we wzorze": "Zaznaczone animacje pojawiają się po kolei w kółko – np. Subskrybuj, potem Like, potem "
+                          "Dzwonek.",
+    "Co ile minut": "Odstęp między kolejnymi animacjami (od początku jednej do początku następnej).",
+    "Pierwsza animacja po": "Kiedy pojawia się pierwsza animacja – licząc od początku filmu.",
+    "Zapas przed końcem filmu": "Ostatnia animacja kończy się co najmniej tyle sekund przed końcem filmu (np. żeby "
+                                "nie zasłaniała ekranu końcowego).",
+    "Usuń rozłożone animacje": "Usuwa animacje rozłożone wzorem razem ze ścieżką „Social” – ręcznie wstawione "
+                               "zostają.",
+    "Anuluj": "Zamyka okno bez zmian.",
+    "Wstaw animacje co X minut": "Rozkłada animacje według wzoru; poprzednio rozłożone zastępuje (jeden krok "
+                                 "cofania).",
 })

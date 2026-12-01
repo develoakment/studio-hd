@@ -18,6 +18,28 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   opcji pisaka i we Właściwościach; kolor, gradient i grubość jak w pisaku. Strzałkę, jak każde zaznaczenie,
   zapiszesz jako asset (Ctrl+Alt+S) i wstawisz w innym projekcie albo w trybie Wideo (Biblioteka → Elementy).
 
+- **Animacje social media co X minut** (zakładka Social → „Co X minut…”, menu Wideo → Wstaw): wzór rozkłada
+  animacje w stałym rytmie przez cały film na osobnej ścieżce **Social** – np. Subskrybuj co 5 minut, pierwsza po
+  minucie. Kilka zaznaczonych animacji idzie po kolei w kółko (Subskrybuj → Like → Dzwonek…), do wyboru platforma,
+  język i zapas przed końcem filmu (żeby nie zasłaniać ekranu końcowego); okno od razu pokazuje, kiedy się pojawią.
+  Animacje biorą profil, wersję językową i zapisane domyślne z tego komputera i dają się edytować jak każda inna.
+  Ponowne „Wstaw” (np. po dograniu materiału) zastępuje poprzednio rozłożone, „Usuń rozłożone” zdejmuje je razem
+  ze ścieżką; ręcznie wstawione animacje zostają. Ostatni wzór zapamiętuje się na tym komputerze.
+
+- **Animacje social media w wersjach językowych:** napisy w 9 językach (polski, angielski, niemiecki, hiszpański,
+  francuski, włoski, portugalski, czeski, ukraiński) – SUBSKRYBUJ / SUBSCRIBE / ABONNIEREN…, także słowo przy
+  liczbie subskrybentów i format licznika. Język wybierasz w zakładce Social (obok platformy), a każda animacja ma
+  własny – zmienisz go we Właściwościach → Social, także **dla wszystkich animacji w sekwencji naraz** (np. do
+  eksportu wersji filmu w innym języku). Własne teksty poprzedniego języka zostają w klipie i wracają po
+  przełączeniu z powrotem.
+- **Zapis na tym komputerze:** Właściwości → Social → **Zapisz jako domyślne** zapamiętuje wygląd animacji (kolory,
+  kursor, dzwonek, licznik, chwilę kliknięcia…) i jej teksty w bieżącym języku – każda nowa animacja tego rodzaju
+  na tej platformie zaczyna od nich, a miniatury w zakładce Social je pokazują. „Usuń zapisane domyślne” wraca do
+  ustawień fabrycznych.
+- **Ustawienia → Social media → Teksty animacji:** język nowych animacji i własne teksty każdej wersji językowej
+  (Subskrybuj, Obserwuj, Udostępnij, Zapisz, Dzwonek, komentarz…) dla wszystkich nowych animacji; usuwanie
+  wszystkich zapisanych domyślnych.
+
 ## 2.2.5 – 2026-11-29
 
 - **Animacje social media** (Tryb Wideo, nowa zakładka biblioteki **Social**): Subskrybuj / Obserwuj z kursorem
