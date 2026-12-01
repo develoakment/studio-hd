@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## Niewydane (dev)
+## 2.2.6 – 2026-12-01
 
 - **14 nowych layoutów w Studiu graficznym** (panel Layouty, okno „Nowa grafika”), opartych na najczęściej
   klikanych układach miniatur: osoba w ok. 1/3 kadru i krótki hook do 3 słów, jeden wskaźnik zamiast kilku.
@@ -39,6 +39,9 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 - **Ustawienia → Social media → Teksty animacji:** język nowych animacji i własne teksty każdej wersji językowej
   (Subskrybuj, Obserwuj, Udostępnij, Zapisz, Dzwonek, komentarz…) dla wszystkich nowych animacji; usuwanie
   wszystkich zapisanych domyślnych.
+
+- **Menu Wideo pogrupowane w kategorie** (Eksport, Wstaw, Scenariusz, Klip, Efekty, Dźwięk, Shorts, Znaczniki
+  i zakres, Odtwarzanie, Oś czasu, Sekwencje); na końcu „Pokaż wszystkie” z pełną listą poleceń, jak dawniej.
 
 ## 2.2.5 – 2026-11-29
 
