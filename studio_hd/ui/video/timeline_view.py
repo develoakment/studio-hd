@@ -159,7 +159,8 @@ class TimelineCanvas(QWidget):
     context_requested = Signal(object, object, object, object)   # QPoint (globalny), uid klipu, uid ścieżki, ticki
     media_dropped = Signal(object, object, object)   # ("assets", [id]) | ("paths", [str]), ticki, uid ścieżki
     marker_activated = Signal(str)
-    view_changed = Signal()                      # przewinięcie / zbliżenie / rozmiar treści
+    marker_selection_changed = Signal(list)      # zaznaczone znaczniki na linijce (Ctrl / Shift + klik)
+    view_changed = Signal()                    # przewinięcie / zbliżenie / rozmiar treści
     fx_dropped = Signal(object, object, object, object)   # (rodzaj, …), uid ścieżki, ticki cięcia, uid klipu
     transition_activated = Signal(str)           # dwuklik na przejściu (uid klipu prawego)
     nested_activated = Signal(str)               # dwuklik na klipie sekwencji zagnieżdżonej (uid sekwencji)
@@ -194,6 +195,8 @@ class TimelineCanvas(QWidget):
         self._missing: dict[str, bool] = {}
         self._marker_hits: list[tuple[QRectF, str, str]] = []   # (obszar, uid, część: point/start/end/body)
         self.hl_pending: int | None = None                      # początek highlightu po pierwszym H (etap 8)
+        self.marker_sel: set[str] = set()                       # zaznaczone znaczniki (wspólne z listą Znaczniki)
+        self._marker_anchor: str | None = None                  # ostatnio kliknięty znacznik (Shift + klik)
         self._kf_hits: list[tuple[QRectF, str, int]] = []       # (obszar, uid klipu, t względem klipu)
         self.kf_sel: tuple[str, int] | None = None             # zaznaczona klatka kluczowa (uid, t)
         self._vol_hits: list[tuple[QRectF, str]] = []           # suwaki głośności ścieżek (obszar, uid ścieżki)
@@ -230,6 +233,8 @@ class TimelineCanvas(QWidget):
                 pass
         self.doc = doc
         self.selection.clear()
+        self.marker_sel.clear()
+        self._marker_anchor = None
         self.active_track = None
         self.scroll_x, self.scroll_y = 0.0, 0
         self._was_empty = doc is None or doc.seq.duration <= 0
@@ -260,6 +265,10 @@ class TimelineCanvas(QWidget):
             if self.trans_sel is not None and self.trans_sel not in edit.trans_pairs(self.seq):
                 self.trans_sel = None
                 self.selection_changed.emit()
+            marks = {m["uid"] for m in self.seq.markers}
+            if not self.marker_sel <= marks:             # znacznik usunięty / cofnięty – znika z zaznaczenia
+                self.marker_sel &= marks
+                self.marker_selection_changed.emit(self.selected_markers())
             empty = self.seq.duration <= 0
             if getattr(self, "_was_empty", False) and not empty:
                 self.zoom_fit()                      # pierwszy klip na pustej osi – widać go w całości
@@ -348,6 +357,18 @@ class TimelineCanvas(QWidget):
         self.pps = pps
         self.scroll_x = 0.0
         self.set_scroll_x(t * pps - (anchor_x - HEADER_W))
+        self.view_changed.emit()
+        self.update()
+
+    def set_view(self, pps: float, sx: float = 0.0, sy: int = 0) -> None:
+        """Zapamiętany widok zakładki (etap 25): powiększenie i przewinięcie, bez dopasowania do okna."""
+        if pps > 0:
+            self.pps = max(MIN_PPS, min(float(pps), self.max_pps()))
+        self._fit_pending = False
+        sx, sy = max(0.0, float(sx)), max(0, int(sy))
+        if self.viewport_w() >= self.FIT_MIN_W:          # oś rozłożona – granice przewijania są znane
+            sx, sy = min(sx, self.max_scroll_x()), min(sy, self.max_scroll_y())
+        self.scroll_x, self.scroll_y = sx, sy
         self.view_changed.emit()
         self.update()
 
@@ -669,6 +690,46 @@ class TimelineCanvas(QWidget):
                 return uid, part
         return None
 
+    def selected_markers(self) -> list[str]:
+        """Zaznaczone znaczniki w kolejności na osi."""
+        if self.seq is None:
+            return []
+        return [m["uid"] for m in sorted(self.seq.markers, key=lambda m: m["time"]) if m["uid"] in self.marker_sel]
+
+    def set_marker_selection(self, uids) -> None:
+        """Zaznaczenie znaczników z zewnątrz (lista Znaczniki) – bez sygnału."""
+        uids = set(uids)
+        if uids != self.marker_sel:
+            self.marker_sel = uids
+            self.update(0, 0, self.width(), RULER_H)
+
+    def _click_marker(self, uid: str, mods) -> bool:
+        """Klik w znacznik na linijce: sam – tylko on, Ctrl – przełącz, Shift – zakres od ostatnio klikniętego.
+        Zwraca True, gdy głowica ma skoczyć do znacznika (klik bez modyfikatora)."""
+        ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        order = [m["uid"] for m in sorted(self.seq.markers, key=lambda m: m["time"])]
+        if shift and self._marker_anchor in order and uid in order:
+            i, j = sorted((order.index(self._marker_anchor), order.index(uid)))
+            self.marker_sel |= set(order[i:j + 1])
+        elif ctrl:
+            self.marker_sel ^= {uid}
+            self._marker_anchor = uid
+        else:
+            self.marker_sel = {uid}
+            self._marker_anchor = uid
+        self.marker_selection_changed.emit(self.selected_markers())
+        self.update(0, 0, self.width(), RULER_H)
+        return not (ctrl or shift)
+
+    def clear_marker_selection(self) -> bool:
+        if not self.marker_sel:
+            return False
+        self.marker_sel.clear()
+        self.marker_selection_changed.emit([])
+        self.update(0, 0, self.width(), RULER_H)
+        return True
+
     def set_hl_pending(self, t: int | None) -> None:
         self.hl_pending = t
         self.update(0, 0, self.width(), RULER_H)
@@ -697,9 +758,12 @@ class TimelineCanvas(QWidget):
                 m = edit.find_marker(self.seq, mk)
                 self.doc.begin()
                 self._drag = {"mode": "marker", "uid": mk, "part": hit[1], "x0": pos.x(), "moved": False,
-                              "off": self.x_to_t(pos.x()) - int(m["time"]) if hit[1] == "body" else 0}
+                              "off": self.x_to_t(pos.x()) - int(m["time"]) if hit[1] == "body" else 0,
+                              "mods": e.modifiers()}
                 return
             if mk and e.button() == Qt.MouseButton.RightButton:
+                if mk not in self.marker_sel:            # prawy na niezaznaczonym – zaznaczenie to tylko on
+                    self._click_marker(mk, Qt.KeyboardModifier.NoModifier)
                 self.context_requested.emit(e.globalPosition().toPoint(), None, None, ("marker", mk))
                 return
             if left:
@@ -1119,7 +1183,7 @@ class TimelineCanvas(QWidget):
         self.unsetCursor()
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key.Key_Escape and self.cancel_drag():
+        if e.key() == Qt.Key.Key_Escape and (self.cancel_drag() or self.clear_marker_selection()):
             e.accept()
             return
         super().keyPressEvent(e)
@@ -1155,7 +1219,7 @@ class TimelineCanvas(QWidget):
             else:
                 self.doc.cancel()
                 m = next((m for m in self.seq.markers if m["uid"] == d["uid"]), None)
-                if m:
+                if m and self._click_marker(m["uid"], d.get("mods", Qt.KeyboardModifier.NoModifier)):
                     self.seek_requested.emit(int(m["time"]))
         elif mode == "trans":
             if d["moved"]:
@@ -2094,6 +2158,10 @@ class TimelineCanvas(QWidget):
             p.setBrush(col)
             for gx in (x0, x1):
                 p.drawRect(QRectF(gx - 1.5, RULER_H - 16, 3, 15))
+            if m["uid"] in self.marker_sel:              # zaznaczony – jasna ramka wokół paska
+                p.setPen(QPen(QColor("#ffffff"), 1.5))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(bar.adjusted(-1.5, -1.5, 1.5, 1.5), 3, 3)
             if x1 - x0 > 40 and m.get("name"):
                 p.setPen(QColor("#101014"))
                 p.drawText(bar.adjusted(4, -2, -4, 2), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -2125,7 +2193,7 @@ class TimelineCanvas(QWidget):
             else:
                 poly = QPolygonF([QPointF(x - 5, RULER_H - 14), QPointF(x + 5, RULER_H - 14),
                                   QPointF(x + 5, RULER_H - 6), QPointF(x, RULER_H - 1), QPointF(x - 5, RULER_H - 6)])
-            p.setPen(Qt.PenStyle.NoPen)
+            p.setPen(QPen(QColor("#ffffff"), 1.5) if m["uid"] in self.marker_sel else Qt.PenStyle.NoPen)
             p.setBrush(col)
             p.drawPolygon(poly)
             self._marker_hits.append((QRectF(x - 6, RULER_H - 16, 12, 16), m["uid"], "point"))

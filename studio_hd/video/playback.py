@@ -311,10 +311,13 @@ class Player(QObject):
         self.timer.timeout.connect(self._tick)
 
     # ------------------------------------------------------------------ stan
-    def set_sequence(self, seq: Sequence | None) -> None:
+    def set_sequence(self, seq: Sequence | None, position: int = 0) -> None:
+        """Nowa sekwencja; ``position`` – głowica zapamiętana w zakładce (etap 25), od razu ta klatka."""
         self.pause()
         self.seq = seq
         self.position = 0
+        if seq is not None and position:
+            self.position = max(0, min(snap_to_frame(int(position), seq.fps), self.max_position()))
         self.refresh()
 
     def refresh(self) -> None:

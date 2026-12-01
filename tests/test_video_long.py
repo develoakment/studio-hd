@@ -471,7 +471,7 @@ def test_workspace_nest_open_back_and_chapters(qapp, tmp_path, clip4, monkeypatc
     main = ws.seq
     nested = [c for t in main.tracks for c in t.clips]
     assert nested and all(c.nested and c.media == sub.uid for c in nested)
-    assert sub.uid in ws.docs and ws.seq_combo.count() == 2
+    assert sub.uid in ws.docs and ws.open_tabs() == [main.uid]        # zagnieżdżona – bez zakładki (etap 25)
     assert _diff(ws.render_frame(int(1.5 * S)), before)[0] <= 3      # obraz bez zmian
     ws.timeline.grab()                                               # rysowanie klipu sekwencji
     # dwuklik → edycja zagnieżdżonej, „Wróć” → nadrzędna

@@ -164,6 +164,8 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     ws.props_page.grab()
     ws.show_library()
     ws.timeline.grab()
+    ws.tab_menu(ws.seq.uid)                              # etap 25: menu zakładki i lista ▾ sekwencji
+    ws.seq_tabs.fill_list_menu(ws.seq_tabs.list_menu)
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
                SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, "camtasia", "video", w), AboutDialog("x", "y", w)]
     settings_dlg = dialogs[2]                            # etap 17: każda strona okna Ustawień

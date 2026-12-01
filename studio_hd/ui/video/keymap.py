@@ -80,6 +80,11 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "unnest": ("Rozbij sekwencję zagnieżdżoną", "", ""),
     "open_nested": ("Otwórz sekwencję zagnieżdżoną", "", ""),
     "parent_seq": ("Wróć do sekwencji nadrzędnej", "Ctrl+Backspace", "Ctrl+Backspace"),
+    "next_seq": ("Następna zakładka sekwencji", "Ctrl+Tab", "Ctrl+Tab"),
+    "prev_seq": ("Poprzednia zakładka sekwencji", "Ctrl+Shift+Tab", "Ctrl+Shift+Tab"),
+    "close_seq": ("Zamknij zakładkę sekwencji", "Ctrl+W", "Ctrl+W"),
+    "rename_seq": ("Zmień nazwę sekwencji…", "", ""),
+    "duplicate_seq": ("Duplikuj sekwencję", "", ""),
     "properties": ("Właściwości klipu", "Alt+P", "Alt+P"),
     "library": ("Pokaż bibliotekę", "", ""),
 }

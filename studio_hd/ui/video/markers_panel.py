@@ -31,6 +31,7 @@ class MarkersPanel(QWidget):
     export_requested = Signal(str)           # eksport zakresu
     io_requested = Signal(str)               # „Ustaw I/O z zakresu”
     chapters_requested = Signal()            # okno „Rozdziały YouTube”
+    selection_changed = Signal(list)         # zaznaczenie na liście zmienione przez użytkownika (→ linijka osi)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -79,7 +80,7 @@ class MarkersPanel(QWidget):
         self.tree.itemClicked.connect(self._clicked)
         self.tree.itemDoubleClicked.connect(self._double)
         self.tree.itemChanged.connect(self._changed)
-        self.tree.itemSelectionChanged.connect(self._sync_buttons)
+        self.tree.itemSelectionChanged.connect(self._selection_changed)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.tree, 1)
@@ -147,10 +148,21 @@ class MarkersPanel(QWidget):
         return [self._uid(it) for it in self.tree.selectedItems()]
 
     def select(self, uids) -> None:
+        """Zaznaczenie z zewnątrz (linijka osi) – bez ``selection_changed``."""
         uids = set(uids)
-        for i in range(self.tree.topLevelItemCount()):
-            it = self.tree.topLevelItem(i)
-            it.setSelected(self._uid(it) in uids)
+        was, self._filling = self._filling, True
+        try:
+            for i in range(self.tree.topLevelItemCount()):
+                it = self.tree.topLevelItem(i)
+                it.setSelected(self._uid(it) in uids)
+        finally:
+            self._filling = was
+        self._sync_buttons()
+
+    def _selection_changed(self) -> None:
+        self._sync_buttons()
+        if not self._filling:
+            self.selection_changed.emit(self.selected_uids())
 
     def _marker(self, uid: str) -> dict | None:
         return edit.find_marker(self.doc.seq, uid) if self.doc else None
@@ -213,7 +225,7 @@ class MarkersPanel(QWidget):
         uids = self.selected_uids()
         m = QMenu(self)
         n = len(uids)
-        m.addAction(icon("phone"), tr("Utwórz Shorta…") if n == 1 else tr("Utwórz Shortsy ({n})…").format(n=n),
+        m.addAction(icon("phone"), tr("Utwórz Shorta…") if n == 1 else tr("Utwórz Shorta z {n} highlightów…").format(n=n),
                     lambda: self.short_requested.emit(uids))
         a = m.addAction(icon("export"), tr("Eksportuj zakres…"), lambda: self.export_requested.emit(uid))
         a.setEnabled(edit.is_range(mk))

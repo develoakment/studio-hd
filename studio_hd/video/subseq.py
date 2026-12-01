@@ -40,15 +40,9 @@ def extract_range(seq: Sequence, start: int, end: int, name: str = "", skip_mark
         t.clips = [c for c in t.clips if b > a and c.start >= a and c.end <= b]
         for c in t.clips:
             c.start -= a
-    # nowe uid klipów i nowe klucze połączeń (kopia nie może dzielić tożsamości ze źródłem)
-    links: dict[str, str] = {}
     for t in out.tracks:
         t.locked = locks.get(t.uid, False)
-        t.uid = new_uid()
-        for c in t.clips:
-            c.uid = new_uid()
-            if c.link:
-                c.link = links.setdefault(c.link, new_uid())
+    renew_ids(out)
     edit.fix_transitions(out)
     # znaczniki z zakresu
     marks = []
@@ -73,6 +67,31 @@ def extract_range(seq: Sequence, start: int, end: int, name: str = "", skip_mark
         if "end" in n:                       # zakres przycięty do krótszego niż klatka – punkt
             edit.update_marker(out, n["uid"], end=n["end"])
     out.markers.sort(key=lambda x: x["time"])
+    return out
+
+
+def renew_ids(out: Sequence) -> None:
+    """Nowe uid ścieżek i klipów oraz nowe klucze połączeń obraz–dźwięk – kopia nie może dzielić tożsamości ze
+    źródłem (``trans_in`` siedzi na klipie, więc przejścia jadą razem z nim)."""
+    links: dict[str, str] = {}
+    for t in out.tracks:
+        t.uid = new_uid()
+        for c in t.clips:
+            c.uid = new_uid()
+            if c.link:
+                c.link = links.setdefault(c.link, new_uid())
+
+
+def duplicate_sequence(seq: Sequence, name: str = "") -> Sequence:
+    """Pełna, niezależna kopia sekwencji (etap 25 – „Duplikuj sekwencję”): nowe uid sekwencji, ścieżek, klipów,
+    połączeń i znaczników. Znaczniki tracą ``short`` (Short należy do oryginału); ``origin`` i zakres I/O zostają."""
+    out = Sequence.from_dict(copy.deepcopy(seq.to_dict()))
+    out.uid = new_uid()
+    out.name = name or f"{seq.name} (kopia)"
+    renew_ids(out)
+    for m in out.markers:
+        m["uid"] = new_uid()
+        m.pop("short", None)
     return out
 
 

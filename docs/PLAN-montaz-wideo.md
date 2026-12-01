@@ -349,9 +349,10 @@ bez nadpisywania; Short to **kopia** klipów w chwili utworzenia (bez odświeża
   dwuklik = skok + I/O. Na linijce osi highlight to kolorowy pasek z nazwą; krawędzie przeciągane, środek przesuwa
   cały zakres; po pierwszym H widać rosnący pasek.
 - ✅ **Okno szablonu** z polami zakresu (korekta, ostrzeżenie > 60 s), „Napis u góry = nazwa highlightu” i przyciskiem
-  „Utwórz dla wszystkich zaznaczonych”. Obok „Połącz w jednego Shorta” – `subseq.concat_ranges` /
-  `short_from_markers` sklejają zaznaczone highlighty w kolejności na osi (nachodzące zakresy raz), nazwa „H1 + H2”,
-  każdy highlight pamięta wspólnego Shorta.
+  „Utwórz dla wszystkich zaznaczonych”. Później: kilka zaznaczonych (lista albo Ctrl/Shift+klik na pasku nad osią)
+  → „Utwórz” robi **jednego** Shorta – `subseq.concat_ranges` / `short_from_markers` sklejają je w kolejności na osi
+  (nachodzące zakresy raz), nazwa „H1 + H2”, każdy highlight pamięta wspólnego Shorta; osobne Shorty – przycisk
+  „Osobny Short z każdego”.
 - ✅ **Eksport seryjny**: `export.export_many` (po kolei, „Pomiń bieżący” i „Anuluj wszystko”, raport ok / błąd /
   pominięty, `unique_path` dopisuje „ (2)”), okno `ui/video/batch_export_dialog.py` (lista sekwencji pionowych,
   folder, wzorzec nazwy, wspólny widżet ustawień `ExportSettings` wydzielony z okna eksportu).

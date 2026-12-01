@@ -60,7 +60,14 @@ FIRST_STEPS = [
                "pod głosem. Panorama (pokrętło), głośność, wejście / wyjście, odszumianie i normalizacja są w "
                "zakładce „Dźwięk” Właściwości."),
     ("Highlighty i Shortsy", "{highlight} zaznacza początek i koniec highlightu. W panelu „Znaczniki” utworzysz z "
-                             "highlightów Shortsy 9:16 i wyeksportujesz je wszystkie naraz („Eksportuj Shortsy…”)."),
+                             "highlightów Shortsy 9:16 i wyeksportujesz je wszystkie naraz („Eksportuj Shortsy…”). "
+                             "Kilka highlightów zaznaczysz Ctrl+klik (Shift+klik – zakres) na liście albo na pasku "
+                             "nad osią – „Utwórz Shorta” sklei je w jeden film."),
+    ("Kilka filmów w projekcie", "Pod osią czasu są zakładki sekwencji – film i jego Shortsy w jednym pliku "
+                                 "projektu. „+” dodaje nową sekwencję albo kopię bieżącej, „▾” pokazuje wszystkie "
+                                 "(też zamknięte i zagnieżdżone). {next_seq} / {prev_seq} przełącza zakładki, "
+                                 "{close_seq} zamyka zakładkę (sekwencja zostaje w projekcie), dwuklik zmienia nazwę. "
+                                 "Każda zakładka pamięta głowicę, powiększenie i zaznaczenie."),
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "

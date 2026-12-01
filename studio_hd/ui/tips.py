@@ -306,10 +306,8 @@ TIPS: dict[str, str] = {
     "Napis u góry = nazwa highlightu": "Każdy Short dostaje u góry napis z nazwą swojego highlightu.",
     "Początek zakresu Shorta": "Początek fragmentu filmu, z którego powstanie Short (sekundy).",
     "Koniec zakresu Shorta": "Koniec fragmentu filmu, z którego powstanie Short (sekundy).",
-    "Utwórz dla wszystkich zaznaczonych": "Tworzy Shorta z każdego zaznaczonego highlightu – ten sam szablon i styl, "
-                                          "każdy z własnym zakresem i nazwą.",
-    "Połącz w jednego Shorta": "Skleja wszystkie zaznaczone highlighty w jednego Shorta – w kolejności na osi, "
-                               "cięcia na styk. Nachodzące na siebie zakresy liczą się raz.",
+    "Osobny Short z każdego": "Zamiast jednego sklejonego Shorta tworzy osobnego Shorta z każdego zaznaczonego "
+                              "highlightu – ten sam szablon i styl, każdy z własną nazwą.",
     "Zaznacz wszystkie sekwencje": "Zaznacza wszystkie sekwencje pionowe do eksportu.",
     "Odznacz wszystkie sekwencje": "Odznacza wszystkie sekwencje pionowe.",
     "Folder Shortsów": "Folder, do którego trafią wszystkie wyeksportowane Shortsy.",
@@ -523,6 +521,20 @@ TIPS.update({
     "Otwórz sekwencję zagnieżdżoną": "Otwiera sekwencję z zaznaczonego klipu do edycji (jak dwuklik). Zmiany widać "
                                      "wszędzie, gdzie jest użyta.",
     "Wróć do sekwencji nadrzędnej": "Wraca do sekwencji, z której otwarto zagnieżdżoną.",
+    "Nowa sekwencja w zakładce": "Nowa sekwencja (np. Short 9:16) albo kopia bieżącej – otwiera się w nowej zakładce, "
+                                 "w tym samym projekcie.",
+    "Wszystkie sekwencje projektu": "Lista wszystkich filmów projektu: Filmy, Shortsy i sekwencje zagnieżdżone. "
+                                    "Klik otwiera zamkniętą zakładkę i przechodzi do niej.",
+    "Zamknij zakładkę": "Zamyka zakładkę (Ctrl+W, środkowy przycisk myszy) – sekwencja zostaje w projekcie, "
+                        "otworzysz ją z listy ▾.",
+    "Następna zakładka sekwencji": "Przechodzi do następnej otwartej zakładki sekwencji (w kółko).",
+    "Poprzednia zakładka sekwencji": "Przechodzi do poprzedniej otwartej zakładki sekwencji (w kółko).",
+    "Zamknij zakładkę sekwencji": "Zamyka bieżącą zakładkę – sekwencja zostaje w projekcie, w liście ▾ pod osią. "
+                                  "Ostatniej zakładki nie można zamknąć.",
+    "Zmień nazwę sekwencji…": "Zmienia nazwę bieżącej sekwencji (też dwuklik na zakładce). Ctrl+Z przywraca "
+                              "poprzednią nazwę.",
+    "Duplikuj sekwencję": "Pełna, niezależna kopia sekwencji w nowej zakładce – np. druga wersja Shorta do "
+                          "porównania.",
     "Rozdziały z zakresu I/O": "Tylko znaczniki z zakresu I/O, czasy liczone od jego początku – jak w eksporcie "
                                "zakresu.",
     "Kopiuj rozdziały": "Kopiuje listę rozdziałów do schowka – wklej ją w opis filmu na YouTube.",

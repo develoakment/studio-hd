@@ -2,6 +2,24 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.0 – (w przygotowaniu)
+
+- **Kilka filmów w jednym projekcie – zakładki sekwencji** (Tryb Wideo): pod osią czasu jest pasek zakładek, jak
+  plansze w Grafice. Film i jego Shortsy leżą w jednym pliku projektu i przełączasz je jednym kliknięciem albo
+  **Ctrl+Tab / Ctrl+Shift+Tab**. **×** (albo **Ctrl+W**, środkowy przycisk myszy) zamyka zakładkę – sekwencja zostaje
+  w projekcie. **▾** pokazuje wszystkie sekwencje w grupach Filmy / Shortsy / Zagnieżdżone (✓ – otwarte), klik
+  otwiera zamkniętą; „Otwórz wszystkie Shortsy”, „Zamknij wszystkie oprócz bieżącej”. **+** – nowa sekwencja,
+  nowa pionowa 9:16 albo kopia bieżącej. Zakładki przeciągniesz, żeby zmienić kolejność.
+- **Każda zakładka pamięta miejsce pracy**: głowicę, powiększenie, przewinięcie osi i zaznaczone klipy – także po
+  zapisie i ponownym otwarciu projektu (otwarte zakładki, ich kolejność i aktywna zapisują się w pliku). Samo
+  przełączanie zakładek nie oznacza projektu jako zmienionego.
+- **Zmień nazwę** (dwuklik na zakładce, Ctrl+Z ją przywraca) i **Duplikuj sekwencję** (pełna, niezależna kopia w
+  nowej zakładce za oryginałem) – też w menu zakładki (prawy przycisk) obok Ustawień sekwencji, Eksportu, Zamknij /
+  Zamknij inne i Usuń. „•” przy nazwie – sekwencja ma niezapisane zmiany.
+- **Shortsy zostają w projekcie filmu**: Short z highlightu otwiera się w nowej zakładce (kilka naraz – każdy w swojej,
+  aktywny pierwszy), a Ctrl+S zapisuje ten sam plik – nie ma już pytania o nowy projekt „… – Shorts.shd”.
+  Sekwencje zagnieżdżone nie dostają zakładki, dopóki nie otworzysz ich dwuklikiem na klipie.
+
 ## 2.2.6 – 2026-12-01
 
 - **14 nowych layoutów w Studiu graficznym** (panel Layouty, okno „Nowa grafika”), opartych na najczęściej

@@ -126,9 +126,9 @@ class FacecamDialog(QDialog):
 class VerticalDialog(QDialog):
     """Wybór szablonu pionowego dla nowej sekwencji 9:16 utworzonej z bieżącej – całej albo z highlightu.
 
-    ``ranges`` (etap 8): highlighty [{"uid", "name", "start", "end"}] w sekundach; pierwszy można poprawić
-    w polach „Zakres”, przycisk „Utwórz dla wszystkich zaznaczonych” robi Shorta z każdego (jeden szablon),
-    a „Połącz w jednego Shorta” – jednego Shorta ze wszystkich sklejonych w kolejności na osi.
+    ``ranges`` (etap 8): highlighty [{"uid", "name", "start", "end"}] w sekundach. Jeden – zakres do poprawienia
+    w polach „Zakres”. Kilka – „Utwórz” skleja je w **jednego** Shorta (kolejność na osi, ``joined``), a przycisk
+    „Osobny Short z każdego” robi Shorta z każdego (``all_selected``).
     """
 
     facecam_requested = Signal()
@@ -138,14 +138,13 @@ class VerticalDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Szablon pionowy (Shorts)"))
         self.ranges = list(ranges or [])
-        self.all_selected = False
-        self.joined = False                  # „Połącz w jednego Shorta” – wszystkie zaznaczone sklejone
+        self.all_selected = False            # „Osobny Short z każdego”
+        self.joined = len(self.ranges) > 1   # kilka highlightów – domyślnie jeden sklejony Short
         self.warn_s = warn_s
         form = QFormLayout(self)
         if self.ranges:
             r0 = self.ranges[0]
-            head = tr("Short 1080×1920 z highlightu „{name}”.").format(name=r0["name"]) if len(self.ranges) == 1 else                 tr("Shortsy 1080×1920 z {n} zaznaczonych highlightów (np. „{name}”).").format(
-                    n=len(self.ranges), name=r0["name"])
+            head = tr("Short 1080×1920 z highlightu „{name}”.").format(name=r0["name"]) if len(self.ranges) == 1 else                 tr("Jeden Short 1080×1920 z {n} highlightów sklejonych w kolejności na osi.").format(n=len(self.ranges))
             form.addRow(QLabel(head))
         else:
             form.addRow(QLabel(tr("Nowa sekwencja 1080×1920 z sekwencji „{name}”.").format(name=source_name)))
@@ -195,7 +194,13 @@ class VerticalDialog(QDialog):
             set_tip(sp, key)
             sp.valueChanged.connect(self._range_info)
         self.range_len = QLabel()
-        if self.ranges:
+        if self.joined:
+            form.addRow(self.top_from_name)
+            self.top_from_name.setChecked(True)
+            self.top.setText(self.default_joined_name())
+            form.addRow(tr("Długość"), self.range_len)
+            self._joined_info()
+        elif self.ranges:
             form.addRow(self.top_from_name)
             self.top_from_name.setChecked(True)
             self.top.setText(self.ranges[0]["name"])
@@ -208,39 +213,26 @@ class VerticalDialog(QDialog):
             row.addWidget(self.range_len, 1)
             form.addRow(tr("Zakres"), row)
             self._range_info()
-        self.name = QLineEdit(self.ranges[0]["name"] if self.ranges else
+        self.name = QLineEdit(self.default_joined_name() if self.joined else self.ranges[0]["name"] if self.ranges else
                               tr("{name} – Shorts").format(name=source_name))
-        self._name0 = self.name.text()
         form.addRow(tr("Nazwa"), self.name)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Utwórz"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
-        self.b_all = self.b_join = None
-        if len(self.ranges) > 1:
-            self.b_all = QPushButton(tr("Utwórz dla wszystkich zaznaczonych ({n})").format(n=len(self.ranges)))
-            set_tip(self.b_all, "Utwórz dla wszystkich zaznaczonych")
+        self.b_all = None
+        if self.joined:
+            self.b_all = QPushButton(tr("Osobny Short z każdego ({n})").format(n=len(self.ranges)))
+            set_tip(self.b_all, "Osobny Short z każdego")
             self.b_all.clicked.connect(self._accept_all)
-            total = self.joined_length()
-            self.b_join = QPushButton(tr("Połącz w jednego Shorta ({n} · {s} s)").format(
-                n=len(self.ranges), s=f"{total:.1f}".replace(".", ",")))
-            set_tip(self.b_join, "Połącz w jednego Shorta")
-            self.b_join.clicked.connect(self._accept_join)
-            row = QHBoxLayout()
-            row.addWidget(self.b_all)
-            row.addWidget(self.b_join)
-            form.addRow(row)
+            bb.addButton(self.b_all, QDialogButtonBox.ButtonRole.ActionRole)
         form.addRow(bb)
         self._rows = form
         self.template.currentIndexChanged.connect(self._sync)
         self._sync()
 
     def _accept_all(self) -> None:
-        self.all_selected = True
-        self.accept()
-
-    def _accept_join(self) -> None:
-        self.joined = True
+        self.all_selected, self.joined = True, False
         self.accept()
 
     def joined_length(self) -> float:
@@ -253,12 +245,23 @@ class VerticalDialog(QDialog):
             end = max(end, b)
         return total
 
-    def joined_name(self) -> str:
-        """Nazwa połączonego Shorta: wpisana w polu „Nazwa” albo – bez zmian – „H1 + H2…” (kolejność na osi)."""
-        txt = self.name.text().strip()
-        if txt and txt != self._name0:
-            return txt
+    def default_joined_name(self) -> str:
+        """„H1 + H2…” w kolejności na osi."""
         return " + ".join(r["name"] for r in sorted(self.ranges, key=lambda r: r["start"]) if r["name"])
+
+    def joined_name(self) -> str:
+        """Nazwa połączonego Shorta: z pola „Nazwa” (puste – „H1 + H2…”)."""
+        return self.name.text().strip() or self.default_joined_name()
+
+    def _joined_info(self) -> None:
+        total = self.joined_length()
+        txt = f"{total:.1f} s".replace(".", ",")
+        if total > self.warn_s:
+            self.range_len.setText(txt + "  ·  " + tr("ponad 60 s – za długi na klasycznego Shorta"))
+            set_role(self.range_len, "Warn")
+        else:
+            self.range_len.setText(txt)
+            set_role(self.range_len, "Dim")
 
     def span(self) -> tuple[float, float]:
         """Poprawiony zakres pierwszego highlightu (sekundy)."""

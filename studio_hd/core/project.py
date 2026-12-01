@@ -63,9 +63,12 @@ class Project:
         self.mode = mode if mode in MODES else "graphics"   # tryb, w którym projekt się otwiera (etap 13)
         self.media.sequence_source = lambda: self.sequences   # sekwencje zagnieżdżone (etap 9) – po uid
         self.sequence_stacks: list = []     # QUndoStack edytowanych sekwencji (rejestruje tryb Wideo)
-        # po utworzeniu Shorta pierwszy zapis idzie do nowego pliku – pierwotny projekt zostaje bez zmian
-        # (stan sesji, nie trafia do .shd; przeżywa autozapis)
-        self.save_as_new = False
+        # zakładki sekwencji (etap 25) – stan widoku, poza historią cofania i poza ``Sequence``:
+        # otwarte (uid w kolejności zakładek), aktywna, widok każdej {"t", "pps", "sx", "sy", "sel"}
+        self.open_sequences: list[str] = []
+        self.active_sequence: str | None = None
+        self.seq_views: dict[str, dict] = {}
+        self.before_save = None             # tryb Wideo dopisuje tu bieżący widok przed zapisem / autozapisem
         self.scenes: list[ArtboardScene] = []
         for d in artboards or [new_artboard_data("yt_thumb", master=True)]:
             self.scenes.append(ArtboardScene(d))
@@ -101,6 +104,55 @@ class Project:
             if not any(s.is_master for s in self.scenes):
                 self.scenes[0].is_master = True
 
+    def unique_sequence_name(self, base: str) -> str:
+        """Nazwa sekwencji bez powtórek: „X”, „X 2”, „X 3”… (etap 25, jak ``unique_scene_name``)."""
+        base = base.strip() or "Sekwencja"
+        names = {q.name.casefold() for q in self.sequences}
+        if base.casefold() not in names:
+            return base
+        n = 2
+        while f"{base} {n}".casefold() in names:
+            n += 1
+        return f"{base} {n}"
+
+    # ------------------------------------------------------------ zakładki sekwencji (etap 25)
+    def nested_sequence_uids(self) -> set[str]:
+        """Sekwencje użyte jako klip w innej sekwencji projektu (zagnieżdżone)."""
+        out: set[str] = set()
+        for q in self.sequences:
+            out |= {u for u in q.nested_uids() if u != q.uid}
+        return out
+
+    def default_open_sequences(self) -> list[str]:
+        """Zakładki starego projektu: wszystkie sekwencje poza zagnieżdżonymi (gdy wszystkie są – pierwsza)."""
+        nested = self.nested_sequence_uids()
+        out = [q.uid for q in self.sequences if q.uid not in nested]
+        return out or [q.uid for q in self.sequences[:1]]
+
+    def clean_tabs(self) -> None:
+        """Wycina uid sekwencji, których już nie ma; pusta lista – domyślne zakładki; aktywna musi być otwarta."""
+        alive = {q.uid for q in self.sequences}
+        seen: set[str] = set()
+        self.open_sequences = [u for u in self.open_sequences if u in alive and not (u in seen or seen.add(u))]
+        if not self.open_sequences:
+            self.open_sequences = self.default_open_sequences()
+        if self.active_sequence not in self.open_sequences:
+            self.active_sequence = self.open_sequences[0] if self.open_sequences else None
+        self.seq_views = {u: v for u, v in self.seq_views.items() if u in alive and isinstance(v, dict)}
+
+    def tabs_dict(self) -> dict:
+        return {"open": list(self.open_sequences), "active": self.active_sequence,
+                "views": {u: dict(v) for u, v in self.seq_views.items()}}
+
+    def set_tabs_dict(self, d) -> None:
+        d = d if isinstance(d, dict) else {}
+        self.open_sequences = [str(u) for u in d.get("open") or [] if isinstance(u, str)]
+        act = d.get("active")
+        self.active_sequence = act if isinstance(act, str) else None
+        views = d.get("views")
+        self.seq_views = {str(u): dict(v) for u, v in views.items() if isinstance(v, dict)}             if isinstance(views, dict) else {}
+        self.clean_tabs()
+
     def mark_saved(self) -> None:
         for s in self.scenes:
             s.undo_stack.setClean()
@@ -119,7 +171,8 @@ class Project:
         return {"app": "Studio-HD", "version": __version__, "uid": self.uid, "name": self.name,
                 "palette": self.palette, "saved": time.time(), "mode": self.mode,
                 "artboards": [s.snapshot() for s in self.scenes],
-                "media": self.media.to_list(), "sequences": [q.to_dict() for q in self.sequences]}
+                "media": self.media.to_list(), "sequences": [q.to_dict() for q in self.sequences],
+                "video_tabs": self.tabs_dict()}
 
     # ------------------------------------------------------------ save / load
     def save(self, path: str | None = None, autosave: bool = False, progress=None) -> str:
@@ -127,6 +180,8 @@ class Project:
         path = path or self.path
         if not path:
             raise ValueError("Brak ścieżki zapisu")
+        if self.before_save is not None:
+            self.before_save()
         if not path.lower().endswith(EXT):
             path += EXT
         # ścieżki względne mediów liczymy od właściwego pliku projektu (autozapis leży w innym folderze)
@@ -211,6 +266,7 @@ class Project:
         sequences = [Sequence.from_dict(q) for q in data.get("sequences", [])]
         p = cls(data.get("name", Path(path).stem), data["artboards"], data.get("palette", []), path=path,
                 uid=data.get("uid"), media=media, sequences=sequences, mode=guess_mode(data))
+        p.set_tabs_dict(data.get("video_tabs"))        # brak (stary projekt) – wszystkie niezagnieżdżone
         return p
 
     # ------------------------------------------------------------ autosave
@@ -219,8 +275,7 @@ class Project:
 
     def autosave(self) -> None:
         self.save(str(self.autosave_path()), autosave=True)
-        meta = {"original": self.path or "", "name": self.name, "time": time.time(),
-                "save_as_new": self.save_as_new}
+        meta = {"original": self.path or "", "name": self.name, "time": time.time()}
         (autosave_dir() / f"{self.uid}.json").write_text(json.dumps(meta), encoding="utf-8")
 
     def clear_autosave(self) -> None:

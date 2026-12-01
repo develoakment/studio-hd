@@ -668,7 +668,6 @@ class MainWindow(QMainWindow):
             if action == "recover":
                 p = Project.load(payload["file"])
                 p.path = payload.get("original") or None
-                p.save_as_new = bool(p.path and payload.get("save_as_new"))
                 p.media.resolve(p.path)
                 self.set_project(p)
                 self.set_mode(p.mode)
@@ -991,8 +990,6 @@ class MainWindow(QMainWindow):
         self.filters.flush()
         if not self.project.path:
             return self.save_as()
-        if self.project.save_as_new:
-            return self.save_as(new_copy=True)
         self.project.mode = self.mode
         try:
             with Progress(self, tr("Zapisywanie projektu"), cancellable=False) as pr:
@@ -1009,22 +1006,15 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr("Zapisano") + f": {self.project.path}", 4000)
         return True
 
-    def save_as(self, new_copy: bool = False) -> bool:
-        """Zapisz jako…; ``new_copy`` – zapis po utworzeniu Shorta: nowy plik obok pierwotnego projektu."""
+    def save_as(self) -> bool:
         if not self.project:
             return False
-        if new_copy and self.project.path:
-            start = Path(self.project.path).parent
-            name = tr("{name} – Shorts").format(name=Path(self.project.path).stem)
-            title = tr("Zapisz jako nowy projekt (pierwotny zostaje bez zmian)")
-        else:
-            start = Path(self.settings.value("last_dir", str(Path.home() / "Documents")))
-            name, title = self.project.name, tr("Zapisz projekt")
-        f, _ = QFileDialog.getSaveFileName(self, title, str(start / f"{name}{EXT}"), f"Studio-HD (*{EXT})")
+        start = Path(self.settings.value("last_dir", str(Path.home() / "Documents")))
+        f, _ = QFileDialog.getSaveFileName(self, tr("Zapisz projekt"), str(start / f"{self.project.name}{EXT}"),
+                                           f"Studio-HD (*{EXT})")
         if not f:
             return False
         self.project.path = f if f.endswith(EXT) else f + EXT
-        self.project.save_as_new = False
         self.project.name = Path(self.project.path).stem
         self.settings.setValue("last_dir", str(Path(f).parent))
         return self.save()
