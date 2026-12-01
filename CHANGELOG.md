@@ -2,6 +2,14 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## Niewydane (dev)
+
+- **Strzałka odręczna** (Grafika → Pisak → „Strzałka odręczna”): ogon strzałki rysujesz jak pędzlem, od początku
+  do miejsca, w które ma wskazywać – grot dokleja się sam, skierowany wzdłuż końcówki linii (widać go już w trakcie
+  rysowania). Drżenie ręki jest wygładzane. Grot na końcu albo na obu końcach i jego wielkość ustawisz na pasku
+  opcji pisaka i we Właściwościach; kolor, gradient i grubość jak w pisaku. Strzałkę, jak każde zaznaczenie,
+  zapiszesz jako asset (Ctrl+Alt+S) i wstawisz w innym projekcie albo w trybie Wideo (Biblioteka → Elementy).
+
 ## 2.2.5 – 2026-11-29
 
 - **Animacje social media** (Tryb Wideo, nowa zakładka biblioteki **Social**): Subskrybuj / Obserwuj z kursorem

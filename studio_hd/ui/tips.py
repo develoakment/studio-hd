@@ -133,6 +133,9 @@ TIPS: dict[str, str] = {
     "Pisak": "Rysowanie odręczne. Pociągnięcia są osobnymi obiektami – możesz je przesuwać i zmieniać im kolor.",
     "Marker": "Gruby, kryjący marker do rysowania odręcznego.",
     "Zakreślacz": "Półprzezroczysty zakreślacz – podkreśla, nie zasłania.",
+    "Strzałka odręczna": "Rysujesz ogon strzałki jak pędzlem – od początku do miejsca, w które ma wskazywać. Po "
+                         "puszczeniu myszy grot dokleja się sam, skierowany wzdłuż końcówki linii. Groty na obu "
+                         "końcach i wielkość grota ustawisz na pasku opcji albo we Właściwościach.",
     "Gumka (usuwa rysunki)": "Usuwa pociągnięcia pisaka, po których przeciągniesz.",
     "Pipeta": "Pobiera kolor z płótna i nadaje go zaznaczonemu elementowi.",
     "Sekcja": "Zaznacza obszar z rolą (tło, tytuł, główny obiekt…) – na tej podstawie powstają warianty formatów.",

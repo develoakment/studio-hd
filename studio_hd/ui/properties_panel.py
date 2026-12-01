@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout
 from studio_hd.canvas.items import BLEND_MODES, ROLES, BaseItem, ImageItem, SectionItem, ShapeItem, StrokeItem, TextItem
 from studio_hd.canvas.items.image import MASKS
 from studio_hd.canvas.items.shape import FILL_TYPES, SHAPE_KINDS, STROKE_STYLES
-from studio_hd.canvas.items.stroke import PEN_KINDS
+from studio_hd.canvas.items.stroke import ARROW_HEADS, PEN_KINDS
 from studio_hd.canvas.items.text import ALIGNS, TEXT_FILL_TYPES
 from studio_hd.core.formats import FORMATS
 from studio_hd.i18n import tr
@@ -155,6 +155,8 @@ STROKE_SECS = [
         F("kind", "Rodzaj", "choice", choices=PEN_KINDS),
         F("color", "Kolor", "paint"),
         F("width", "Grubość", mn=1, mx=120, step=0.5, decimals=1),
+        F("heads", "Groty", "choice", choices=ARROW_HEADS, when=lambda p: p["kind"] == "arrow"),
+        F("head_size", "Wielkość grotu", mn=40, mx=250, step=5, when=lambda p: p["kind"] == "arrow", suffix="%"),
     ]),
 ]
 
