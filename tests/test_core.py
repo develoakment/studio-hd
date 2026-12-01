@@ -127,13 +127,41 @@ def test_project_save_load_and_undo(qapp, sample_images, tmp_path):
 def test_builtin_layouts_load(qapp):
     from studio_hd.canvas.scene import ArtboardScene
     from studio_hd.core.layouts import builtin_layouts, layout_to_artboard, save_user_layout, user_layouts
+    from studio_hd.core.formats import FORMATS
     ls = builtin_layouts()
-    assert len(ls) >= 8
+    assert len(ls) >= 20
+    assert len({lt["name"] for lt in ls}) == len(ls)
+    assert {"yt_thumb", "tiktok", "yt_short"} <= {lt["format"] for lt in ls}
     for lt in ls:
+        assert lt["format"] in FORMATS
         sc = ArtboardScene(layout_to_artboard(lt))
         assert len(sc.design_items()) == len(lt["items"])
     save_user_layout("Mój", ArtboardScene(layout_to_artboard(ls[0])).snapshot())
     assert user_layouts()[0]["name"] == "Mój"
+
+
+def test_builtin_layout_texts_are_visible(qapp):
+    """Napisy layoutów mieszczą się w kadrze, nie wchodzą pod interfejs platformy (czas trwania na YT, opis
+    i przyciski TikToka/Shorts), a w pionie ich środek przetrwa przycięcie siatki profilu do 3:4."""
+    from PySide6.QtCore import QRectF
+    from studio_hd.core.formats import FORMATS
+    from studio_hd.core.layouts import builtin_layouts
+    bad = []
+    for lt in builtin_layouts():
+        f = FORMATS[lt["format"]]
+        frame = QRectF(0, 0, f.w, f.h).adjusted(-2, -2, 2, 2)
+        grid = QRectF(0, 240, 1080, 1440) if (f.w, f.h) == (1080, 1920) else frame
+        for d in lt["items"]:
+            if d["type"] != "text":
+                continue
+            r = QRectF(d["x"], d["y"], d["w"], d["h"])
+            where = f"{lt['name']}: {d['props']['text']!r}"
+            if not frame.contains(r):
+                bad.append(f"{where} poza kadrem")
+            if not grid.contains(r.center()):
+                bad.append(f"{where} poza siatką 3:4")
+            bad += [f"{where} pod „{c[4]}”" for c in f.covered if r.intersects(QRectF(*c[:4]))]
+    assert not bad, "\n".join(bad)
 
 
 @pytest.mark.parametrize("target", ["ig_reel", "ig_post", "ig_portrait", "yt_short", "fb_post", "x_post"])

@@ -2,6 +2,47 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.6 – 2026-12-01
+
+- **14 nowych layoutów w Studiu graficznym** (panel Layouty, okno „Nowa grafika”), opartych na najczęściej
+  klikanych układach miniatur: osoba w ok. 1/3 kadru i krótki hook do 3 słów, jeden wskaźnik zamiast kilku.
+  **YouTube:** Twarz po lewej + hook, Wielka liczba, Kontra (VS), Zakreślone + strzałka, Dobrze / Źle, Sam obraz +
+  odznaka, Poradnik ze zrzutem, Pytanie / zagadka – napisy omijają róg z czasem trwania filmu. **TikTok / Shorts:**
+  hook w białej ramce, seria / część 2, przed / po w pionie, twarz + dymek, lista kroków, wielka liczba – tytuł
+  w środkowym pasie, z dala od opisu i przycisków.
+- **Okładka TikTok pokazuje przycięcie siatki profilu** (3:4 i 1:1), tak jak okładka rolki Instagram.
+
+- **Strzałka odręczna** (Grafika → Pisak → „Strzałka odręczna”): ogon strzałki rysujesz jak pędzlem, od początku
+  do miejsca, w które ma wskazywać – grot dokleja się sam, skierowany wzdłuż końcówki linii (widać go już w trakcie
+  rysowania). Drżenie ręki jest wygładzane. Grot na końcu albo na obu końcach i jego wielkość ustawisz na pasku
+  opcji pisaka i we Właściwościach; kolor, gradient i grubość jak w pisaku. Strzałkę, jak każde zaznaczenie,
+  zapiszesz jako asset (Ctrl+Alt+S) i wstawisz w innym projekcie albo w trybie Wideo (Biblioteka → Elementy).
+
+- **Animacje social media co X minut** (zakładka Social → „Co X minut…”, menu Wideo → Wstaw): wzór rozkłada
+  animacje w stałym rytmie przez cały film na osobnej ścieżce **Social** – np. Subskrybuj co 5 minut, pierwsza po
+  minucie. Kilka zaznaczonych animacji idzie po kolei w kółko (Subskrybuj → Like → Dzwonek…), do wyboru platforma,
+  język i zapas przed końcem filmu (żeby nie zasłaniać ekranu końcowego); okno od razu pokazuje, kiedy się pojawią.
+  Animacje biorą profil, wersję językową i zapisane domyślne z tego komputera i dają się edytować jak każda inna.
+  Ponowne „Wstaw” (np. po dograniu materiału) zastępuje poprzednio rozłożone, „Usuń rozłożone” zdejmuje je razem
+  ze ścieżką; ręcznie wstawione animacje zostają. Ostatni wzór zapamiętuje się na tym komputerze.
+
+- **Animacje social media w wersjach językowych:** napisy w 9 językach (polski, angielski, niemiecki, hiszpański,
+  francuski, włoski, portugalski, czeski, ukraiński) – SUBSKRYBUJ / SUBSCRIBE / ABONNIEREN…, także słowo przy
+  liczbie subskrybentów i format licznika. Język wybierasz w zakładce Social (obok platformy), a każda animacja ma
+  własny – zmienisz go we Właściwościach → Social, także **dla wszystkich animacji w sekwencji naraz** (np. do
+  eksportu wersji filmu w innym języku). Własne teksty poprzedniego języka zostają w klipie i wracają po
+  przełączeniu z powrotem.
+- **Zapis na tym komputerze:** Właściwości → Social → **Zapisz jako domyślne** zapamiętuje wygląd animacji (kolory,
+  kursor, dzwonek, licznik, chwilę kliknięcia…) i jej teksty w bieżącym języku – każda nowa animacja tego rodzaju
+  na tej platformie zaczyna od nich, a miniatury w zakładce Social je pokazują. „Usuń zapisane domyślne” wraca do
+  ustawień fabrycznych.
+- **Ustawienia → Social media → Teksty animacji:** język nowych animacji i własne teksty każdej wersji językowej
+  (Subskrybuj, Obserwuj, Udostępnij, Zapisz, Dzwonek, komentarz…) dla wszystkich nowych animacji; usuwanie
+  wszystkich zapisanych domyślnych.
+
+- **Menu Wideo pogrupowane w kategorie** (Eksport, Wstaw, Scenariusz, Klip, Efekty, Dźwięk, Shorts, Znaczniki
+  i zakres, Odtwarzanie, Oś czasu, Sekwencje); na końcu „Pokaż wszystkie” z pełną listą poleceń, jak dawniej.
+
 ## 2.2.5 – 2026-11-29
 
 - **Animacje social media** (Tryb Wideo, nowa zakładka biblioteki **Social**): Subskrybuj / Obserwuj z kursorem

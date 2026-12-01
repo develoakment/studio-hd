@@ -83,8 +83,7 @@ def ui_tables() -> dict[str, list[str]]:
         "paste attributes": [g[0] for g in CB.ATTR_GROUPS.values()],                   # etap 20
         "script": list(SC.POSITIONS.values()) + [SC.PLAIN],                           # etap 24
         "cta": [t.label for t in CTA.TEMPLATES.values()] + [c[1] for c in CTA.CATEGORIES]
-               + [x for p in CTA.PLATFORMS.values() for x in (p.action, p.done, p.audience)]
-               + [t.text for t in CTA.TEMPLATES.values() if t.text not in ("", "action")]
+               + list(CTA.TEXT_KEYS.values())
                + [v for _k, v in CI.TOGGLES] + list(CI.LIKE_ICONS.values()),
     }
 

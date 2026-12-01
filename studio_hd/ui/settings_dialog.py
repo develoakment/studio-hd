@@ -33,6 +33,7 @@ def _defaults() -> dict:
         "video/proxy_mode": None, "video/proxy_cache_gb": None,     # None = wartość domyślna z proxy_jobs
         **{f"social/{p}/{k}": "" for p in ("default", *_social_platforms())     # profil do animacji CTA
            for k in ("name", "handle", "count", "avatar")},
+        "social/lang": "",                                  # język animacji CTA ("" = jak interfejs)
     }
 
 
@@ -982,11 +983,48 @@ class SocialPage(SettingsPage):
     FIELDS = ("name", "handle", "count")
 
     def build(self) -> None:
+        from studio_hd.video import cta as C
         from studio_hd.video.cta import PLATFORMS
         self._lay.addWidget(_hint(tr("Awatar, nazwa kanału i @handle trafiają do animacji z zakładki Social w Trybie "
                                      "Wideo (karta kanału, awatar z plusem, komentarz). Puste pole platformy bierze "
                                      "wartość z profilu wspólnego. Zmiana dotyczy nowo wstawianych animacji – "
                                      "w już wstawionych kliknij „Pobierz profil z Ustawień” we Właściwościach.")))
+        # ---- wersje językowe tekstów animacji
+        f = self.group(tr("Teksty animacji – wersje językowe"))
+        self.lang = QComboBox()
+        for key, name in C.LANGS.items():
+            self.lang.addItem(name, key)
+        set_tip(self.lang, "Język nowych animacji")
+        self.watch(self.lang)
+        f.addRow(tr("Język nowych animacji"), self.lang)
+        self.edit_lang = QComboBox()
+        for key, name in C.LANGS.items():
+            self.edit_lang.addItem(name, key)
+        set_tip(self.edit_lang, "Edytowana wersja językowa")
+        self.edit_lang.currentIndexChanged.connect(self._show_lang)
+        f.addRow(tr("Edytuj teksty"), self.edit_lang)
+        self._texts: dict[str, dict[str, str]] = {lang: {} for lang in C.LANGS}
+        self._shown = ""
+        self.texts: dict[str, QLineEdit] = {}
+        for k, label in C.TEXT_KEYS.items():
+            e = QLineEdit()
+            set_tip(e, "Tekst wersji językowej")
+            e.textChanged.connect(lambda _t: None if self._filling else self.changed.emit())
+            f.addRow(tr(label), e)
+            self.texts[k] = e
+        self._filling = False
+        f.addRow("", _hint(tr("Puste pole = tekst wbudowany (widoczny w polu). Każda animacja ma własny język – "
+                              "zmienisz go we Właściwościach → Social, także dla wszystkich animacji naraz.")))
+        self.presets_info = QLabel()
+        self.presets_info.setWordWrap(True)
+        self.presets_info.setObjectName("Dim")
+        self.b_presets = QPushButton(tr("Usuń zapisane domyślne animacji"))
+        set_tip(self.b_presets, "Usuń wszystkie zapisane domyślne animacji")
+        self.b_presets.clicked.connect(self._clear_presets)
+        f.addRow(tr("Zapisane domyślne"), self.presets_info)
+        f.addRow("", self.b_presets)
+        self._clear = False
+        self._n_presets = 0
         self.rows: dict[str, dict] = {}
         for plat, title in (("default", tr("Wspólny profil")), *((k, v.label) for k, v in PLATFORMS.items())):
             f = self.group(title)
@@ -1007,16 +1045,79 @@ class SocialPage(SettingsPage):
             self.rows[plat] = row
 
     def load(self, s) -> None:
+        from studio_hd.video import cta as C
         for plat, row in self.rows.items():
             for k in self.FIELDS:
                 row[k].setText(str(s.value(f"social/{plat}/{k}", "") or ""))
             row["avatar"].set_path(str(s.value(f"social/{plat}/avatar", "") or ""))
+        lang = str(s.value("social/lang", "") or "")
+        self.lang.setCurrentIndex(max(0, self.lang.findData(lang if lang in C.LANGS else C.default_lang())))
+        self._texts = {lg: {k: str(s.value(f"social/texts/{lg}/{k}", "") or "").strip() for k in C.TEXT_KEYS}
+                       for lg in C.LANGS}
+        self._shown = ""
+        if self.edit_lang.currentData() != self.lang.currentData():
+            self.edit_lang.setCurrentIndex(self.lang.currentIndex())
+        else:
+            self._show_lang()
+        self._clear = isinstance(s, _DefaultsView)          # „Przywróć domyślne” usuwa też zapisane domyślne
+        if not self._clear:
+            self._n_presets = C.preset_count(s)
+        self._presets_label()
 
     def save(self, s) -> None:
+        from studio_hd.video import cta as C
         for plat, row in self.rows.items():
             for k in self.FIELDS:
                 s.setValue(f"social/{plat}/{k}", row[k].text().strip())
             s.setValue(f"social/{plat}/avatar", row["avatar"].path)
+        s.setValue("social/lang", str(self.lang.currentData() or ""))
+        self._keep_shown()
+        for lg, vals in self._texts.items():
+            for k in C.TEXT_KEYS:
+                v = vals.get(k, "").strip()
+                if v:
+                    s.setValue(f"social/texts/{lg}/{k}", v)
+                else:
+                    s.remove(f"social/texts/{lg}/{k}")
+        if self._clear:
+            C.clear_all_presets(s)
+            self._clear, self._n_presets = False, 0
+            self._presets_label()
+
+    # ------------------------------------------------------------ wersje językowe
+    def _keep_shown(self) -> None:
+        if self._shown:
+            self._texts[self._shown] = {k: e.text().strip() for k, e in self.texts.items()}
+
+    def _show_lang(self, _i: int = 0) -> None:
+        """Pola tekstów pokazują wybraną wersję językową (zmiany poprzedniej zostają w pamięci do „Zastosuj”)."""
+        from studio_hd.video import cta as C
+        self._keep_shown()
+        lang = str(self.edit_lang.currentData() or C.default_lang())
+        base = C.builtin_texts(lang)
+        self._filling = True
+        try:
+            for k, e in self.texts.items():
+                e.setPlaceholderText(base.get(k, ""))
+                e.setText(self._texts.get(lang, {}).get(k, ""))
+        finally:
+            self._filling = False
+        self._shown = lang
+
+    def _clear_presets(self) -> None:
+        self._clear = True
+        self._presets_label()
+        self.changed.emit()
+
+    def _presets_label(self) -> None:
+        if self._clear and self._n_presets:
+            txt = tr("{n} – zostaną usunięte po „Zastosuj”.").format(n=self._n_presets)
+        elif self._n_presets:
+            txt = tr("{n} animacji (Właściwości → Social → Zapisz jako domyślne).").format(n=self._n_presets)
+        else:
+            txt = tr("brak")
+        self.presets_info.setText(txt)
+        self.b_presets.setEnabled(bool(self._n_presets) and not self._clear)
 
 
 # ---------------------------------------------------------------- rejestr stron

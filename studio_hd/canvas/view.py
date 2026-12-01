@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsView, QWidget
 from studio_hd.canvas.elements import scale_items_about, selection_bounds
 from studio_hd.canvas.items import BaseItem, ImageItem, SectionItem, ShapeItem, StrokeItem, TextItem
 from studio_hd.canvas.items.base import CORNER_HANDLES, HANDLES
-from studio_hd.canvas.items.stroke import smooth_path
+from studio_hd.canvas.items.stroke import arrow_outline, prepare_points, smooth_path
 from studio_hd.canvas.scene import ArtboardScene
 from studio_hd.i18n import tr
 from studio_hd.ui import theme as _theme
@@ -59,7 +59,7 @@ class CanvasView(QGraphicsView):
         self.shape_kind = "rect"
         self.shape_defaults: dict = {}
         self.text_defaults: dict = {}
-        self.pen_props = {"color": "#ff2d55", "width": 8.0, "kind": "pen"}
+        self.pen_props = {"color": "#ff2d55", "width": 8.0, "kind": "pen", "heads": "end", "head_size": 100}
         self.section_role = "subject"
         self.snap_enabled = True
         self.crop_item: ImageItem | None = None
@@ -367,7 +367,11 @@ class CanvasView(QGraphicsView):
             self._pen_points = [sp]
             self._temp = QGraphicsPathItem()
             preview = StrokeItem({**self.pen_props, "points": []}, 1, 1)
-            self._temp.setPen(preview._pen())
+            if self.pen_props["kind"] == "arrow":     # podgląd strzałki: wypełniony kształt z grotem na bieżąco
+                self._temp.setPen(Qt.PenStyle.NoPen)
+                self._temp.setBrush(QColor(self.pen_props["color"]))
+            else:
+                self._temp.setPen(preview._pen())
             self._temp.setZValue(1e6)
             sc.addItem(self._temp)
             return
@@ -524,7 +528,13 @@ class CanvasView(QGraphicsView):
             return
         if st == "pen":
             self._pen_points.append(sp)
-            path = smooth_path([[p.x(), p.y()] for p in self._pen_points])
+            pts = [[p.x(), p.y()] for p in self._pen_points]
+            pp = self.pen_props
+            if pp["kind"] == "arrow":
+                path = arrow_outline(prepare_points(pts, "arrow", pp["width"]), pp["width"],
+                                     pp.get("head_size", 100), pp.get("heads", "end"))
+            else:
+                path = smooth_path(pts)
             self._temp.setPath(path)
             return
         if st == "erase":
@@ -601,8 +611,11 @@ class CanvasView(QGraphicsView):
             if self._temp is not None:
                 sc.removeItem(self._temp)
                 self._temp = None
+            if self.pen_props["kind"] == "arrow" and self._pen_points and max(
+                    QLineF(self._pen_points[0], p).length() for p in self._pen_points) < 4:
+                self._pen_points = []                     # samo kliknięcie nie robi strzałki bez kierunku
             if len(self._pen_points) >= 1:
-                pts = self._pen_points if len(self._pen_points) > 1 else [self._pen_points[0], self._pen_points[0] + QPointF(0.5, 0.5)]
+                pts =self._pen_points if len(self._pen_points) > 1 else [self._pen_points[0], self._pen_points[0] + QPointF(0.5, 0.5)]
                 stroke = StrokeItem.from_scene_points(pts, dict(self.pen_props))
                 sc.add(stroke, select=False)
                 sc.commit("Rysowanie")

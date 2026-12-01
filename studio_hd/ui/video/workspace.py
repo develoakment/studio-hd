@@ -338,8 +338,9 @@ class VideoWorkspace(QWidget):
         # lewa góra: biblioteka z zakładkami (strona 0) albo Właściwości klipu (strona 1)
         from studio_hd.ui.video.library_panel import PropertiesPage, VideoLibraryPanel
         from studio_hd.ui.video.cta_panel import CtaPanel
-        self.social = CtaPanel(self.social_profile, self.settings)     # animacje Subskrybuj / Like / Dzwonek
+        self.social = CtaPanel(self.cta_spec, self.settings)     # animacje Subskrybuj / Like / Dzwonek
         self.social.cta_chosen.connect(lambda tid, plat: self.add_cta(tid, plat))
+        self.social.schedule_requested.connect(self.social_schedule_dialog)
         self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers, self.social)
         self.library.status.connect(self.status)
         self.library.layouts.chosen.connect(lambda k: self.make_vertical(k))
@@ -612,16 +613,86 @@ class VideoWorkspace(QWidget):
                     set_tip(btn, key)
 
     def fill_menu(self, m: QMenu) -> None:
-        """Menu „Wideo” w głównym oknie."""
+        """Menu „Wideo” w głównym oknie: pozycje pogrupowane w podmenu, a na końcu „Pokaż wszystkie” z pełną,
+        płaską listą (dawny układ menu)."""
         A = self.actions_by_id
-        for aid in ("export", "batch_export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
-            m.addSeparator() if aid is None else m.addAction(A[aid])
+
+        def sub(parent: QMenu, title: str, ic: str | None, ids) -> QMenu:
+            s = parent.addMenu(icon(ic), tr(title)) if ic else parent.addMenu(tr(title))
+            for aid in ids:
+                s.addSeparator() if aid is None else s.addAction(A[aid])
+            return s
+
+        m.addAction(A["export"])
+        sub(m, "Eksport", "export", ("export", "batch_export", "export_voice", None, "save_frame", "frame_to_thumb"))
+        m.addSeparator()
+        ins = sub(m, "Wstaw", "plus", ("add_text",))
+        ins.addMenu(self._shape_menu())
+        ins.addAction(A["add_transition"])
+        ins.addAction(icon("heart"), tr("Animacje social media co X minut…"), self.social_schedule_dialog)
+        im = ins.addMenu(icon("film"), tr("Wstaw sekwencję"))
+        im.aboutToShow.connect(lambda im=im: self._fill_insert_menu(im))
+        self._add_script_menu(m)
+        m.addSeparator()
+        sub(m, "Klip", "scissors", ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "nudge_left",
+                                    "nudge_right", "toggle_clip", "select_all", None, "properties"))
+        sub(m, "Efekty", "freeze", ("freeze", "reverse", "zoom_region", "add_transition", "blur_bg"))
+        sub(m, "Dźwięk", "volume_off", ("mute_clip", "normalize_clip", "sync_audio", None, "unlink", "link"))
+        sub(m, "Shorts", "phone", ("vertical", "short_from_range", "batch_export"))
+        sub(m, "Znaczniki i zakres", "flag", ("marker", "next_marker", "prev_marker", None, "highlight",
+                                              "save_highlight", None, "mark_in", "mark_out", "clear_in", "clear_out",
+                                              "clear_range", None, "chapter", "chapters"))
+        m.addSeparator()
+        sub(m, "Odtwarzanie", "play", ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower",
+                                       "play_faster", None, "prev_edit", "next_edit", None, "fullscreen"))
+        tl = sub(m, "Oś czasu", "fit", ("zoom_in", "zoom_out", "zoom_fit", None, "snapping", "linking"))
+        tl.addSeparator()
+        self._add_new_track_menu(tl)
+        seq = m.addMenu(icon("film"), tr("Sekwencje"))
+        self._add_sequence_actions(seq)
+        seq.addSeparator()
+        for aid in ("nest", "unnest", "open_nested", "parent_seq"):
+            seq.addAction(A[aid])
+        m.addSeparator()
+        m.addAction(A["library"])
+        self._add_scheme_menu(m)
+        m.addSeparator()
+        self._fill_full_menu(m.addMenu(tr("Pokaż wszystkie")))
+
+    def _add_script_menu(self, m: QMenu) -> None:
+        A = self.actions_by_id
         sm = m.addMenu(icon("section"), tr("Scenariusz"))
         for aid in ("script", "script_styles", None, "script_line1", "script_line2"):
             sm.addSeparator() if aid is None else sm.addAction(A[aid])
         more = sm.addMenu(icon("text"), tr("Wstaw napis scenariusza"))
         more.aboutToShow.connect(lambda more=more: self._fill_script_menu(more))
+
+    def _add_sequence_actions(self, m: QMenu) -> None:
+        m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
+        m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
+        m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
+
+    def _add_new_track_menu(self, m: QMenu) -> None:
+        tm = m.addMenu(tr("Dodaj ścieżkę"))
+        tm.addAction(icon("layers"), tr("Ścieżka obrazu (na górze)"), lambda: self.insert_track(None, group="visual"))
+        tm.addAction(icon("music"), tr("Ścieżka dźwięku (na dole)"), lambda: self.insert_track(None, group="audio"))
+        m.addAction(icon("trash"), tr("Usuń puste ścieżki"), self.remove_empty_tracks)
+
+    def _add_scheme_menu(self, m: QMenu) -> None:
+        km = m.addMenu(tr("Schemat skrótów"))
+        for key, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
+            a = km.addAction(tr(label), lambda k=key: self.apply_scheme(k))
+            a.setCheckable(True)
+            km.aboutToShow.connect(lambda a=a, k=key: a.setChecked(self.scheme == k))
+
+    def _fill_full_menu(self, m: QMenu) -> None:
+        """Wszystkie polecenia Trybu Wideo na jednej liście (pozycja „Pokaż wszystkie”)."""
+        A = self.actions_by_id
+        for aid in ("export", "batch_export", "export_voice", "save_frame", "frame_to_thumb", None, "add_text"):
+            m.addSeparator() if aid is None else m.addAction(A[aid])
+        self._add_script_menu(m)
         m.addMenu(self._shape_menu())
+        m.addAction(icon("heart"), tr("Animacje social media co X minut…"), self.social_schedule_dialog)
         for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
                     "nudge_left", "nudge_right"):
             m.addAction(A[aid])
@@ -635,9 +706,7 @@ class VideoWorkspace(QWidget):
         im = m.addMenu(icon("film"), tr("Wstaw sekwencję"))
         im.aboutToShow.connect(lambda im=im: self._fill_insert_menu(im))
         m.addSeparator()
-        m.addAction(icon("plus"), tr("Nowa sekwencja…"), self.new_sequence)
-        m.addAction(icon("settings"), tr("Ustawienia sekwencji…"), self.sequence_settings)
-        m.addAction(icon("trash"), tr("Usuń sekwencję…"), self.delete_sequence)
+        self._add_sequence_actions(m)
         m.addSeparator()
         for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower", "play_faster", None, "split", "delete", "ripple_delete",
                     "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "highlight",
@@ -646,15 +715,8 @@ class VideoWorkspace(QWidget):
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
             m.addSeparator() if aid is None else m.addAction(A[aid])
         m.addSeparator()
-        tm = m.addMenu(tr("Dodaj ścieżkę"))
-        tm.addAction(icon("layers"), tr("Ścieżka obrazu (na górze)"), lambda: self.insert_track(None, group="visual"))
-        tm.addAction(icon("music"), tr("Ścieżka dźwięku (na dole)"), lambda: self.insert_track(None, group="audio"))
-        m.addAction(icon("trash"), tr("Usuń puste ścieżki"), self.remove_empty_tracks)
-        km = m.addMenu(tr("Schemat skrótów"))
-        for key, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
-            a = km.addAction(tr(label), lambda k=key: self.apply_scheme(k))
-            a.setCheckable(True)
-            km.aboutToShow.connect(lambda a=a, k=key: a.setChecked(self.scheme == k))
+        self._add_new_track_menu(m)
+        self._add_scheme_menu(m)
 
     def fill_edit_menu(self, m: QMenu) -> list[QAction]:
         """Menu „Edycja” głównego okna: schowek klipów (etap 20). Zwraca dodane pozycje – główne okno pokazuje je
@@ -2890,6 +2952,12 @@ class VideoWorkspace(QWidget):
         from studio_hd.video import cta as CTA
         return CTA.profile_from_settings(self.settings, platform)
 
+    def cta_spec(self, template: str, platform: str, lang: str | None = None) -> dict:
+        """Nowa animacja z Ustawień tego komputera: język i wersja językowa, profil platformy i zapisane
+        „domyślne” tej animacji (Właściwości → Social → Zapisz jako domyślne)."""
+        from studio_hd.video import cta as CTA
+        return CTA.spec_from_settings(self.settings, template, platform, lang)
+
     def add_cta(self, template: str, platform: str | None = None, at: int | None = None,
                 track_uid: str | None = None) -> list:
         """Zakładka „Social”: animacja (Subskrybuj, karta kanału, like…) w miejscu głowicy albo upuszczenia.
@@ -2899,7 +2967,7 @@ class VideoWorkspace(QWidget):
         if not self.doc or template not in CTA.TEMPLATES:
             return []
         plat = platform if platform in CTA.PLATFORMS else self.social.platform()
-        spec = CTA.make_spec(template, plat, self.social_profile(plat))
+        spec = self.cta_spec(template, plat, self.social.lang())
         tpl = CTA.TEMPLATES[template]
         new = self.insert_element(CTA.element_data(template), CTA.label(spec), at, track_uid, seconds=tpl.dur,
                                   show=False, props={"cta": spec, "rect": CTA.initial_rect(template, self.seq.width,
@@ -2907,6 +2975,48 @@ class VideoWorkspace(QWidget):
         if new:
             self.show_properties("cta")
         return new
+
+    def social_schedule_dialog(self) -> None:
+        """Okno „Animacje social media co X minut” – wzór z sekwencji, ostatni z tego komputera albo domyślny."""
+        from studio_hd.ui.video.cta_schedule_dialog import SocialScheduleDialog, save_pattern, saved_pattern
+        from studio_hd.video import cta_schedule as CS
+        if not self.doc:
+            return
+        pat = CS.current_pattern(self.seq) or saved_pattern(self.settings) or \
+            {"platform": self.social.platform(), "lang": self.social.lang()}
+        dlg = SocialScheduleDialog(pat, ticks_to_s(CS.content_end(self.seq)), len(CS.auto_clips(self.seq)), self)
+        if not dlg.exec():
+            return
+        if dlg.result_action == "remove":
+            self.remove_social_schedule()
+        elif dlg.result_action == "apply":
+            save_pattern(self.settings, dlg.pattern())
+            self.apply_social_schedule(dlg.pattern())
+
+    def apply_social_schedule(self, pattern: dict) -> list:
+        """Rozkłada animacje według wzoru na ścieżce „Social” (jeden krok cofania; poprzednio rozłożone – zastąpione).
+        Każda animacja dostaje profil, wersję językową i zapisane domyślne z tego komputera."""
+        from studio_hd.video import cta_schedule as CS
+        if not self.doc:
+            return []
+        new = self.doc.edit(tr("Animacje social media co X minut"),
+                            lambda: CS.apply(self.seq, pattern, lambda t, p, lang: self.cta_spec(t, p, lang))) or []
+        p = CS.norm_pattern(pattern)
+        if new:
+            self.timeline.select([c.uid for c in new])
+            self.status.emit(tr("Wstawiono {n} animacji social media – co {every}, pierwsza w {first}.").format(
+                n=len(new), every=CS.format_time(p["every_s"]), first=CS.format_time(p["first_s"])))
+        else:
+            self.status.emit(tr("Film jest za krótki na ten wzór – nie wstawiono animacji."))
+        return new
+
+    def remove_social_schedule(self) -> int:
+        from studio_hd.video import cta_schedule as CS
+        if not self.doc:
+            return 0
+        n = self.doc.edit(tr("Usuń animacje social media co X minut"), lambda: CS.remove_auto(self.seq)) or 0
+        self.status.emit(tr("Usunięto {n} rozłożonych animacji social media.").format(n=n))
+        return n
 
     # ================================================================ przejścia, efekty, kolor (etap 7)
     def _set_trans_dur(self, v: float) -> None:

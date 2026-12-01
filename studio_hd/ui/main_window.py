@@ -17,7 +17,7 @@ from studio_hd.canvas.elements import build_element, instantiate_element
 from studio_hd.canvas.items import ROLES, BaseItem, ImageItem, SectionItem, ShapeItem, StrokeItem, TextItem, item_from_dict
 from studio_hd.canvas.items.base import new_uid
 from studio_hd.canvas.items.shape import SHAPE_KINDS
-from studio_hd.canvas.items.stroke import PEN_KINDS
+from studio_hd.canvas.items.stroke import ARROW_HEADS, PEN_KINDS
 from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES, STYLE_GRAD_KEYS, STYLE_KEYS
 from studio_hd.canvas.scene import ArtboardScene
 from studio_hd.canvas.view import CanvasArea
@@ -543,6 +543,22 @@ class MainWindow(QMainWindow):
             sl.set_value(self.view.pen_props["width"])
             sl.value_changed.connect(lambda v: self.view.pen_props.__setitem__("width", v))
             bar.addWidget(sl)
+            if self.view.pen_props["kind"] == "arrow":
+                bar.addWidget(QLabel("  " + tr("Groty:")))
+                heads = QComboBox()
+                for k, label in ARROW_HEADS.items():
+                    heads.addItem(tr(label), k)
+                heads.setCurrentIndex(max(0, heads.findData(self.view.pen_props.get("heads", "end"))))
+                heads.currentIndexChanged.connect(
+                    lambda _i, c=heads: self.view.pen_props.__setitem__("heads", c.currentData()))
+                bar.addWidget(heads)
+                bar.addWidget(QLabel("  " + tr("Grot:")))
+                hs = SliderSpin(40, 250, 5)
+                hs.setFixedWidth(160)
+                hs.set_value(self.view.pen_props.get("head_size", 100))
+                hs.value_changed.connect(lambda v: self.view.pen_props.__setitem__("head_size", v))
+                bar.addWidget(hs)
+                bar.addWidget(QLabel("  " + tr("Narysuj ogon od początku do miejsca grota – grot doda się sam.")))
         elif tool == "section":
             bar.addWidget(QLabel(tr("Rola:")))
             combo = QComboBox()
