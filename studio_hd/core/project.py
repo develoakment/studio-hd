@@ -1,6 +1,7 @@
 """Projekt: zbiór artboardów (Master + warianty formatów) zapisywany jako .shd (zip)."""
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import shutil
@@ -69,6 +70,8 @@ class Project:
         self.active_sequence: str | None = None
         self.seq_views: dict[str, dict] = {}
         self.before_save = None             # tryb Wideo dopisuje tu bieżący widok przed zapisem / autozapisem
+        # etap 27: ostatni eksport każdej sekwencji {uid: {"path", "time", "sig"}} – poza historią cofania
+        self.exports: dict[str, dict] = {}
         self.scenes: list[ArtboardScene] = []
         for d in artboards or [new_artboard_data("yt_thumb", master=True)]:
             self.scenes.append(ArtboardScene(d))
@@ -153,6 +156,39 @@ class Project:
         self.seq_views = {str(u): dict(v) for u, v in views.items() if isinstance(v, dict)}             if isinstance(views, dict) else {}
         self.clean_tabs()
 
+    # ------------------------------------------------------------ pamięć eksportu (etap 27)
+    def sequence_sig(self, seq) -> str:
+        """Skrót treści sekwencji (z zagnieżdżonymi) – „zmieniona od eksportu”. Nazwa i status ✓ nie wchodzą."""
+        by_uid = {q.uid: q for q in self.sequences}
+        parts, todo, seen = [], [seq], set()
+        while todo:
+            q = todo.pop()
+            if q.uid in seen:
+                continue
+            seen.add(q.uid)
+            d = q.to_dict()
+            d.pop("name", None)
+            d.pop("done", None)
+            parts.append(d)
+            todo.extend(by_uid[u] for u in sorted(q.nested_uids()) if u in by_uid)
+        raw = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+    def record_export(self, seq, path: str, when: float | None = None) -> dict:
+        """Udany eksport całej sekwencji: ścieżka, czas i skrót treści (zapisywane w pliku projektu)."""
+        e = {"path": str(path), "time": float(time.time() if when is None else when), "sig": self.sequence_sig(seq)}
+        self.exports[seq.uid] = e
+        self.mark_structure_dirty()
+        return e
+
+    def export_info(self, seq) -> dict | None:
+        e = self.exports.get(seq.uid)
+        return e if isinstance(e, dict) and e.get("path") else None
+
+    def changed_since_export(self, seq) -> bool:
+        e = self.export_info(seq)
+        return e is not None and e.get("sig") != self.sequence_sig(seq)
+
     def mark_saved(self) -> None:
         for s in self.scenes:
             s.undo_stack.setClean()
@@ -172,7 +208,9 @@ class Project:
                 "palette": self.palette, "saved": time.time(), "mode": self.mode,
                 "artboards": [s.snapshot() for s in self.scenes],
                 "media": self.media.to_list(), "sequences": [q.to_dict() for q in self.sequences],
-                "video_tabs": self.tabs_dict()}
+                "video_tabs": self.tabs_dict(),
+                "video_exports": {u: dict(e) for u, e in self.exports.items()
+                                  if any(q.uid == u for q in self.sequences)}}
 
     # ------------------------------------------------------------ save / load
     def save(self, path: str | None = None, autosave: bool = False, progress=None) -> str:
@@ -267,6 +305,8 @@ class Project:
         p = cls(data.get("name", Path(path).stem), data["artboards"], data.get("palette", []), path=path,
                 uid=data.get("uid"), media=media, sequences=sequences, mode=guess_mode(data))
         p.set_tabs_dict(data.get("video_tabs"))        # brak (stary projekt) – wszystkie niezagnieżdżone
+        ex = data.get("video_exports")
+        p.exports = {str(u): dict(e) for u, e in ex.items() if isinstance(e, dict)} if isinstance(ex, dict) else {}
         return p
 
     # ------------------------------------------------------------ autosave

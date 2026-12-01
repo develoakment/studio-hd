@@ -60,7 +60,7 @@ FIRST_STEPS = [
                "pod głosem. Panorama (pokrętło), głośność, wejście / wyjście, odszumianie i normalizacja są w "
                "zakładce „Dźwięk” Właściwości."),
     ("Highlighty i Shortsy", "{highlight} zaznacza początek i koniec highlightu. W panelu „Znaczniki” utworzysz z "
-                             "highlightów Shortsy 9:16 i wyeksportujesz je wszystkie naraz („Eksportuj Shortsy…”). "
+                             "highlightów Shortsy 9:16 i wyeksportujesz je wszystkie naraz („Eksportuj sekwencje…”). "
                              "Kilka highlightów zaznaczysz Ctrl+klik (Shift+klik – zakres) na liście albo na pasku "
                              "nad osią – „Utwórz Shorta” sklei je w jeden film."),
     ("Kilka filmów w projekcie", "Pod osią czasu są zakładki sekwencji – film i jego Shortsy w jednym pliku "
@@ -73,6 +73,13 @@ FIRST_STEPS = [
                                "zakładkę innej sekwencji przenosi się na jej koniec (z Ctrl – kopiuje); w źródle "
                                "zostaje luka, a Ctrl+Z cofa osobno w każdej zakładce. Nową sekwencję zrobisz też z "
                                "zaznaczenia, zakresu I/O albo highlightu (menu Wideo → Sekwencje, menu znacznika)."),
+    ("Shortsy w projekcie filmu", "Dwuklik w kolumnie „Short” panelu Znaczników otwiera zakładkę Shorta, a menu "
+                                  "zakładki Shorta → „Pokaż highlight w źródle” wraca do filmu. Short pamięta szablon: "
+                                  "prawy przycisk na highlighcie → „Dodaj do Shorta” dokleja go na końcu, a po "
+                                  "poprawce zakresu w filmie „Utwórz ponownie z highlightów…” składa Shorta od nowa "
+                                  "(Ctrl+Z cofa). „Oznacz jako opublikowany” dodaje ✓ na zakładce, a „Eksportuj "
+                                  "sekwencje…” eksportuje Shortsy i filmy naraz – ↻ przy nazwie oznacza zmiany od "
+                                  "ostatniego eksportu."),
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "

@@ -386,7 +386,9 @@ class Sequence:
     in_point: int | None = None     # zakres I/O (eksport zakresu) – ticki
     out_point: int | None = None
     origin: dict | None = None      # Short z highlightu (etap 8): {"seq", "seq_name", "marker", "name"}
+                                    # + etap 27: "recipe" (szablon i opcje), "appended" (doklejone highlighty)
     script_styles: list[dict] | None = None   # style napisów scenariusza (etap 24, ``video/script.py``); None = domyślne
+    done: bool = False              # opublikowany ✓ (etap 27) – w historii cofania, jak nazwa
     # etap 9 (bez zapisu): kopia zamrożona dla wątków + jej sekwencje zagnieżdżone (uid → kopia zamrożona)
     frozen: bool = field(default=False, compare=False, repr=False)
     nested: dict | None = field(default=None, compare=False, repr=False)
@@ -537,7 +539,7 @@ class Sequence:
                 "fps_num": self.fps_num, "fps_den": self.fps_den, "sample_rate": self.sample_rate,
                 "tracks": [], "markers": jcopy(self.markers),
                 "in": self.in_point, "out": self.out_point, "origin": jcopy(self.origin),
-                "script_styles": jcopy(self.script_styles)}
+                "script_styles": jcopy(self.script_styles), "done": bool(self.done)}
 
     def to_dict(self) -> dict:
         d = self.header_dict()
@@ -553,8 +555,9 @@ class Sequence:
                    int(d.get("fps_num", 60)), int(d.get("fps_den", 1)), int(d.get("sample_rate", 48000)),
                    tracks, jcopy(list(d.get("markers", []))),
                    _opt_int(d.get("in")), _opt_int(d.get("out")),
-                   dict(d["origin"]) if isinstance(d.get("origin"), dict) else None,
-                   jcopy(d["script_styles"]) if isinstance(d.get("script_styles"), list) else None)
+                   jcopy(d["origin"]) if isinstance(d.get("origin"), dict) else None,
+                   jcopy(d["script_styles"]) if isinstance(d.get("script_styles"), list) else None,
+                   bool(d.get("done", False)))
 
 
 def _v1_order(tracks: list[Track]) -> list[Track]:

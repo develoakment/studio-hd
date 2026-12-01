@@ -18,6 +18,8 @@ from studio_hd.video.media import format_duration
 from studio_hd.video.timeline import ticks_to_s
 
 DIRTY = " •"
+DONE = " ✓"                                  # opublikowany (etap 27)
+CHANGED = " ↻"                               # zmieniona od ostatniego eksportu (etap 27)
 
 
 def seq_kind(seq, nested: set[str] | frozenset = frozenset()) -> str:
@@ -30,10 +32,54 @@ def seq_kind(seq, nested: set[str] | frozenset = frozenset()) -> str:
 KIND_ICON = {"film": "film", "short": "phone", "nested": "group"}
 
 
-def seq_tip(seq) -> str:
-    """„nazwa · 1080×1920 · 60 kl/s · 0:42” – podpowiedź zakładki i pozycji listy ▾."""
-    return " · ".join((seq.name, f"{seq.width}×{seq.height}", tr("{fps} kl/s").format(fps=fps_label(seq.fps)),
-                       format_duration(ticks_to_s(seq.duration))))
+def seq_tip(seq, export: dict | None = None) -> str:
+    """„nazwa · 1080×1920 · 60 kl/s · 0:42” – podpowiedź zakładki i pozycji listy ▾; ``export`` (etap 27) –
+    ``{"time", "path", "changed"}`` ostatniego eksportu."""
+    tip = " · ".join((seq.name, f"{seq.width}×{seq.height}", tr("{fps} kl/s").format(fps=fps_label(seq.fps)),
+                      format_duration(ticks_to_s(seq.duration))))
+    if getattr(seq, "done", False):
+        tip += "\n✓ " + tr("Opublikowany")
+    if export:
+        from pathlib import Path
+        from studio_hd.ui.video.batch_export_dialog import export_time_text
+        tip += "\n" + tr("Wyeksportowano {time} – {file}").format(time=export_time_text(float(export.get("time") or 0)),
+                                                                 file=Path(export.get("path") or "").name)
+        if export.get("changed"):
+            tip += "\n↻ " + tr("Zmieniona od eksportu.")
+    return tip
+
+
+def seq_groups(seqs, nested=()) -> list[tuple[str, str, list]]:
+    """Grupy listy ▾ i okna eksportu (etap 27): Filmy, „Shortsy z „<źródło>”” (po ``origin["seq"]``, w kolejności
+    źródeł), Shortsy bez źródła, Zagnieżdżone → ``[(rodzaj, tytuł, sekwencje)]`` (puste grupy pominięte)."""
+    nested = set(nested)
+    seqs = list(seqs)
+    names = {s.uid: s.name for s in seqs}
+    order = {s.uid: i for i, s in enumerate(seqs)}
+    films = [s for s in seqs if seq_kind(s, nested) == "film"]
+    by_src: dict[str, list] = {}
+    src_name: dict[str, str] = {}
+    loose = []
+    for s in seqs:
+        if seq_kind(s, nested) != "short":
+            continue
+        o = s.origin if isinstance(getattr(s, "origin", None), dict) else {}
+        key = o.get("seq") if isinstance(o.get("seq"), str) else ""
+        name = names.get(key) or (o.get("seq_name") or "").strip()
+        if key and name:
+            by_src.setdefault(key, []).append(s)
+            src_name[key] = name
+        else:
+            loose.append(s)
+    out = [("film", tr("Filmy"), films)] if films else []
+    for key in sorted(by_src, key=lambda k: (order.get(k, len(order)), src_name[k])):
+        out.append(("short", tr("Shortsy z „{src}”").format(src=src_name[key]), by_src[key]))
+    if loose:
+        out.append(("short", tr("Shortsy"), loose))
+    nest = [s for s in seqs if seq_kind(s, nested) == "nested"]
+    if nest:
+        out.append(("nested", tr("Zagnieżdżone"), nest))
+    return out
 
 
 class SeqTabBar(QTabBar):
@@ -81,7 +127,7 @@ class SeqTabBar(QTabBar):
             i = self.tabAt(e.pos())
             seq = self.owner.seq_at(i)
             if seq is not None:
-                QToolTip.showText(e.globalPos(), seq_tip(seq), self)
+                QToolTip.showText(e.globalPos(), seq_tip(seq, self.owner.export_of(seq)), self)
             else:
                 QToolTip.hideText()
             return True
@@ -109,6 +155,7 @@ class SequenceTabs(QWidget):
         self._nested: set[str] = set()
         self._kinds: dict[str, str] = {}
         self.is_dirty = lambda uid: False          # workspace podmienia: niezapisane zmiany sekwencji
+        self.export_of = lambda seq: None          # etap 27: {"time", "path", "changed"} ostatniego eksportu
         self.drop_target: str | None = None        # zakładka podświetlona przy przeciąganiu (etap 26)
         self.setAcceptDrops(True)
         lay = QHBoxLayout(self)
@@ -193,18 +240,24 @@ class SequenceTabs(QWidget):
                 return
 
     def refresh_labels(self) -> None:
-        """Nazwa, „•” przy niezapisanych zmianach i ikona rodzaju – po zmianie nazwy, cofnięciu, zapisie."""
+        """Nazwa, ✓ (opublikowany), ↻ (zmieniona od eksportu), „•” przy niezapisanych zmianach i ikona rodzaju –
+        po zmianie nazwy, cofnięciu, zapisie, eksporcie."""
         for i in range(self.bar.count()):
             seq = self.seq_at(i)
             if seq is None:
                 continue
-            text = seq.name + (DIRTY if self.is_dirty(seq.uid) else "")
+            text = self.label_of(seq)
             if self.bar.tabText(i) != text:
                 self.bar.setTabText(i, text)
             kind = seq_kind(seq, self._nested)
             if self._kinds.get(seq.uid) != kind:
                 self.bar.setTabIcon(i, icon(KIND_ICON[kind]))
                 self._kinds[seq.uid] = kind
+
+    def label_of(self, seq) -> str:
+        ex = self.export_of(seq)
+        return (seq.name + (DONE if getattr(seq, "done", False) else "") + (CHANGED if ex and ex.get("changed") else "")
+                + (DIRTY if self.is_dirty(seq.uid) else ""))
 
     def clean_changed(self, *_a) -> None:
         self.refresh_labels()
@@ -294,23 +347,19 @@ class SequenceTabs(QWidget):
 
     # ------------------------------------------------------------ lista ▾
     def fill_list_menu(self, m: QMenu) -> QMenu:
-        """Wszystkie sekwencje w grupach Filmy / Shortsy / Zagnieżdżone; ✓ – otwarte; klik – otwórz i przejdź."""
+        """Wszystkie sekwencje w grupach Filmy / Shortsy z „<źródło>” / Shortsy / Zagnieżdżone; zaznaczenie –
+        otwarte; ✓ w nazwie – opublikowany; klik – otwórz i przejdź."""
         m.clear()
-        groups = (("film", tr("Filmy")), ("short", tr("Shortsy")), ("nested", tr("Zagnieżdżone")))
-        for kind, title in groups:
-            seqs = [s for s in self._seqs if seq_kind(s, self._nested) == kind]
-            if not seqs:
-                continue
+        for kind, title, seqs in seq_groups(self._seqs, self._nested):
             m.addSection(title)
             for s in seqs:
-                label = s.name
-                origin = s.origin if isinstance(getattr(s, "origin", None), dict) else None
-                if kind == "short" and origin and origin.get("seq_name"):
-                    label = tr("{name}  ·  z: {src}").format(name=s.name, src=origin["seq_name"])
+                ex = self.export_of(s)
+                label = s.name + (DONE if getattr(s, "done", False) else "") + \
+                    (CHANGED if ex and ex.get("changed") else "")
                 a = m.addAction(icon(KIND_ICON[kind]), label, lambda u=s.uid: self.activated.emit(u))
                 a.setCheckable(True)
                 a.setChecked(s.uid in self._open)
-                a.setToolTip(seq_tip(s))
+                a.setToolTip(seq_tip(s, ex))
                 a.setProperty("seq_uid", s.uid)
                 if s.uid == self._current:
                     f = a.font()

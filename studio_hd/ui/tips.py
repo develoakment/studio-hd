@@ -300,21 +300,34 @@ TIPS: dict[str, str] = {
                                         "zaznaczenia początku i końca.",
     "Utwórz Shorta z highlightu…": "Z zaznaczonych highlightów (albo tego pod głowicą) tworzy sekwencje 9:16 według "
                                    "szablonu. Znacznik punktowy daje Shorta od 20 s przed do 10 s po.",
-    "Eksportuj Shortsy…": "Eksportuje wiele sekwencji pionowych naraz do jednego folderu – po kolei, z postępem "
-                          "i raportem na końcu.",
+    "Eksportuj Shortsy…": "Okno eksportu wielu sekwencji z filtrem „Shortsy” – wszystkie sekwencje pionowe naraz "
+                          "do jednego folderu, po kolei, z postępem i raportem na końcu.",
+    "Eksportuj sekwencje…": "Eksportuje wiele sekwencji projektu naraz (Shortsy i poziome filmy) do jednego folderu – "
+                            "każdą w jej rozdzielczości i kl/s, po kolei, z postępem i raportem. Pamięta, co już "
+                            "wyeksportowano i co zmieniło się od eksportu.",
     "Tylko zakresy": "Pokazuje na liście tylko highlighty (zakresy), bez znaczników punktowych.",
     "Napis u góry = nazwa highlightu": "Każdy Short dostaje u góry napis z nazwą swojego highlightu.",
     "Początek zakresu Shorta": "Początek fragmentu filmu, z którego powstanie Short (sekundy).",
     "Koniec zakresu Shorta": "Koniec fragmentu filmu, z którego powstanie Short (sekundy).",
     "Osobny Short z każdego": "Zamiast jednego sklejonego Shorta tworzy osobnego Shorta z każdego zaznaczonego "
                               "highlightu – ten sam szablon i styl, każdy z własną nazwą.",
-    "Zaznacz wszystkie sekwencje": "Zaznacza wszystkie sekwencje pionowe do eksportu.",
-    "Odznacz wszystkie sekwencje": "Odznacza wszystkie sekwencje pionowe.",
+    "Zaznacz wszystkie sekwencje": "Zaznacza do eksportu wszystkie sekwencje widoczne na liście.",
+    "Odznacz wszystkie sekwencje": "Odznacza wszystkie sekwencje widoczne na liście.",
     "Folder Shortsów": "Folder, do którego trafią wszystkie wyeksportowane Shortsy.",
+    "Folder eksportu seryjnego": "Folder, do którego trafią wszystkie wyeksportowane sekwencje.",
+    "Które sekwencje pokazać": "Filtr listy: Shortsy (pionowe), Poziome (filmy 16:9), Wszystkie (też zagnieżdżone) "
+                               "albo Otwarte zakładki – w kolejności zakładek. Zaznaczenie zostaje przy zmianie filtra.",
+    "Zaznacz zmienione od eksportu": "Zaznacza tylko sekwencje wyeksportowane już wcześniej, które od tamtej chwili "
+                                     "się zmieniły (↻ na zakładce) – do ponownego eksportu po poprawkach.",
+    "Pokaż wyeksportowany plik w folderze": "Otwiera folder z ostatnim eksportem zaznaczonej na liście sekwencji "
+                                            "(albo pierwszym plikiem z tego eksportu).",
+    "Eksportuj zaznaczone sekwencje": "Eksportuje zaznaczone sekwencje po kolei do MP4 we wspólnym folderze – każdą w "
+                                      "jej rozdzielczości i kl/s (albo z krótszym bokiem 1080 / 720 px).",
     "Wybierz folder": "Wybór folderu na dysku.",
-    "Wzorzec nazwy pliku": "Nazwa pliku każdego Shorta: {sekwencja} – film źródłowy, {highlight} – nazwa highlightu, "
-                           "{nazwa} – nazwa sekwencji pionowej, {projekt} – nazwa projektu.",
-    "Pomiń bieżący plik": "Przerywa eksport bieżącego Shorta (niedokończony plik jest usuwany) i przechodzi do "
+    "Wzorzec nazwy pliku": "Nazwa pliku każdej sekwencji: {sekwencja} – film źródłowy, {highlight} – nazwa "
+                           "highlightu, {nazwa} – nazwa eksportowanej sekwencji, {projekt} – nazwa projektu. Film bez "
+                           "highlightu dostaje swoją nazwę.",
+    "Pomiń bieżący plik": "Przerywa eksport bieżącego pliku (niedokończony plik jest usuwany) i przechodzi do "
                           "następnego.",
     "Eksportuj Shortsy": "Eksportuje zaznaczone sekwencje po kolei do MP4 we wspólnym folderze.",
     "Anuluj eksport seryjny": "Zamyka okno; w trakcie eksportu przerywa całą serię – gotowe pliki zostają.",

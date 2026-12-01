@@ -30,6 +30,25 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 - **Nowa sekwencja z zaznaczenia, z zakresu I/O albo z highlightu** (np. 20-minutowy film z 2-godzinnego nagrania) –
   ten sam rozmiar i kl/s, zawartość od 0, otwiera się w nowej zakładce. Menu highlightu (linijka i panel
   Znaczników): „Kopiuj highlight do sekwencji ▸”; prawy przycisk na pustej linijce – zakres I/O.
+- **Highlight ↔ Short w obie strony**: dwuklik w kolumnie „Short” panelu Znaczników (albo „Otwórz Shorta” w menu
+  highlightu) przechodzi do zakładki Shorta, a menu zakładki Shorta → **„Pokaż highlight w źródle”** wraca do filmu
+  z zaznaczonym highlightem i głowicą na jego początku. Lista ▾ grupuje Shortsy według filmu: „Shortsy z „…””.
+- **Short pamięta szablon** (układ, styl napisów, rozmyte tło, napisy): prawy przycisk na highlighcie → **„Dodaj do
+  Shorta ▸”** przerabia go tym samym szablonem i dokleja na końcu Shorta (napis u góry zostaje z pierwszego), a po
+  poprawce zakresu highlightu w filmie **„Utwórz ponownie z highlightów…”** składa Shorta od nowa – z ostrzeżeniem,
+  że ręczne zmiany w nim znikną, i jednym krokiem Ctrl+Z w jego zakładce. Usunięty highlight jest pomijany. Shortsy
+  z wcześniejszych wersji nie mają przepisu – te polecenia są dla nich wyszarzone.
+- **Status „opublikowany” ✓** na zakładce i w ▾: menu zakładki → „Oznacz jako opublikowany” (każda sekwencja, też
+  film poziomy). Jest spójny z „Gotowe (opublikowane)” highlightów w panelu Znaczników – zmiana w jednym miejscu
+  zmienia drugie. Usunięcie Shorta zdejmuje powiązanie z highlightów (Ctrl+Z w filmie je przywraca).
+- **„Eksportuj sekwencje…”** (dawniej „Eksportuj Shortsy…”, ta pozycja w menu Shorts otwiera to samo okno z filtrem
+  Shortsy): filtr Shortsy / Poziome / Wszystkie / Otwarte zakładki, lista w grupach jak ▾, kolumny rozmiar, długość,
+  ostatni eksport. Jedne ustawienia jakości, ale **każdy plik w rozdzielczości i kl/s swojej sekwencji** (Shorty
+  1080×1920 i film 1920×1080 w jednej kolejce) – albo krótszy bok 1080 / 720 px.
+- **Pamięć eksportu**: projekt zapisuje, kiedy i dokąd wyeksportowano każdą sekwencję (okno eksportu całej sekwencji
+  i eksport seryjny). Podpowiedź zakładki: „Wyeksportowano 12:31 – plik.mp4”; **↻** przy nazwie – sekwencja zmieniła
+  się od eksportu (zmiana nazwy i ✓ się nie liczą, Ctrl+Z do stanu z eksportu – ↻ znika). W oknie eksportu: **„Zaznacz
+  zmienione od eksportu”** i „Pokaż w folderze”.
 
 ## 2.2.6 – 2026-12-01
 

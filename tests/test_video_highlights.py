@@ -379,13 +379,15 @@ def test_highlight_keys_panel_and_shorts(qapp, tmp_path, clip6):
     stack.redo()
     ws.set_current(0)
     # okno eksportu seryjnego: obie sekwencje pionowe, nazwy plików wg wzorca
-    dlg = ws.batch_export(run=False)
-    assert dlg.tree.topLevelItemCount() == 3 and not _all_buttons_without_tip(dlg)
-    assert dlg.tree.topLevelItem(1).text(2) == f"{src.name} – {shorts[1].name}.mp4"
+    from studio_hd.ui.video.batch_export_dialog import C_FILE
+    dlg = ws.batch_export(run=False, scope="shorts")              # etap 27: „Eksportuj Shortsy…” = filtr
+    items = dlg.items()
+    assert len(items) == 3 and not _all_buttons_without_tip(dlg)
+    assert items[1].text(C_FILE) == f"{src.name} – {shorts[1].name}.mp4"
     dlg.folder.setText(str(tmp_path / "shorts"))
-    dlg.opts.res.setCurrentIndex(dlg.opts.res.count() - 1)          # 720×1280 – szybciej
-    dlg.tree.topLevelItem(0).setCheckState(0, Qt.CheckState.Unchecked)
-    dlg.tree.topLevelItem(2).setCheckState(0, Qt.CheckState.Unchecked)
+    dlg.opts.res.setCurrentIndex(dlg.opts.res.count() - 1)          # 720 px krótszy bok – szybciej
+    items[0].setCheckState(0, Qt.CheckState.Unchecked)
+    items[2].setCheckState(0, Qt.CheckState.Unchecked)
     assert len(dlg.jobs()) == 1
     dlg.start()
     assert dlg.wait(120) and dlg.result is not None

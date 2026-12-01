@@ -25,6 +25,7 @@ DEFAULT_FACECAM = [0.70, 0.04, 0.27, 0.30]      # prawy górny róg – najczęs
 FACECAM_SHARE = 0.40                            # część wysokości pionowego kadru na kamerkę
 TITLE_STYLE = "YouTube klasyk"
 VERTICAL_SIZE = (1080, 1920)
+TITLES_TRACK = "Napisy"                         # ścieżki napisów szablonu (trwają cały film – etap 27 je wydłuża)
 
 
 def _copy_clip(c: Clip, links: dict[str, str]) -> Clip:
@@ -119,7 +120,7 @@ def vertical_sequence(src: Sequence, pool: MediaPool, template: str, name: str =
                 continue
             data = text_element(text, title_style, font_size=round(W * 0.09))
             # każdy napis trwa całą sekwencję, więc ma własną ścieżkę
-            c = out.insert_element(data, 0, dur, out.add_track("overlay", "Napisy"), name=text)
+            c = out.insert_element(data, 0, dur, out.add_track("overlay", TITLES_TRACK), name=text)
             s = min(1.0, W * 0.9 / data["w"], band * 0.85 / data["h"])
             w, h = data["w"] * s, data["h"] * s
             c.props["rect"] = [(W - w) / 2, cy - h / 2, w, h]

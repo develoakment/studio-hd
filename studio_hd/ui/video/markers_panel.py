@@ -32,11 +32,14 @@ class MarkersPanel(QWidget):
     io_requested = Signal(str)               # „Ustaw I/O z zakresu”
     chapters_requested = Signal()            # okno „Rozdziały YouTube”
     selection_changed = Signal(list)         # zaznaczenie na liście zmienione przez użytkownika (→ linijka osi)
+    short_open_requested = Signal(str)       # etap 27: dwuklik w kolumnie „Short” → zakładka Shorta (uid sekwencji)
+    done_requested = Signal(list, bool)      # etap 27: „Gotowe (opublikowane)” – workspace synchronizuje z Shortem
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.doc: SequenceDocument | None = None
         self.short_name = lambda _uid: None   # ustawiane przez obszar roboczy: uid sekwencji → nazwa albo None
+        self.short_done = lambda _uid: None   # etap 27: uid sekwencji → status ✓ Shorta (None – brak sekwencji)
         self.highlight_menu = None            # (menu, uid) – pozycje highlightu z obszaru roboczego (etap 26)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
@@ -111,16 +114,20 @@ class MarkersPanel(QWidget):
             a, b = edit.marker_span(m)
             rng = edit.is_range(m)
             short = self.short_name(m["short"]) if m.get("short") else None
+            done = self.short_done(m["short"]) if short else None     # ✓ z sekwencji Shorta (etap 27)
+            if done is None:
+                done = bool(m.get("done"))
             it = QTreeWidgetItem(["", m.get("name", ""), ticks_to_timecode(a, fps),
                                   format_duration(ticks_to_s(b - a)) if rng else "–", m.get("note", ""),
-                                  ("✓ " if m.get("done") else "") + (short or "")])
+                                  ("✓ " if done else "") + (short or "")])
             it.setIcon(C_COLOR, _dot(m.get("color") or edit.MARKER_COLORS[0]))
             if m.get("chapter"):                        # rozdział YouTube – znaczek chorągiewki przy nazwie
                 it.setIcon(C_NAME, icon("flag"))
                 it.setToolTip(C_NAME, tr("Rozdział YouTube"))
             if short:
                 it.setIcon(C_SHORT, icon("phone"))
-                it.setToolTip(C_SHORT, tr("Short: {name}").format(name=short))
+                it.setToolTip(C_SHORT, tr("Short: {name} – dwuklik otwiera jego zakładkę").format(name=short))
+                it.setData(C_SHORT, Qt.ItemDataRole.UserRole, m["short"])
             if rng and ticks_to_s(b - a) > edit.SHORT_WARN_S:
                 it.setForeground(C_LEN, QColor("#ffb020"))
                 it.setToolTip(C_LEN, tr("Dłuższy niż 60 s – za długi na klasycznego Shorta."))
@@ -179,8 +186,12 @@ class MarkersPanel(QWidget):
         if m:
             self.seek_requested.emit(int(m["time"]))
 
-    def _double(self, it, _col=0) -> None:
+    def _double(self, it, col=0) -> None:
         uid = self._uid(it)
+        short = it.data(C_SHORT, Qt.ItemDataRole.UserRole)
+        if col == C_SHORT and short:                 # etap 27: przejście do Shorta
+            self.short_open_requested.emit(short)
+            return
         if self._marker(uid):
             self.range_activated.emit(uid)
 
@@ -204,6 +215,19 @@ class MarkersPanel(QWidget):
         uids = self.selected_uids()
         if uids:
             self.doc.edit(tr("Usuń znacznik"), lambda: [edit.remove_marker(self.doc.seq, u) for u in uids])
+
+    def _done(self, uid: str) -> bool:
+        mk = self._marker(uid)
+        if mk is None:
+            return False
+        d = self.short_done(mk["short"]) if mk.get("short") else None
+        return bool(mk.get("done")) if d is None else d
+
+    def set_done(self, uids, on: bool) -> None:
+        """„Gotowe (opublikowane)” bez obszaru roboczego (sam panel) – tylko znaczniki."""
+        if self.doc is not None:
+            self.doc.edit(tr("Gotowe (opublikowane)"),
+                          lambda: [edit.update_marker(self.doc.seq, u, done=on) for u in uids])
 
     def _edit_cell(self, uid: str, col: int) -> None:
         for i in range(self.tree.topLevelItemCount()):
@@ -246,9 +270,8 @@ class MarkersPanel(QWidget):
         for c in edit.MARKER_COLORS:
             cm.addAction(_dot(c), c, lambda cc=c: self.doc.edit(
                 tr("Kolor znacznika"), lambda: [edit.update_marker(self.doc.seq, u, color=cc) for u in uids]))
-        done = all(self._marker(u) and self._marker(u).get("done") for u in uids)
-        a = m.addAction(icon("check"), tr("Gotowe (opublikowane)"), lambda: self.doc.edit(
-            tr("Gotowe (opublikowane)"), lambda: [edit.update_marker(self.doc.seq, u, done=not done) for u in uids]))
+        done = all(self._done(u) for u in uids)
+        a = m.addAction(icon("check"), tr("Gotowe (opublikowane)"), lambda: self.done_requested.emit(uids, not done))
         a.setCheckable(True)
         a.setChecked(done)
         chap = all(self._marker(u) and self._marker(u).get("chapter") for u in uids)
