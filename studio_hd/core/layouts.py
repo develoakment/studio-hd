@@ -100,6 +100,7 @@ def builtin_layouts() -> list[dict]:
     b.text("NIE WIERZĘ!", 50, 50, style="Żółty krzyk", size=120, rot=-4)
     b.shape("arrow", 520, 360, 300, 110, rot=20, fill="#ff2d2d", stroke_color="#ffffff", stroke_width=6, role="decor")
     out.append(b.build("Reakcja", "Tło-zrzut, Twoja twarz w rogu i strzałka"))
+    out += _youtube_layouts()
 
     # 6. Rolka: tytuł + osoba
     b = _B("ig_reel")
@@ -115,6 +116,7 @@ def builtin_layouts() -> list[dict]:
     b.text("TIP DNIA", 540, 560, style="Ramka", size=80, anchor="tc", align="center", role="title")
     b.section("subject", 120, 760, 840, 760, "Zdjęcie")
     out.append(b.build("Rolka: tip dnia", "Duży numer, tytuł i zdjęcie w ramce"))
+    out += _vertical_layouts()
 
     # 8. Post: cytat
     b = _B("ig_post")
@@ -132,6 +134,154 @@ def builtin_layouts() -> list[dict]:
     b.section("title", 50, 60, 680, 400, "Tytuł", placeholder=False)
     b.section("logo", 50, 560, 180, 120, "Logo")
     out.append(b.build("Siatka sekcji", "Same strefy – wstawiaj własne elementy"))
+    return out
+
+
+RED, GREEN, YELLOW, TIKTOK_PINK = "#ff2d2d", "#00c853", "#ffd400", "#fe2c55"
+
+
+def _youtube_layouts() -> list[dict]:
+    """Miniatury YT wg najczęściej klikanych układów: obiekt ~1/3 kadru, hook do 3 słów, jeden wskaźnik.
+    Prawy dolny róg (czas trwania filmu) zostaje pusty."""
+    out = []
+    # Twarz po lewej + hook (lustro „Twarz + duży tytuł”)
+    b = _B("yt_thumb")
+    b.section("background", 0, 0, 1280, 720, "Tło")
+    b.section("subject", 0, 40, 560, 680, "Osoba / obiekt")
+    b.text("TO\n[DZIAŁA]!", 610, 150, size=160)
+    b.text("PORADNIK", 616, 590, style="Ramka", size=44, role="subtitle")
+    out.append(b.build("Twarz po lewej + hook", "Osoba w lewej 1/3, krótki hook (do 3 słów) naprzeciwko"))
+
+    # Wielka liczba
+    b = _B("yt_thumb", "#120a00")
+    b.shape("rect", 0, 0, 1280, 720, fill_type="radial", fill="#3a1a00", fill2="#0d0600", role="background")
+    b.section("subject", 760, 40, 520, 680, "Osoba / obiekt")
+    b.text("97%", 50, 70, style="Gradient ogień", size=340, role="title")
+    b.text("SKUTECZNOŚCI", 64, 510, style="Ramka", size=66, role="subtitle")
+    out.append(b.build("Wielka liczba", "Liczba jako największy element – konkretna, nie okrągła"))
+
+    # Kontra (VS)
+    b = _B("yt_thumb", "#000000")
+    b.section("subject", 0, 0, 640, 720, "Lewa strona")
+    b.section("decor", 640, 0, 640, 720, "Prawa strona")
+    b.shape("rect", 632, 0, 16, 720, fill="#ffffff")
+    b.shape("burst", 530, 250, 220, 220, fill=YELLOW, stroke_color="#000000", stroke_width=6, role="decor")
+    b.text("VS", 640, 360, size=120, anchor="c", color=RED, role="title")
+    b.text("TANI", 320, 560, style="Ramka", size=72, anchor="tc", align="center", role="subtitle")
+    b.text("DROGI", 960, 560, style="Ramka", size=72, anchor="tc", align="center", role="subtitle")
+    out.append(b.build("Kontra (VS)", "Dwie rzeczy naprzeciw siebie z odznaką VS"))
+
+    # Zakreślone + strzałka – jeden wskaźnik, nie kilka
+    b = _B("yt_thumb")
+    b.section("background", 0, 0, 1280, 720, "Zrzut ekranu / tło")
+    b.shape("ellipse", 720, 200, 400, 300, fill_type="none", stroke_color=RED, stroke_width=16, role="decor")
+    b.shape("arrow", 410, 390, 300, 110, rot=-18, fill=RED, stroke_color="#ffffff", stroke_width=6, role="decor")
+    b.section("subject", 0, 340, 400, 380, "Twoja twarz")
+    b.text("TEGO NIE [RÓB]", 50, 36, style="Żółty krzyk", size=116)
+    out.append(b.build("Zakreślone + strzałka", "Zrzut z jednym zakreśleniem, strzałką i Twoją twarzą"))
+
+    # Dobrze / Źle
+    b = _B("yt_thumb", "#111111")
+    b.section("subject", 0, 0, 640, 720, "Źle")
+    b.section("decor", 640, 0, 640, 720, "Dobrze")
+    b.shape("rect", 636, 0, 8, 720, fill="#ffffff")
+    b.shape("ellipse", 40, 40, 150, 150, fill=RED, stroke_color="#ffffff", stroke_width=6, role="decor")
+    b.shape("cross", 77, 77, 76, 76, fill="#ffffff", role="decor")
+    b.shape("ellipse", 1090, 40, 150, 150, fill=GREEN, stroke_color="#ffffff", stroke_width=6, role="decor")
+    b.shape("check", 1120, 80, 90, 70, fill="#ffffff", role="decor")
+    b.text("ŹLE", 320, 560, style="Ramka", size=64, anchor="tc", align="center", bg_color=RED, color="#ffffff",
+           role="title")
+    b.text("DOBRZE", 960, 560, style="Ramka", size=64, anchor="tc", align="center", bg_color=GREEN,
+           color="#ffffff", role="subtitle")
+    out.append(b.build("Dobrze / Źle", "Porównanie: czerwony krzyżyk kontra zielony ptaszek"))
+
+    # Sam obraz + odznaka – część najlepszych miniatur nie ma tytułu
+    b = _B("yt_thumb")
+    b.section("background", 0, 0, 1280, 720, "Tło")
+    b.section("subject", 240, 40, 800, 680, "Obiekt")
+    b.shape("burst", 960, 40, 260, 260, rot=12, fill=RED, stroke_color="#ffffff", stroke_width=6, role="decor")
+    b.text("NOWE!", 1090, 170, size=60, anchor="c", rot=12, role="title")
+    out.append(b.build("Sam obraz + odznaka", "Bez tytułu – mocne zdjęcie i mała odznaka"))
+
+    # Poradnik ze zrzutem
+    b = _B("yt_thumb")
+    b.shape("rect", 0, 0, 1280, 720, fill_type="linear", fill="#0f2027", fill2="#2c5364", grad_angle=30,
+            role="background")
+    b.shape("rect", 50, 190, 720, 430, fill="#ffffff", radius=24, role="decor")
+    b.section("decor", 66, 206, 688, 398, "Zrzut ekranu")
+    b.section("subject", 800, 120, 480, 600, "Osoba")
+    b.text("JAK TO [ZROBIĆ]?", 50, 30, size=110)
+    out.append(b.build("Poradnik ze zrzutem", "Zrzut ekranu w ramce, osoba obok i pytanie „jak?”"))
+
+    # Pytanie / zagadka
+    b = _B("yt_thumb")
+    b.shape("rect", 0, 0, 1280, 720, fill_type="radial", fill="#3a1c71", fill2="#0d0d12", role="background")
+    b.section("subject", 400, 160, 480, 520, "Tajemniczy obiekt")
+    b.section("decor", 900, 300, 380, 420, "Twoja reakcja")
+    b.text("?", 70, 110, style="Żółty krzyk", size=440, rot=-8, role="decor")
+    b.text("CO TO [JEST]?", 640, 30, style="YouTube klasyk", size=96, anchor="tc", align="center")
+    out.append(b.build("Pytanie / zagadka", "Wielki znak zapytania budzi ciekawość"))
+    return out
+
+
+def _vertical_layouts() -> list[dict]:
+    """Okładki TikTok / Shorts: tytuł w środkowym pasie (przetrwa przycięcie siatki profilu do 3:4 i 1:1),
+    z dala od opisu na dole i przycisków po prawej."""
+    out = []
+    # Hook w białej ramce – natywny wygląd TikToka
+    b = _B("tiktok")
+    b.section("background", 0, 0, 1080, 1920, "Tło")
+    b.text("NIKT CI TEGO\n[NIE POWIE]", 520, 760, style="Ramka", size=130, anchor="c", align="center",
+           bg_color="#ffffff", highlight_color=TIKTOK_PINK, role="title")
+    out.append(b.build("TikTok: hook w ramce", "Biała ramka z hookiem w środku kadru – przetrwa przycięcie siatki"))
+
+    # Seria / część 2
+    b = _B("tiktok")
+    b.section("background", 0, 0, 1080, 1920, "Tło")
+    b.shape("rect", 320, 500, 400, 120, fill=TIKTOK_PINK, radius=60, role="decor")
+    b.text("CZĘŚĆ 2", 520, 560, style="Minimal", size=64, anchor="c", align="center", role="subtitle")
+    b.text("CO BYŁO\n[DALEJ]?", 520, 670, size=170, anchor="tc", align="center", role="title")
+    out.append(b.build("TikTok: seria / część 2", "Znaczek części i tytuł – spójna seria w siatce profilu"))
+
+    # Przed / po w pionie
+    b = _B("tiktok", "#000000")
+    b.section("subject", 0, 0, 1080, 960, "Przed")
+    b.section("decor", 0, 960, 1080, 960, "Po")
+    b.shape("rect", 0, 952, 1080, 16, fill="#ffffff")
+    b.shape("arrow", 420, 880, 200, 160, rot=90, fill=YELLOW, stroke_color="#000000", stroke_width=6, role="decor")
+    b.text("PRZED", 80, 280, style="Ramka", size=90, bg_color=RED, color="#ffffff", role="title")
+    b.text("PO", 80, 1020, style="Ramka", size=90, bg_color=GREEN, color="#ffffff", role="subtitle")
+    out.append(b.build("TikTok: przed / po", "Przemiana góra–dół z etykietami i strzałką"))
+
+    # Twarz + dymek
+    b = _B("tiktok")
+    b.section("background", 0, 0, 1080, 1920, "Tło")
+    b.section("subject", 90, 880, 900, 1040, "Osoba")
+    b.shape("bubble", 100, 380, 780, 440, fill="#ffffff", stroke_color="#000000", stroke_width=6, radius=40,
+            role="decor")
+    b.text("SERIO TO\n[DZIAŁA]?", 490, 552, size=124, anchor="c", align="center", color="#111111",
+           outline1_width=0, shadow=False, highlight_color=TIKTOK_PINK, role="title")
+    out.append(b.build("TikTok: twarz + dymek", "Osoba na dole, hook w dymku nad głową"))
+
+    # Lista kroków
+    b = _B("tiktok", "#0f0c29")
+    b.shape("rect", 0, 0, 1080, 1920, fill_type="linear", fill="#0f0c29", fill2="#302b63", grad_angle=90,
+            role="background")
+    b.text("3 KROKI\nDO [CELU]", 520, 280, size=140, anchor="tc", align="center", role="title")
+    for i, label in enumerate(("PIERWSZY KROK", "DRUGI KROK", "TRZECI KROK")):
+        y = 720 + i * 200
+        b.shape("ellipse", 90, y, 140, 140, fill=TIKTOK_PINK, stroke_color="#ffffff", stroke_width=5, role="decor")
+        b.text(str(i + 1), 160, y + 70, size=80, anchor="c", outline1_width=0, shadow=False)
+        b.text(label, 260, y + 22, style="Ramka", size=64, bg_color="#ffffff", role="subtitle")
+    out.append(b.build("TikTok: lista kroków", "Tytuł i trzy ponumerowane kroki w strefie bezpiecznej"))
+
+    # Shorts: wielka liczba
+    b = _B("yt_short", "#1a0000")
+    b.shape("rect", 0, 0, 1080, 1920, fill_type="radial", fill="#5a1200", fill2="#120000", role="background")
+    b.text("10 000", 520, 290, style="Gradient ogień", size=280, anchor="tc", align="center", role="title")
+    b.text("ZA JEDEN FILM?", 520, 690, style="Ramka", size=72, anchor="tc", align="center", role="subtitle")
+    b.section("subject", 140, 860, 760, 620, "Obiekt / osoba")
+    out.append(b.build("Shorts: wielka liczba", "Pionowa wielka liczba z podpisem i obiektem"))
     return out
 
 

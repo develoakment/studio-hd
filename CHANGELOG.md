@@ -4,6 +4,14 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 
 ## Niewydane (dev)
 
+- **14 nowych layoutów w Studiu graficznym** (panel Layouty, okno „Nowa grafika”), opartych na najczęściej
+  klikanych układach miniatur: osoba w ok. 1/3 kadru i krótki hook do 3 słów, jeden wskaźnik zamiast kilku.
+  **YouTube:** Twarz po lewej + hook, Wielka liczba, Kontra (VS), Zakreślone + strzałka, Dobrze / Źle, Sam obraz +
+  odznaka, Poradnik ze zrzutem, Pytanie / zagadka – napisy omijają róg z czasem trwania filmu. **TikTok / Shorts:**
+  hook w białej ramce, seria / część 2, przed / po w pionie, twarz + dymek, lista kroków, wielka liczba – tytuł
+  w środkowym pasie, z dala od opisu i przycisków.
+- **Okładka TikTok pokazuje przycięcie siatki profilu** (3:4 i 1:1), tak jak okładka rolki Instagram.
+
 - **Strzałka odręczna** (Grafika → Pisak → „Strzałka odręczna”): ogon strzałki rysujesz jak pędzlem, od początku
   do miejsca, w które ma wskazywać – grot dokleja się sam, skierowany wzdłuż końcówki linii (widać go już w trakcie
   rysowania). Drżenie ręki jest wygładzane. Grot na końcu albo na obu końcach i jego wielkość ustawisz na pasku
