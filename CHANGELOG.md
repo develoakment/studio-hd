@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.0 – (w przygotowaniu)
+## 2.2.7 – 2026-12-02
 
 - **Kilka filmów w jednym projekcie – zakładki sekwencji** (Tryb Wideo): pod osią czasu jest pasek zakładek, jak
   plansze w Grafice. Film i jego Shortsy leżą w jednym pliku projektu i przełączasz je jednym kliknięciem albo
