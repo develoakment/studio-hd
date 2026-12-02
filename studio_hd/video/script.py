@@ -206,9 +206,10 @@ def set_text(seq: Sequence, pool: MediaPool | None, c: Clip, text: str) -> None:
 
 def mark_edited(c: Clip) -> None:
     """Etap 28: napis z rozpoznanej mowy (``props["script"]["from"]``) poprawiony ręcznie – ponowne „Voice to text”
-    go nie nadpisze."""
+    go nie nadpisze. Etap 30: tak samo tłumaczenie (``"tr"`` – uid napisu źródłowego) – ponowne wklejenie
+    odpowiedzi z czatu zostawia poprawione."""
     sc = c.props.get("script")
-    if isinstance(sc, dict) and sc.get("from"):
+    if isinstance(sc, dict) and (sc.get("from") or sc.get("tr")):
         sc["edited"] = True
 
 
@@ -283,11 +284,14 @@ class Entry:
     text: str
 
 
-def entries(seq: Sequence, plain: bool = False) -> list[Entry]:
-    """Napisy scenariusza (z ``plain`` – też zwykłe napisy) po kolejności na osi: początek, potem ścieżka od góry."""
+def entries(seq: Sequence, plain: bool = False, tracks=None) -> list[Entry]:
+    """Napisy scenariusza (z ``plain`` – też zwykłe napisy) po kolejności na osi: początek, potem ścieżka od góry.
+    ``tracks`` – uid-y ścieżek (etap 30: filtr okna Scenariusz, np. jeden język); None – wszystkie."""
     stack = seq.visual_stack()
     found = []
     for t in stack:
+        if tracks is not None and t.uid not in tracks:
+            continue
         for c in t.clips:
             if is_text(c) and (plain or is_script(c)):
                 found.append((c.start, -stack.index(t), c))
@@ -487,3 +491,151 @@ def to_srt(items: list[Entry]) -> str:
         text = e.text.replace("[", "").replace("]", "").strip() or " "
         out += [str(i), f"{_srt_time(e.start)} --> {_srt_time(e.end)}", text, ""]
     return "\n".join(out)
+
+
+# ================================================================ języki ścieżek i import SRT (etap 30)
+
+def lang_of(c: Clip) -> str:
+    """Kod języka napisu (``props["script"]["lang"]``; "" – nieznany / oryginał bez oznaczenia)."""
+    sc = c.props.get("script")
+    return str(sc.get("lang") or "") if isinstance(sc, dict) else ""
+
+
+def track_lang(track: Track) -> str:
+    """Język ścieżki napisów – najczęstszy ``lang`` jej napisów scenariusza ("" – brak)."""
+    counts: dict[str, int] = {}
+    for c in track.clips:
+        k = lang_of(c) if is_script(c) else ""
+        if k:
+            counts[k] = counts.get(k, 0) + 1
+    return max(counts, key=lambda k: (counts[k], k)) if counts else ""
+
+
+def lang_tag(code: str) -> str:
+    """„en” → „EN” (nazwa ścieżki „Napisy – Głos (EN)”)."""
+    return str(code or "").strip().upper()
+
+
+def lang_files(seq: Sequence, default: str = "pl") -> list[tuple[str, Track]]:
+    """Ścieżki napisów scenariusza → kody języków do „Zapisz wszystkie języki” (``<nazwa>.<kod>.srt``). Ścieżka bez
+    oznaczenia języka dostaje ``default``; powtórzony kod – ``kod-2``, ``kod-3``…"""
+    out: list[tuple[str, Track]] = []
+    used: dict[str, int] = {}
+    for t in script_tracks(seq):
+        code = (track_lang(t) or default or "und").lower()
+        used[code] = used.get(code, 0) + 1
+        out.append((code if used[code] == 1 else f"{code}-{used[code]}", t))
+    return out
+
+
+def track_entries(seq: Sequence, track: Track) -> list[Entry]:
+    return entries(seq, tracks={track.uid})
+
+
+_SRT_TIME = re.compile(r"(\d+):(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?")
+_SRT_ARROW = re.compile(r"^\s*(\S+)\s*-->\s*(\S+)")
+_TAG = re.compile(r"</?\s*(?:i|b|u|s|font)(?:\s[^>]*)?>|\{\\[^}]*\}", re.IGNORECASE)
+
+
+def _srt_s(v: str) -> float | None:
+    m = _SRT_TIME.fullmatch(v.strip())
+    if m is None:
+        return None
+    ms = (m.group(4) or "0").ljust(3, "0")
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(ms) / 1000.0
+
+
+def decode_srt(data: bytes) -> str:
+    """UTF-8 (z BOM albo bez), UTF-16 z BOM, inaczej cp1250 (polskie pliki z Windows)."""
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data[3:].decode("utf-8", errors="replace")
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1250", errors="replace")
+
+
+def parse_srt(text: str) -> list[tuple[float, float, str]]:
+    """Napisy SubRip → ``[(start_s, end_s, tekst)]`` po kolejności czasu. Numeracja dowolna (albo brak), tagi
+    ``<i>`` / ``<b>`` / ``<font>`` i ``{\\an8}`` usunięte, ``,`` i ``.`` w czasie; blok zaczyna linia z ``-->``
+    (numer przed nią jest pomijany)."""
+    if text.startswith("﻿"):
+        text = text[1:]
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    out: list[tuple[float, float, str]] = []
+    cur: tuple[float, float] | None = None
+    body: list[str] = []
+
+    def close():
+        if cur is None:
+            return
+        while body and not body[-1].strip():
+            body.pop()
+        if body and re.fullmatch(r"\s*\d+\s*", body[-1]):      # numer następnego bloku
+            body.pop()
+        txt = "\n".join(x for x in (_TAG.sub("", y).strip() for y in body) if x).strip()
+        if txt and cur[1] > cur[0]:
+            out.append((cur[0], cur[1], txt))
+
+    for raw in lines:
+        m = _SRT_ARROW.match(raw)
+        a = _srt_s(m.group(1)) if m else None
+        b = _srt_s(m.group(2)) if m else None
+        if m and a is not None and b is not None:
+            close()
+            cur, body = (a, b), []
+            continue
+        if cur is not None:
+            body.append(raw.rstrip())
+    close()
+    out.sort(key=lambda x: (x[0], x[1]))
+    return out
+
+
+def lang_from_filename(name: str) -> str:
+    """„Odcinek 12.en.srt” → „en” (YouTube: kod języka przed rozszerzeniem); brak – ""."""
+    m = re.search(r"\.([A-Za-z]{2,3}(?:[-_][A-Za-z]{2,4})?)\.srt$", name or "", re.IGNORECASE)
+    return m.group(1).lower().replace("_", "-") if m else ""
+
+
+def unique_track_name(seq: Sequence, name: str) -> str:
+    used = {t.name for t in seq.tracks}
+    out, n = name, 2
+    while out in used:
+        out, n = f"{name} {n}", n + 1
+    return out
+
+
+def import_srt(seq: Sequence, items: list[tuple[float, float, str]], name: str = TRACK_NAME, lang: str = "",
+               sid: str | None = None, anims: dict | None = None) -> Track | None:
+    """Napisy z pliku .srt jako nowa ścieżka napisów scenariusza na wierzchu (czasy od początku sekwencji, styl
+    ``sid`` – domyślnie pierwszy, „Narracja”). Nachodzące bloki są przycinane do końca poprzedniego (wywołujący –
+    w jednym ``doc.edit``)."""
+    if not items:
+        return None
+    st = style(seq, sid)
+    fr = int(round(frame_ticks(seq.fps)))
+    track = seq.add_track("overlay", unique_track_name(seq, name))
+    prev_end = 0
+    for a_s, b_s, text in sorted(items, key=lambda x: x[0]):
+        a = max(prev_end, snap_to_frame(s_to_ticks(max(0.0, a_s)), seq.fps))
+        b = snap_to_frame(s_to_ticks(max(0.0, b_s)), seq.fps)
+        if b - a < fr:
+            continue
+        data = make_element(seq, st, text)
+        sc = {"style": st["id"]}
+        if lang:
+            sc["lang"] = lang
+        c = Clip(new_uid(), "", a, 0, b - a, "element", "", _name(text),
+                 props={"element": data, "script": sc, "rect": place(seq, st, data["w"], data["h"])})
+        if anims:
+            from studio_hd.video.presets import apply_anims
+            apply_anims(c, anims)
+        track.clips.append(c)
+        prev_end = c.end
+    if not track.clips:
+        edit.remove_track(seq, track.uid)
+        return None
+    return track

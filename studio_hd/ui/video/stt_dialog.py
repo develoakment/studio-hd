@@ -1,13 +1,16 @@
 """Okno „Generuj napisy z głosu” (etap 29): zakres (klip / ścieżka głosu / zakres I/O), model, język, czas.
 
-Wynik ``options()``: ``{"scope", "model", "language"}``. Bez zainstalowanego modelu – „Pobierz modele…” (Ustawienia
-→ Mowa i napisy) i wyłączony przycisk Generuj. Wybór języka napisów (oryginał / angielski / oba) – ukryty, odblokuje
-go etap 30 (tłumaczenie).
+Wynik ``options()``: ``{"scope", "model", "language", "output", "translate_model"}``. Bez zainstalowanego modelu –
+„Pobierz modele…” (Ustawienia → Mowa i napisy) i wyłączony przycisk Generuj.
+
+Etap 30: „Język napisów” – jak w nagraniu / angielski (Whisper tłumaczy, ścieżka „… (EN)” z własnymi czasami) / oba
+(dwa przebiegi). Model bez tłumaczenia (large-v3 turbo) → do angielskiego najlepszy zainstalowany, który tłumaczy;
+żadnego – pytanie o pobranie medium (``ask_download``).
 """
 from __future__ import annotations
 
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
-                               QPushButton, QRadioButton, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
@@ -18,7 +21,8 @@ from studio_hd.video import stt_models as SM
 from studio_hd.video import stt_whisper as W
 
 SCOPES = {"clip": "Ten klip", "track": "Cała ścieżka głosu", "range": "Zakres I/O"}
-OUTPUTS = {"orig": "Oryginał", "en": "Angielski", "both": "Oryginał i angielski"}
+OUTPUTS = {"orig": "Jak w nagraniu", "en": "Angielski", "both": "Oba (nagranie i angielski)"}
+SUGGESTED = "medium"                  # do pobrania, gdy żaden zainstalowany model nie tłumaczy
 
 
 class SttDialog(QDialog):
@@ -74,8 +78,7 @@ class SttDialog(QDialog):
         set_tip(self.output, "Język napisów")
         self.output_label = QLabel(tr("Język napisów"))
         form.addRow(self.output_label, self.output)
-        self.output.setVisible(False)
-        self.output_label.setVisible(False)
+        self.output.currentIndexChanged.connect(lambda _i: self._update())
         self.info = QLabel()
         self.info.setObjectName("Hint")
         self.info.setWordWrap(True)
@@ -113,6 +116,13 @@ class SttDialog(QDialog):
     def scope_key(self) -> str:
         return next((k for k, b in self.scope_btn.items() if b.isChecked()), "clip")
 
+    def output_key(self) -> str:
+        return self.output.currentData() or "orig"
+
+    def translate_model(self) -> str:
+        """Model do przebiegu „angielski” (decyzja 3: wybrany, gdy tłumaczy, inaczej najlepszy, który tłumaczy)."""
+        return W.translate_model(self.model.currentData() or "")
+
     def _update(self) -> None:
         has = self.model.count() > 0
         self.model.setEnabled(has)
@@ -121,17 +131,58 @@ class SttDialog(QDialog):
             self.info.setText(tr(stt.NO_MODEL) + ".")
             return
         mid = self.model.currentData()
+        out = self.output_key()
         dev = W.resolve_device(J.stt_opt(self.settings, "stt/device"))[0]
         secs = self.counts.get(self.scope_key(), (0, 0.0))[1]
-        t, measured = J.estimate(self.settings, mid, dev, secs)
+        tmid = self.translate_model() if out != "orig" else ""
+        runs = ([mid] if out != "en" else []) + ([tmid or SUGGESTED] if out != "orig" else [])
+        t, measured = 0.0, True
+        for m in runs:
+            ti, me = J.estimate(self.settings, m, dev, secs)
+            t, measured = t + ti, measured and me
         where = tr("na karcie NVIDIA") if dev == "cuda" else tr("na procesorze")
         txt = tr("Szacowany czas: ok. {t} {where}").format(t=J.human_time(t), where=where)
         if not measured:
             txt += " " + tr("(dokładniej po pierwszym użyciu)")
-        txt += ". " + tr("Napisy trafią na ścieżkę „Napisy – Głos” nad obrazem; poprawione ręcznie nie zostaną "
-                         "nadpisane.")
+        txt += ". "
+        if out == "orig":
+            txt += tr("Napisy trafią na ścieżkę „Napisy – Głos” nad obrazem; poprawione ręcznie nie zostaną "
+                      "nadpisane.")
+        else:
+            if not tmid:
+                txt += tr("Żaden zainstalowany model nie tłumaczy na angielski – program zaproponuje pobranie "
+                          "modelu medium (1,5 GB).") + " "
+            elif tmid != mid:
+                name = (SM.model(tmid) or {}).get("name", tmid)
+                txt += tr("{model} nie tłumaczy – angielski zrobi {other}.").format(
+                    model=(SM.model(mid) or {}).get("name", mid), other=name) + " "
+            txt += tr("Angielski trafi na osobną ścieżkę „Napisy – Głos (EN)” z własnymi czasami (Whisper dzieli "
+                      "zdania po swojemu).")
+            if out == "both":
+                txt += " " + tr("Ścieżka EN powstanie ukryta – włączysz ją okiem w nagłówku ścieżki.")
         self.info.setText(txt)
+
+    def ask_download(self) -> bool:
+        """Pytanie o pobranie modelu do tłumaczenia (testy podmieniają)."""
+        m = SM.model(SUGGESTED) or {}
+        size = J.human_size(float(m.get("size_bytes") or 0))
+        return QMessageBox.question(self, tr("Tłumaczenie na angielski"), tr(
+            "Żaden zainstalowany model nie tłumaczy na angielski (large-v3 turbo tego nie umie). Pobrać model "
+            "{name} ({size})? Pobieranie widać w Ustawieniach → Mowa i napisy; potem wygeneruj napisy jeszcze "
+            "raz.").format(name=m.get("name", SUGGESTED), size=size)) == QMessageBox.StandardButton.Yes
+
+    def accept(self) -> None:
+        if self.output_key() != "orig" and not self.translate_model():
+            if self.ask_download():
+                J.downloads().start(SUGGESTED)
+                self.ws.open_settings("speech")
+                J.configure(self.settings)
+                self._fill_models()
+            if not self.translate_model():
+                return
+        super().accept()
 
     def options(self) -> dict:
         return {"scope": self.scope_key(), "model": self.model.currentData() or "",
-                "language": self.language.currentData() or ""}
+                "language": self.language.currentData() or "", "output": self.output_key(),
+                "translate_model": self.translate_model() if self.output_key() != "orig" else ""}

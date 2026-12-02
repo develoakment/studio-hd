@@ -3,6 +3,10 @@
 ``ScriptWindow`` – niemodalne, jedno na workspace. Tekst bez zmian odświeża się sam po każdej zmianie osi; z
 niezapisanymi zmianami pokazuje pasek „Oś czasu się zmieniła”. „Zastosuj” (Ctrl+Enter) wiąże bloki z napisami po
 mapie numer → uid z chwili wczytania tekstu (``video/script.py``) – jeden krok cofania.
+
+Etap 30: filtr „Ścieżka napisów” (wszystkie / jedna ścieżka – np. jeden język; zapamiętany per sekwencja w
+``project.seq_views[uid]["script_track"]``), „Zapisz .srt…” zapisuje wybraną ścieżkę (przy „wszystkie” i kilku
+językach – pytanie o osobne pliki ``<nazwa>.<kod>.srt``), „Importuj .srt…” i „Tłumacz z AI…”.
 """
 from __future__ import annotations
 
@@ -106,6 +110,12 @@ class ScriptWindow(QDialog):
         self.styles_btn = QPushButton(icon("palette"), tr("Style…"))
         set_tip(self.styles_btn, "Style napisów scenariusza…")
         self.styles_btn.clicked.connect(lambda: self.ws.show_script_styles())
+        self.track_filter = QComboBox()
+        self.track_filter.setMinimumContentsLength(14)
+        set_tip(self.track_filter, "Ścieżka napisów")
+        self.track_filter.currentIndexChanged.connect(lambda _i: self._filter_changed())
+        top.addWidget(QLabel(tr("Ścieżka napisów")))
+        top.addWidget(self.track_filter)
         top.addWidget(self.plain)
         top.addWidget(self.follow)
         top.addStretch(1)
@@ -156,13 +166,19 @@ class ScriptWindow(QDialog):
         self.srt_btn = QPushButton(icon("save"), tr("Zapisz .srt…"))
         set_tip(self.srt_btn, "Zapisz napisy (.srt)")
         self.srt_btn.clicked.connect(lambda: self.save("srt"))
+        self.import_btn = QPushButton(icon("open"), tr("Importuj .srt…"))
+        set_tip(self.import_btn, "Importuj napisy .srt")
+        self.import_btn.clicked.connect(self.import_srt)
+        self.tr_btn = QPushButton(icon("bubble"), tr("Tłumacz z AI…"))
+        set_tip(self.tr_btn, "Tłumacz z AI")
+        self.tr_btn.clicked.connect(lambda: self.ws.translate_captions(self.track_uid() or None))
         self.apply_btn = QPushButton(icon("check"), tr("Zastosuj"))
         set_tip(self.apply_btn, "Zastosuj scenariusz")
         self.apply_btn.clicked.connect(lambda: self.apply())
         close = QPushButton(tr("Zamknij"))
         set_tip(close, "Zamknij okno")
         close.clicked.connect(self.close)
-        for b in (self.reload_btn, self.copy_btn, self.md_btn, self.srt_btn):
+        for b in (self.reload_btn, self.copy_btn, self.md_btn, self.srt_btn, self.import_btn, self.tr_btn):
             row.addWidget(b)
         row.addStretch(1)
         row.addWidget(self.apply_btn)
@@ -236,15 +252,62 @@ class ScriptWindow(QDialog):
         if doc is not None:
             doc.changed.connect(self._doc_changed)
             self.setWindowTitle(tr("Scenariusz – {name}").format(name=doc.seq.name))
+        self._fill_filter(from_view=True)
         self.reload(force=True, fresh=True)          # inna sekwencja – historia tekstu od nowa
 
     def ask(self, title: str, text: str) -> bool:
         """Pytanie tak / nie (testy podmieniają)."""
         return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
 
+    # ---------------------------------------------------------------- filtr ścieżki (etap 30)
+    def _view(self) -> dict | None:
+        proj = getattr(self.ws, "project", None)
+        if proj is None or self.seq is None:
+            return None
+        return proj.seq_views.setdefault(self.seq.uid, {})
+
+    def _fill_filter(self, from_view: bool = False) -> None:
+        """Lista ścieżek z napisami scenariusza; ``from_view`` – wybór zapamiętany dla sekwencji (zniknięta
+        ścieżka → wszystkie)."""
+        if from_view:
+            want = (self._view() or {}).get("script_track", "")
+        else:
+            want = self.track_filter.currentData() or ""
+        self.track_filter.blockSignals(True)
+        self.track_filter.clear()
+        self.track_filter.addItem(tr("Wszystkie"), "")
+        for t in SC.script_tracks(self.seq) if self.seq is not None else []:
+            code = SC.track_lang(t)
+            self.track_filter.addItem(t.name + (f" · {code}" if code else ""), t.uid)
+        self.track_filter.setCurrentIndex(max(0, self.track_filter.findData(want or "")))
+        self._filter_uid = self.track_uid()
+        self.track_filter.blockSignals(False)
+
+    def track_uid(self) -> str:
+        return str(self.track_filter.currentData() or "")
+
+    def set_track_filter(self, uid: str) -> None:
+        i = self.track_filter.findData(uid or "")
+        if i >= 0:
+            self.track_filter.setCurrentIndex(i)
+
+    def _filter_changed(self) -> None:
+        if self.dirty and not self.ask(tr("Scenariusz"), tr("Wczytać scenariusz od nowa? Niezapisane zmiany "
+                                                            "przepadną.")):
+            self.track_filter.blockSignals(True)
+            self.track_filter.setCurrentIndex(max(0, self.track_filter.findData(self._filter_uid)))
+            self.track_filter.blockSignals(False)
+            return
+        self._filter_uid = self.track_uid()
+        v = self._view()
+        if v is not None:
+            v["script_track"] = self._filter_uid
+        self.reload(force=True)
+
     def _doc_changed(self) -> None:
         if self._applying:
             return
+        self._fill_filter()
         if self.dirty:
             self.banner.setVisible(True)
         else:
@@ -261,7 +324,10 @@ class ScriptWindow(QDialog):
         self.reload(force=True)
 
     def entries(self) -> list[SC.Entry]:
-        return SC.entries(self.seq, self.plain.isChecked()) if self.seq is not None else []
+        if self.seq is None:
+            return []
+        uid = self.track_uid()
+        return SC.entries(self.seq, self.plain.isChecked(), tracks={uid} if uid else None)
 
     def reload(self, force: bool = False, ask: bool = False, fresh: bool = False) -> None:
         """Tekst z osi (mapa numer → uid od nowa). Bez ``force`` – tylko gdy nie ma niezapisanych zmian.
@@ -426,13 +492,25 @@ class ScriptWindow(QDialog):
         return out
 
     def save(self, kind: str, path: str | None = None) -> str | None:
+        """„Zapisz .md…” / „Zapisz .srt…”. ``.srt`` – wybrana ścieżka (filtr); przy „Wszystkie” i ścieżkach w kilku
+        językach – pytanie, czy zapisać każdy język do osobnego pliku (``save_languages``)."""
         if self.seq is None:
             return None
+        if kind == "srt" and not self.track_uid() and path is None and len(self.lang_files()) > 1:
+            if self.ask(tr("Zapisz napisy"), tr(
+                    "Napisy są na ścieżkach w kilku językach: {langs}. Zapisać każdy język do osobnego pliku "
+                    "(np. „{name}.en.srt” – YouTube rozpozna język)? „Nie” – wszystkie napisy w jednym pliku.").format(
+                    langs=", ".join(c for c, _t in self.lang_files()), name=self.seq.name)):
+                out = self.save_languages()
+                return out[0] if out else None
         if path is None:
             from studio_hd.ui.video.export_dialog import default_dir
             d = Path(default_dir(self.ws.settings) or Path.home())
             if kind == "srt":
-                path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz napisy"), str(d / f"{self.seq.name}.srt"),
+                t = self.ws.doc.track(self.track_uid()) if self.track_uid() and self.ws.doc is not None else None
+                code = SC.track_lang(t) if t is not None else ""
+                name = f"{self.seq.name}.{code}.srt" if code else f"{self.seq.name}.srt"
+                path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz napisy"), str(d / name),
                                                       tr("Napisy SubRip (*.srt)"))
             else:
                 path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz scenariusz"),
@@ -444,6 +522,41 @@ class ScriptWindow(QDialog):
         Path(path).write_text(text, encoding="utf-8")
         self.status.setText(tr("Zapisano: {path}").format(path=path))
         return path
+
+    def lang_files(self) -> list[tuple[str, object]]:
+        from studio_hd.ui.video.stt_jobs import stt_opt
+        return SC.lang_files(self.seq, stt_opt(self.ws.settings, "stt/language") or "pl") if self.seq else []
+
+    def save_languages(self, base: str | None = None) -> list[str]:
+        """Każda ścieżka napisów do osobnego pliku ``<base>.<kod>.srt`` (``base`` – ścieżka bez rozszerzenia;
+        None – okno zapisu). Treść – z osi (niezapisane zmiany w oknie tylko dla ścieżek w filtrze)."""
+        if self.seq is None:
+            return []
+        if base is None:
+            from studio_hd.ui.video.export_dialog import default_dir
+            d = Path(default_dir(self.ws.settings) or Path.home())
+            path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz wszystkie języki"), str(d / f"{self.seq.name}.srt"),
+                                                  tr("Napisy SubRip (*.srt)"))
+            if not path:
+                return []
+            base = re.sub(r"(\.[A-Za-z]{2,3}(-[A-Za-z0-9]+)?)?\.srt$", "", path, flags=re.IGNORECASE)
+        edited = {e.uid: e.text for e in self.srt_entries()}
+        out = []
+        for code, t in self.lang_files():
+            es = SC.track_entries(self.seq, t)
+            for e in es:
+                e.text = edited.get(e.uid, e.text)
+            p = f"{base}.{code}.srt"
+            Path(p).write_text(SC.to_srt(es), encoding="utf-8")
+            out.append(p)
+        self.status.setText(tr("Zapisano pliki: {n} ({files})").format(
+            n=len(out), files=", ".join(Path(p).name for p in out)))
+        return out
+
+    def import_srt(self) -> None:
+        t = self.ws.import_srt()
+        if t is not None:
+            self._fill_filter()
 
 
 def _nums(ns: list[int]) -> str:

@@ -940,3 +940,34 @@ TIPS.update({
     "Wstaw animacje co X minut": "Rozkłada animacje według wzoru; poprzednio rozłożone zastępuje (jeden krok "
                                  "cofania).",
 })
+
+# etap 30: tłumaczenie napisów (Whisper → angielski, czat z AI) i pliki .srt
+TIPS.update({
+    "Język napisów": "„Jak w nagraniu” – napisy w języku mowy. „Angielski” – Whisper tłumaczy od razu na angielski "
+                     "(osobna ścieżka „… (EN)” z własnymi czasami). „Oba” – dwie ścieżki, dwa przebiegi modelu.",
+    "Tłumacz z AI": "Tłumaczy ścieżkę napisów przez czat z AI (Claude, ChatGPT, DeepL) bez klucza API: kopiujesz "
+                    "napisy z poleceniem, wklejasz odpowiedź – powstaje nowa ścieżka z tymi samymi czasami.",
+    "Importuj napisy .srt": "Wczytuje plik napisów SubRip jako nową ścieżkę napisów scenariusza (styl „Narracja”). "
+                            "Gdy plik ma tyle samo napisów co ścieżka w projekcie – może przejąć jej czasy i styl.",
+    "Ścieżka napisów": "Które napisy pokazuje okno: wszystkie albo jedna ścieżka (np. jeden język). „Zapisz .srt…” "
+                       "zapisuje wybraną ścieżkę.",
+    "Ścieżka źródłowa": "Ścieżka napisów do przetłumaczenia.",
+    "Język docelowy": "Na jaki język przetłumaczyć. „Inny…” – wpisz nazwę języka i jego kod (np. węgierski, hu); "
+                      "kod trafi do nazwy ścieżki i pliku .srt.",
+    "Kod języka": "Dwuliterowy kod języka (np. hu, fi, tr) – YouTube rozpoznaje go w nazwie pliku „Film.hu.srt”.",
+    "Kopiuj napisy do tłumaczenia": "Kopiuje do schowka polecenie dla czatu i napisy w blokach „## 1”, „## 2”… – "
+                                    "wklej je do czatu (Ctrl+V).",
+    "Otwórz czat w przeglądarce": "Otwiera stronę czatu wybranego w Ustawieniach → Mowa i napisy (domyślnie "
+                                  "Claude.ai). Najpierw kopiuje napisy, jeśli jeszcze tego nie zrobiłeś.",
+    "Odpowiedź czatu": "Wklej tu całą odpowiedź czatu – wstęp („Oto tłumaczenie:”), bloki kodu i komentarz na końcu "
+                       "program pominie.",
+    "Wklej odpowiedź ze schowka": "Wkleja do pola odpowiedź skopiowaną z czatu.",
+    "Podgląd tłumaczenia": "Pary oryginał → tłumaczenie. Szare – brak tłumaczenia (zostanie oryginał), "
+                           "pomarańczowe – dłuższe niż 2 linie.",
+    "Utwórz napisy w nowym języku": "Tworzy ścieżkę „<źródło> (<KOD>)” nad źródłową: te same czasy, styl i "
+                                    "animacje, nowy tekst. Ścieżka jest ukryta – włącz ją okiem. Jeden krok cofania.",
+    "Czat do tłumaczenia": "Który czat otwiera przycisk w oknie „Tłumacz z AI”.",
+    "Polecenie tłumaczenia": "Polecenie, które program dokleja przed napisami. {lang} – język docelowy, {glossary} – "
+                             "słownik nazw.",
+    "Przywróć domyślne polecenie": "Wpisuje z powrotem polecenie wbudowane w program.",
+})

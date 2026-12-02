@@ -4,7 +4,7 @@ Osobny proces – awaria CTranslate2 albo brak pamięci karty nie wywraca progra
 anulowanie = zabicie procesu. Bez Qt.
 
 Zadanie (JSON): ``root`` (folder modeli), ``model``, ``device`` (auto / cpu / cuda), ``language`` ("" = wykryj),
-``task`` (transcribe / translate), ``words``, ``prompt`` (słownik), ``items`` – lista ``{id, path, stream, start_s,
+``task`` (transcribe / translate), ``passes`` (etap 30 – kilka przebiegów ``{task, model}``), ``words``, ``prompt`` (słownik), ``items`` – lista ``{id, path, stream, start_s,
 end_s}`` (``stt.clip_item``), ``out`` – plik wyników, ``fake`` / ``fake_delay`` (testy).
 
 Wyniki – linie JSON dopisywane do ``out`` (zamknięty program okienkowy nie ma konsoli, więc nie stdout):
@@ -48,36 +48,63 @@ def _call(eng, audio, job: dict, progress, cancel, on_info):
     return eng.transcribe(audio, 0, **kw)
 
 
+def passes(job: dict) -> list[dict]:
+    """Przebiegi zadania (etap 30): ``job["passes"]`` = ``[{"task", "model"}, …]`` – „oryginał i angielski” to dwa
+    przebiegi (tłumaczenie może iść innym modelem, bo turbo nie tłumaczy); bez listy – jeden z ``task`` / ``model``."""
+    ps = [p for p in job.get("passes") or [] if isinstance(p, dict)]
+    if not ps:
+        ps = [{"task": job.get("task", "transcribe"), "model": job.get("model", "")}]
+    return [{"task": p.get("task") or "transcribe", "model": p.get("model") or job.get("model", "")} for p in ps]
+
+
 def run(job: dict, emit: Callable[[dict], None], cancel: threading.Event | None = None) -> int:
-    """Wykonuje zadanie, wyniki przez ``emit``. Zwraca kod wyjścia."""
+    """Wykonuje zadanie, wyniki przez ``emit``. Zwraca kod wyjścia. Kilka przebiegów – wspólny postęp, wyniki
+    ``item`` z polem ``task``, ``done`` z listą ``passes`` (pomiar czasu każdego modelu)."""
     t0 = time.perf_counter()
     if job.get("root"):
         SM.configure(job["root"])
     try:
-        eng = make_engine(job)
         items = list(job.get("items") or [])
         lens = [max(0.01, float(it["end_s"]) - float(it["start_s"])) for it in items]
-        total = sum(lens) or 1.0
+        ps = passes(job)
+        audio_total = sum(lens) or 1.0
+        total = audio_total * len(ps)
         done = 0.0
         emit({"progress": 0.0})
-        for it, ln in zip(items, lens):
-            if cancel is not None and cancel.is_set():
-                raise SM.Cancelled()
-            audio = stt.load_audio(it["path"], int(it.get("stream", 0)), float(it["start_s"]), float(it["end_s"]),
-                                   cancel)
+        stats: list[dict] = []
+        cache: dict[str, object] = {}
+        keep = len(ps) > 1 and audio_total <= 1800      # dwa przebiegi – bez ponownego dekodowania (≤ 115 MB)
+        for p in ps:
+            t1 = time.perf_counter()
+            pj = dict(job, task=p["task"], model=p["model"])
+            eng = None                                    # poprzedni model zwalnia pamięć przed następnym
+            eng = make_engine(pj)
+            for it, ln in zip(items, lens):
+                if cancel is not None and cancel.is_set():
+                    raise SM.Cancelled()
+                audio = cache.get(it["id"])
+                if audio is None:
+                    audio = stt.load_audio(it["path"], int(it.get("stream", 0)), float(it["start_s"]),
+                                           float(it["end_s"]), cancel)
+                    if keep:
+                        cache[it["id"]] = audio
 
-            def prog(d, n, base=done, ln=ln):
-                frac = (float(d) / float(n)) if n else 1.0
-                emit({"progress": round(min(1.0, (base + ln * min(1.0, frac)) / total), 4)})
-            segs = _call(eng, audio, job, prog, cancel, emit)
-            if cancel is not None and cancel.is_set():
-                raise SM.Cancelled()
-            emit({"item": it["id"], "offset": audio.offset_s,
-                  "segments": [s.shifted(audio.offset_s).to_json() for s in segs]})
-            done += ln
-            emit({"progress": round(min(1.0, done / total), 4)})
-        emit({"done": True, "seconds": round(time.perf_counter() - t0, 2), "audio_s": round(total, 2),
-              "device": getattr(eng, "used_device", "") or "", "model": getattr(eng, "model_id", lambda: "")()})
+                def prog(d, n, base=done, ln=ln):
+                    frac = (float(d) / float(n)) if n else 1.0
+                    emit({"progress": round(min(1.0, (base + ln * min(1.0, frac)) / total), 4)})
+                segs = _call(eng, audio, pj, prog, cancel, emit)
+                if cancel is not None and cancel.is_set():
+                    raise SM.Cancelled()
+                emit({"item": it["id"], "task": p["task"], "offset": audio.offset_s,
+                      "segments": [s.shifted(audio.offset_s).to_json() for s in segs]})
+                done += ln
+                emit({"progress": round(min(1.0, done / total), 4)})
+            stats.append({"task": p["task"], "seconds": round(time.perf_counter() - t1, 2),
+                          "audio_s": round(audio_total, 2), "device": getattr(eng, "used_device", "") or "",
+                          "model": getattr(eng, "model_id", lambda: "")()})
+        emit({"done": True, "seconds": round(time.perf_counter() - t0, 2), "audio_s": round(audio_total, 2),
+              "device": stats[-1]["device"] if stats else "", "model": stats[0]["model"] if stats else "",
+              "passes": stats})
         return 0
     except SM.Cancelled:
         emit({"cancelled": True})

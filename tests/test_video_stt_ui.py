@@ -119,7 +119,7 @@ def test_dialog_without_model_offers_download(qapp, tmp_path, clip6, monkeypatch
     dlg = SttDialog(ws, c1.uid)
     assert dlg.model.count() == 0 and not dlg.b_ok.isEnabled() and dlg.b_get.isVisibleTo(dlg)
     assert stt.NO_MODEL in dlg.info.text()
-    assert not dlg.output.isVisibleTo(dlg)                          # język napisów – etap 30
+    assert dlg.output.isVisibleTo(dlg) and dlg.output_key() == "orig"   # język napisów – etap 30
     assert not dlg.scope_btn["range"].isEnabled()                   # brak zakresu I/O
     assert dlg.counts["track"][0] == 2 and dlg.counts["clip"][0] == 1
     assert _all_buttons_without_tip(dlg) == []
@@ -143,7 +143,8 @@ def test_dialog_with_model(qapp, tmp_path, clip6, fake, engine):  # noqa: F811
     assert dlg.b_ok.isEnabled() and "Szacowany czas" in dlg.info.text()
     assert dlg.scope_btn["range"].isEnabled() and dlg.counts["range"][0] == 1
     dlg.scope_btn["track"].setChecked(True)
-    assert dlg.options() == {"scope": "track", "model": "small", "language": "pl"}
+    assert dlg.options() == {"scope": "track", "model": "small", "language": "pl", "output": "orig",
+                             "translate_model": ""}
     dlg.deleteLater()
 
 

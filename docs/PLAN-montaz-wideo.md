@@ -509,8 +509,15 @@ Ustalenia z początku etapu: repo **publiczne przy wydaniu** (link do źródeł 
 
 - **Automatyczne napisy** (Whisper offline na GPU) – rozpoznawane **tylko z ścieżki oznaczonej jako „głos”**
   (np. dwa nagrania: gra + sam głos). Edycja napisów, style karaoke.
-- **Eksport napisów/tekstu do pliku** (SRT / VTT / TXT) do przetłumaczenia poza programem – bez wbudowanego tłumacza.
-- Import przetłumaczonego SRT z powrotem jako napisy (potwierdzone 2026-11-24 – po 2.0).
+- ~~**Eksport napisów/tekstu do pliku** (SRT / VTT / TXT) do przetłumaczenia poza programem – bez wbudowanego
+  tłumacza.~~ **Zmienione decyzją z 2026-12-02** (etapy 29–30): rozpoznawanie mowy lokalnie (Whisper, etap 29),
+  tłumaczenie **Whisper → angielski** (offline) i **przez czat z AI** (program kopiuje napisy z poleceniem do
+  schowka, użytkownik wkleja odpowiedź z Claude.ai / ChatGPT / DeepL – nowa ścieżka z tymi samymi czasami). Klucz API
+  Claude'a w programie – później (polecenie i parser odpowiedzi z `video/translate.py` są do tego gotowe).
+  ✅ Etap 30 zrobiony 2026-12-02 (2.3.0 w przygotowaniu): Whisper EN / „oba”, okno „Tłumacz z AI”, filtr ścieżki w
+  Scenariuszu, `.srt` per język, import `.srt` (z dopasowaniem do ścieżki); 13 nowych testów
+  (`tests/test_video_translate.py`), pełny zestaw 596 (594 + 2 pominięte).
+- ~~Import przetłumaczonego SRT z powrotem jako napisy~~ – ✅ etap 30 (Scenariusz → „Importuj .srt…”).
 - 1440p/4K, GIF/WebM, nagrywanie ekranu w programie – tylko jeśli zechcesz.
 
 ## 6. Ryzyka

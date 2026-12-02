@@ -51,6 +51,24 @@ def effective_model(model: str = "", base: Path | None = None) -> str:
     return next(reversed(list(inst)), "") if inst else ""
 
 
+def translates(mid: str) -> bool:
+    """Model umie ``task="translate"`` (flaga ``translate`` manifestu; large-v3-turbo – nie)."""
+    return bool((SM.model(mid) or {}).get("translate", True))
+
+
+def translate_model(model: str = "", base: Path | None = None) -> str:
+    """Etap 30: model do tłumaczenia na angielski – wybrany, gdy tłumaczy, inaczej najlepszy zainstalowany, który
+    tłumaczy (jakość, potem szybkość); brak – ""."""
+    chosen = effective_model(model, base)
+    if chosen and translates(chosen):
+        return chosen
+    cands = [m for m in SM.installed(base) if translates(m)]
+    if not cands:
+        return ""
+    rank = {m: ((SM.model(m) or {}).get("quality", 0), (SM.model(m) or {}).get("speed", 0)) for m in cands}
+    return max(cands, key=lambda m: rank[m])
+
+
 def resolve_device(pref: str = "auto", base: Path | None = None) -> tuple[str, str]:
     """(``cuda`` | ``cpu``, typ obliczeń)."""
     pref = pref or "auto"
@@ -185,12 +203,14 @@ class FakeEngine:
         regions = stt.speech_regions(np.asarray(audio.samples, np.float32), audio.rate)
         total = len(audio.samples) / audio.rate
         out = []
+        word = "speech" if task == "translate" else "mowa"      # etap 30: przebieg „angielski” rozpoznawalny
+        self.tasks = getattr(self, "tasks", []) + [task]
         for i, (a, b) in enumerate(regions):
             if self.delay:
                 time.sleep(self.delay)
             if cancel is not None and cancel.is_set():
                 raise SM.Cancelled()
-            out.append(stt.Segment(a, b, f"mowa {i + 1}", [(a, b, f" mowa {i + 1}")] if words else None))
+            out.append(stt.Segment(a, b, f"{word} {i + 1}", [(a, b, f" {word} {i + 1}")] if words else None))
             if progress:
                 progress(b, total)
         return out

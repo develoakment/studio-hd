@@ -400,39 +400,58 @@ def _split_by_words(seq: Sequence, st: dict, s: Segment) -> list[Segment]:
     return out
 
 
-def voice_caption_track(seq: Sequence, voice_track: Track | None = None) -> Track:
-    """Ścieżka „Napisy – Głos” (dla drugiej ścieżki głosu „Napisy – Głos 2”) – nakładka na wierzchu obrazu."""
-    name = TRACK_NAME
+def voice_caption_name(seq: Sequence, voice_track: Track | None = None) -> str:
+    """Nazwa ścieżki napisów ścieżki głosu: „Napisy – Głos”, dla drugiej ścieżki głosu „Napisy – Głos 2”…"""
     voices = [t for t in seq.audio_stack() if t.voice]
     if voice_track is not None and voice_track in voices and voices.index(voice_track) > 0:
-        name = f"{TRACK_NAME} {voices.index(voice_track) + 1}"
+        return f"{TRACK_NAME} {voices.index(voice_track) + 1}"
+    return TRACK_NAME
+
+
+def voice_caption_track(seq: Sequence, voice_track: Track | None = None, lang: str = "",
+                        hidden: bool = False) -> Track:
+    """Ścieżka „Napisy – Głos” (dla drugiej ścieżki głosu „Napisy – Głos 2”) – nakładka na wierzchu obrazu.
+    ``lang`` (etap 30, tłumaczenie Whispera) – „Napisy – Głos (EN)” nad ścieżką oryginału (gdy jest); ``hidden`` –
+    nowa ścieżka z wyłączonym okiem."""
+    base = voice_caption_name(seq, voice_track)
+    name = f"{base} ({SC.lang_tag(lang)})" if lang else base
     for t in seq.visual_stack():
         if t.name == name:
             return t
-    return seq.add_track("overlay", name)
+    orig = next((t for t in seq.visual_stack() if t.name == base), None) if lang else None
+    t = seq.add_track("overlay", name, index=seq.tracks.index(orig) + 1 if orig is not None else None)
+    t.hidden = hidden
+    return t
 
 
 def captions_from_segments(seq: Sequence, clip: Clip, segments: list[Segment], style_id: str | None = DEFAULT_STYLE,
-                           track_name: str | None = None, anims: dict | None = None) -> list[Clip]:
+                           track_name: str | None = None, anims: dict | None = None, task: str = "transcribe",
+                           lang: str = "", hidden: bool = False) -> list[Clip]:
     """Napisy scenariusza z segmentów rozpoznanej mowy klipu głosu ``clip`` (wywołujący – w jednym ``doc.edit``).
 
     Czas segmentu (sekundy pliku) → czas osi przez ``timemap.timeline_time`` (przycięcie, prędkość, przesunięcie
     klipu); części poza widoczną częścią klipu są przycinane, całe poza nim – pomijane. Poprzednie nieedytowane
-    napisy tego klipu znikają; ręcznie poprawione zostają (nowe w ich miejscu są pomijane)."""
+    napisy tego klipu znikają; ręcznie poprawione zostają (nowe w ich miejscu są pomijane).
+
+    Etap 30: ``task="translate"`` – tłumaczenie Whispera na angielski na osobnej ścieżce „… (EN)” (``lang`` = "en",
+    ``hidden`` – nowa ścieżka bez oka, gdy obok powstaje oryginał); ``lang`` trafia do ``props["script"]["lang"]``
+    (oryginał – język nagrania, gdy znany). Przebieg zastępuje tylko napisy swojego rodzaju (oryginał /
+    tłumaczenie)."""
     from studio_hd.video import edit
     st = SC.style(seq, style_id)
     fr = int(round(frame_ticks(seq.fps)))
     vt = edit.find_clip(seq, clip.uid)[0]
+    translated = task == "translate"
     if track_name:
         track = next((t for t in seq.visual_stack() if t.name == track_name), None) or \
             seq.add_track("overlay", track_name)
     else:
-        track = voice_caption_track(seq, vt)
+        track = voice_caption_track(seq, vt, lang if translated else "", hidden)
     kept: list[Clip] = []
-    for t in seq.visual_stack():                 # poprzednie napisy tego klipu
+    for t in seq.visual_stack():                 # poprzednie napisy tego klipu (tego samego rodzaju)
         for c in list(t.clips):
             sc = c.props.get("script") if isinstance(c.props.get("script"), dict) else None
-            if sc and sc.get("from") == clip.uid:
+            if sc and sc.get("from") == clip.uid and (sc.get("task") == "translate") == translated:
                 if sc.get("edited"):
                     kept.append(c)
                 else:
@@ -454,9 +473,13 @@ def captions_from_segments(seq: Sequence, clip: Clip, segments: list[Segment], s
         if any(k.start < b and a < k.end for k in kept) or any(k.start < b and a < k.end for k in track.clips):
             continue                                 # poprawiony ręcznie albo napis innego klipu
         data = SC.make_element(seq, st, s.text)
+        meta = {"style": st["id"], "from": clip.uid}
+        if lang:
+            meta["lang"] = lang
+        if translated:
+            meta["task"] = "translate"
         c = Clip(new_uid(), "", a, 0, b - a, "element", "", SC._name(s.text),
-                 props={"element": data, "script": {"style": st["id"], "from": clip.uid},
-                        "rect": SC.place(seq, st, data["w"], data["h"])})
+                 props={"element": data, "script": meta, "rect": SC.place(seq, st, data["w"], data["h"])})
         if anims:
             from studio_hd.video.presets import apply_anims
             apply_anims(c, anims)

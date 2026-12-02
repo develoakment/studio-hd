@@ -25,7 +25,9 @@ from studio_hd.video import stt_whisper as W
 from studio_hd.video import stt_worker as SW
 
 DEFAULTS = {"stt/model": "", "stt/language": "pl", "stt/device": "auto", "stt/models_dir": "",
-            "stt/glossary": "", "stt/words": True}
+            "stt/glossary": "", "stt/words": True,
+            # etap 30: tłumaczenie przez czat z AI (czat do otwarcia, polecenie – "" = domyślne, ostatni język)
+            "translate/chat": "claude", "translate/prompt": "", "translate/lang": "en"}
 DEVICES = {"auto": "Automatycznie", "cpu": "Procesor", "cuda": "Karta NVIDIA"}
 # czas rozpoznawania / długość nagrania – pomiar etapu 29 (RTX 5060 Ti, procesor 14 rdzeni), gdy brak własnego
 RTF = {"cpu": {"tiny": 0.04, "base": 0.06, "small": 0.12, "medium": 0.35, "large-v3-turbo": 0.31,
@@ -70,6 +72,14 @@ def estimate(settings, model: str, device: str, audio_s: float) -> tuple[float, 
 
 
 def record_bench(settings, done: dict) -> None:
+    if done.get("passes"):                   # etap 30: każdy przebieg (model) osobno
+        for p in done["passes"]:
+            _record(settings, p)
+        return
+    _record(settings, done)
+
+
+def _record(settings, done: dict) -> None:
     model, device = done.get("model"), done.get("device")
     a, s = float(done.get("audio_s") or 0), float(done.get("seconds") or 0)
     if settings is None or not model or not device or a < 20:
@@ -87,7 +97,8 @@ def record_bench(settings, done: dict) -> None:
 
 class SttJobs(QObject):
     """Zadania rozpoznawania po kolei. Wynik ``finished(klucz, wynik)``: ``{"ok", "cancelled", "error",
-    "items": {id: [Segment]}, "done": {...}, "warnings": [...]}``."""
+    "items": {id: [Segment]}, "by_task": {"transcribe" | "translate": {id: [Segment]}}, "done": {...},
+    "warnings": [...]}`` (``items`` – przebieg „transcribe”, etap 30)."""
 
     progress = Signal(str, float)
     info = Signal(str, dict)                 # status (loading / running, urządzenie), ostrzeżenia
@@ -159,7 +170,11 @@ class SttJobs(QObject):
             self.fraction = float(d["progress"])
             self.progress.emit(key, self.fraction)
         elif "item" in d:
-            res["items"][d["item"]] = [stt.Segment.from_json(s) for s in d.get("segments") or []]
+            segs = [stt.Segment.from_json(s) for s in d.get("segments") or []]
+            task = d.get("task") or "transcribe"
+            res.setdefault("by_task", {}).setdefault(task, {})[d["item"]] = segs
+            if task == "transcribe":
+                res["items"][d["item"]] = segs
         elif "done" in d:
             res["done"] = d
             res["ok"] = True

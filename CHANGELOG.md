@@ -2,7 +2,33 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.2.9 – (w przygotowaniu)
+## 2.3.0 – (w przygotowaniu)
+
+- **Napisy w innym języku – bez klucza API** (Tryb Wideo). Dwie drogi:
+  - **Whisper → angielski**: w oknie „Generuj napisy z głosu” nowy wybór **„Język napisów: jak w nagraniu /
+    angielski / oba”**. Angielski trafia na osobną ścieżkę **„Napisy – Głos (EN)”** nad oryginałem, z własnymi
+    czasami (Whisper dzieli zdania po swojemu); „oba” to dwa przebiegi modelu w jednym zadaniu, ze wspólnym paskiem
+    postępu i jednym krokiem Ctrl+Z. Model large-v3 turbo nie tłumaczy – program sam bierze najlepszy zainstalowany
+    model, który tłumaczy (medium / large-v3 / small…), a gdy żadnego nie ma – proponuje pobranie medium (1,5 GB).
+  - **Tłumaczenie przez czat z AI** (Claude.ai, ChatGPT, DeepL – dowolny język): Scenariusz → **„Tłumacz z AI…”**
+    albo prawy klik na nagłówku ścieżki napisów → **„Przetłumacz ścieżkę…”**. „Kopiuj do schowka” daje gotowe
+    polecenie (zachowaj numery bloków, podział linii, nazwy gier i postaci; słownik z Ustawień) i napisy w blokach
+    `## 1`, `## 2`…; „Otwórz Claude.ai” otwiera czat. Odpowiedź wklejasz z powrotem – program pomija wstęp, bloki
+    kodu i komentarz czatu, pokazuje pary oryginał → tłumaczenie, brakujące numery (zostaną w oryginale) i za długie
+    napisy. **„Utwórz napisy (EN)”** robi ścieżkę „<źródło> (EN)” z **tymi samymi czasami, stylem i animacjami**
+    (jeden krok cofania); ponowne wklejenie zastępuje tylko napisy, których nie poprawiałeś ręcznie.
+- Nowa ścieżka tłumaczenia jest **ukryta** (dwa języki w tym samym miejscu kadru by się nakładały) – włączasz ją
+  okiem w nagłówku ścieżki, a eksport filmu bierze widoczne.
+- **Scenariusz**: filtr **„Ścieżka napisów: wszystkie / …”** (zapamiętany dla każdej sekwencji) – zmiany w jednym
+  języku nie ruszają drugiego. **„Zapisz .srt…”** zapisuje wybraną ścieżkę z kodem języka w nazwie
+  („Odcinek 12.en.srt” – YouTube rozpoznaje język); przy „wszystkie” i kilku językach – każdy język do osobnego
+  pliku. Także w menu nagłówka ścieżki: „Zapisz ścieżkę jako .srt…”.
+- **Import `.srt`** (Scenariusz → „Importuj .srt…” albo Wideo → Scenariusz): nowa ścieżka napisów w stylu
+  „Narracja”, kodowanie UTF-8 / UTF-8 z BOM / UTF-16 / Windows-1250, tagi `<i>` usuwane. Gdy plik ma tyle samo
+  napisów co ścieżka w projekcie – może przejąć jej czasy, styl i animacje (tłumaczenie zrobione poza programem).
+- **Ustawienia → Mowa i napisy → „Tłumaczenie przez czat z AI”**: czat do otwarcia (Claude.ai domyślnie, ChatGPT,
+  DeepL) i **edytowalne polecenie** (`{lang}`, `{glossary}`) z przyciskiem „Przywróć domyślne polecenie”.
+- F1 → Pierwsze kroki: „Napisy w innym języku”.
 
 - **Napisy z głosu – rozpoznawanie mowy offline** (Tryb Wideo, Whisper): prawy klik na klipie głosu → **„Generuj
   napisy z głosu…”**, menu nagłówka ścieżki głosu albo przycisk w zakładce **„Głos”**. Zakres: ten klip, cała ścieżka
@@ -27,6 +53,8 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   przez społeczność…”) oraz powtórzeń.
 - Selftest sprawdza silnik rozpoznawania mowy (CTranslate2, liczba kart CUDA, proces rozpoznawania, a gdy jest
   zainstalowany – prawdziwy model). Instalator urósł o ok. 20 MB (silnik CTranslate2); modele nie są w instalatorze.
+
+(Etap 29 był przygotowywany jako 2.2.9 – razem z etapami 30–31 trafi do wydania 2.3.0.)
 
 ## 2.2.8 – 2026-12-02
 

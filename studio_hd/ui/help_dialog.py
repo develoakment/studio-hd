@@ -92,6 +92,15 @@ FIRST_STEPS = [
                        "„Napisy – Głos”. Najpierw pobierz model w Ustawieniach → „Mowa i napisy” – z kartą NVIDIA "
                        "także Pakiet przyspieszenia. Nazwy gier i postaci wpisz do słownika. Ponowne generowanie nie "
                        "rusza napisów poprawionych ręcznie, a całość cofniesz jednym Ctrl+Z."),
+    ("Napisy w innym języku", "Dwa sposoby, oba bez klucza API. (1) Angielski od Whispera: w oknie „Generuj napisy z "
+                              "głosu” wybierz „Język napisów: Angielski” albo „Oba” – powstanie ścieżka „Napisy – "
+                              "Głos (EN)” z własnymi czasami (do tłumaczenia potrzebny model medium albo large-v3; "
+                              "turbo nie tłumaczy). (2) Dowolny język przez czat z AI: Scenariusz → „Tłumacz z AI…” "
+                              "(albo prawy klik na nagłówku ścieżki napisów → „Przetłumacz ścieżkę…”), wybierz "
+                              "język, „Kopiuj do schowka”, wklej do Claude.ai / ChatGPT / DeepL, a odpowiedź wklej "
+                              "z powrotem – „Utwórz napisy” robi ścieżkę z tymi samymi czasami i stylem (ukrytą – "
+                              "włącz ją okiem). Na YouTube: Scenariusz → „Zapisz .srt…” zapisze każdy język osobno "
+                              "(„Odcinek.pl.srt”, „Odcinek.en.srt”); „Importuj .srt…” wczyta gotowe napisy."),
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "

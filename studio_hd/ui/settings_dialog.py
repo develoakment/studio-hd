@@ -9,7 +9,7 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
-                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                                QScrollArea, QSpinBox, QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
@@ -1294,7 +1294,27 @@ class SpeechPage(SettingsPage):
         fr.addRow(self.after_rec)
         fr.addRow(_hint(tr("Słownik: nazwy gier, postaci i nicki po przecinku – model zapisze je poprawnie. Napisy "
                            "trafiają na ścieżkę „Napisy – Głos” nad obrazem (styl „Narracja”).")))
-        self.watch(self.device, self.model, self.language, self.glossary, self.words, self.after_rec)
+        # tłumaczenie przez czat z AI (etap 30)
+        from studio_hd.video import translate as TL
+        self.TL = TL
+        ft = self.group(tr("Tłumaczenie przez czat z AI"))
+        self.chat = QComboBox()
+        for k, (name, _url) in TL.CHATS.items():
+            self.chat.addItem(name, k)
+        set_tip(self.chat, "Czat do tłumaczenia")
+        ft.addRow(tr("Czat do tłumaczenia"), self.chat)
+        self.prompt = QPlainTextEdit()
+        self.prompt.setMinimumHeight(120)
+        set_tip(self.prompt, "Polecenie tłumaczenia")
+        ft.addRow(tr("Polecenie"), self.prompt)
+        self.prompt_reset = QPushButton(icon("refresh"), tr("Przywróć domyślne polecenie"))
+        set_tip(self.prompt_reset, "Przywróć domyślne polecenie")
+        self.prompt_reset.clicked.connect(lambda: self.prompt.setPlainText(tr(TL.PROMPT)))
+        ft.addRow("", self.prompt_reset)
+        ft.addRow(_hint(tr("{lang} – język docelowy, {glossary} – słownik z pola wyżej (nazwy, których czat ma nie "
+                           "tłumaczyć). Za poleceniem program dokleja napisy w blokach „## 1”, „## 2”…")))
+        self.prompt.textChanged.connect(lambda: self.changed.emit())
+        self.watch(self.device, self.model, self.language, self.glossary, self.words, self.after_rec, self.chat)
         dl = J.downloads()
         dl.progress.connect(self._dl_progress)
         dl.finished.connect(self._dl_finished)
@@ -1439,6 +1459,8 @@ class SpeechPage(SettingsPage):
         self.words.setChecked(J.stt_opt(s, "stt/words"))
         from studio_hd.ui.video.voice_panel import rec_opt
         self.after_rec.setChecked(rec_opt(s, "video/rec_stt"))
+        _combo_set(self.chat, J.stt_opt(s, "translate/chat"))
+        self.prompt.setPlainText(J.stt_opt(s, "translate/prompt") or tr(self.TL.PROMPT))
 
     def save(self, s) -> None:
         s.setValue("stt/device", self.device.currentData() or "auto")
@@ -1447,6 +1469,9 @@ class SpeechPage(SettingsPage):
         s.setValue("stt/glossary", self.glossary.text().strip())
         s.setValue("stt/words", self.words.isChecked())
         s.setValue("video/rec_stt", self.after_rec.isChecked())
+        s.setValue("translate/chat", self.chat.currentData() or self.TL.DEFAULT_CHAT)
+        p = self.prompt.toPlainText().strip()
+        s.setValue("translate/prompt", "" if p in (tr(self.TL.PROMPT).strip(), self.TL.PROMPT.strip()) else p)
         self.J.configure(s)
 
 

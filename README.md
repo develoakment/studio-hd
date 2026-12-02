@@ -51,7 +51,7 @@ AI background removal (rembg) is not included in the installer – it works in t
 
 The 2.0 installer is larger than 1.0 because of the FFmpeg libraries from PyAV (about 65 MB, with the x264/x265/AV1
 codecs) and Qt Multimedia (audio output). The program does not need a separate `ffmpeg.exe`.
-Since 2.2.9 it also contains the speech recognition engine (CTranslate2 + faster-whisper, about +20 MB, installer
+Since 2.3.0 it also contains the speech recognition engine (CTranslate2 + faster-whisper, about +20 MB, installer
 about 82 MB). Whisper models and the NVIDIA acceleration pack are not included – they are downloaded in *Settings →
 Speech and captions* to `%LOCALAPPDATA%\StudioHD\models` and the uninstaller leaves them there.
 
@@ -85,7 +85,13 @@ the program: *Help → Getting started with Video Mode* (F1 also shows the short
   every recording. Models (tiny … large-v3, turbo by default with an NVIDIA card, small without) are downloaded in
   *Settings → Speech and captions* with resume and SHA-256 check; the optional *NVIDIA acceleration pack* makes
   recognition about 10× faster (10 min of speech in ~30 s on an RTX card). A glossary of game and character names
-  fixes their spelling (Studio-HD 2.2.9).
+  fixes their spelling (Studio-HD 2.3.0).
+- **Captions in other languages** (no API key): Whisper translates speech straight into English (*Caption
+  language: English / Both* – a separate *(EN)* track), and **Translate with AI…** in the Script window copies the
+  captions with a ready instruction for Claude.ai, ChatGPT or DeepL – paste the reply back and a new track in any
+  language appears with the same timing, style and animations. Script track filter, **.srt per language**
+  (`Episode.pl.srt`, `Episode.en.srt` for YouTube) and **.srt import** (own timing or matched to an existing track)
+  (Studio-HD 2.3.0).
 - **Transitions, effects, color**: 8 transitions (cross-dissolve, dip to black/white, slides…), effects (shake,
   flash, glitch, blur), color filters from Graphics mode and 8 presets, **chroma key** with an eyedropper in the
   preview (median of 5×5 pixels or a dragged area).
