@@ -4,6 +4,20 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 
 ## 2.3.0 – (w przygotowaniu)
 
+- **Modele mowy w instalatorze**: nowa strona **„Rozpoznawanie mowy (napisy z głosu)”** opisuje każdy model po
+  ludzku (rozmiar, jakość polskiego, szybkość na procesorze, dla jakiego komputera, czy tłumaczy na angielski) i
+  zaznacza polecany – **large-v3 turbo** przy wykrytej karcie NVIDIA, **small** bez niej (nic, gdy jakiś model już
+  jest). **Pakiet przyspieszenia NVIDIA** – osobne pole, tylko przy karcie NVIDIA, niezaznaczone. Pod listą: ile do
+  pobrania i wolne miejsce na dysku.
+- Zaznaczone modele pobierają się w trakcie instalacji (postęp, sprawdzanie SHA-256, „Przerwij”) do tego samego
+  folderu, którego używa program – po instalacji napisy z głosu działają od razu, bez wchodzenia w Ustawienia.
+  **Brak sieci nie przerywa instalacji** („Spróbować ponownie?” / pobierzesz później w Ustawieniach → Mowa i
+  napisy). Przy aktualizacji pobrane modele są oznaczone „✓ zainstalowany” i nie pobierają się drugi raz.
+- Instalacja cicha: **`/MODELS=small,medium,cuda`** (bez parametru – nic się nie pobiera).
+- Odinstalowanie pyta **„Usunąć też pobrane modele rozpoznawania mowy (X GB)?”** – domyślnie **Nie** (przydadzą się
+  po ponownej instalacji). Folder modeli przeniesiony w Ustawieniach nie jest ruszany.
+- Okno instalatora jest wyższe (opisy modeli). Sam instalator nie urósł – modeli w nim nie ma.
+
 - **Napisy w innym języku – bez klucza API** (Tryb Wideo). Dwie drogi:
   - **Whisper → angielski**: w oknie „Generuj napisy z głosu” nowy wybór **„Język napisów: jak w nagraniu /
     angielski / oba”**. Angielski trafia na osobną ścieżkę **„Napisy – Głos (EN)”** nad oryginałem, z własnymi

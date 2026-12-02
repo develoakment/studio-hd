@@ -1,0 +1,347 @@
+﻿; Wygenerowane przez tools/stt_models_iss.py z studio_hd/resources/stt/models.json – nie edytuj ręcznie.
+; Manifest: wersja 1, 2026-12-02.
+
+[CustomMessages]
+polish.SttName0=Whisper tiny
+polish.SttDesc0=Najmniejszy i najszybszy. Polski słabo – dużo błędów; do prób i słabych komputerów.
+english.SttName0=Whisper tiny
+english.SttDesc0=Smallest and fastest. Weak Polish – many mistakes; for testing and slow computers.
+polish.SttName1=Whisper base
+polish.SttDesc1=Mały i szybki. Polski słaby / średni – wyraźna mowa bez muzyki w tle.
+english.SttName1=Whisper base
+english.SttDesc1=Small and fast. Weak / fair Polish – clear speech without background music.
+polish.SttName2=Whisper small
+polish.SttDesc2=Dobry kompromis na procesorze: średnia jakość polskiego, rozsądny czas. Domyślny bez karty NVIDIA.
+english.SttName2=Whisper small
+english.SttDesc2=Good compromise on a CPU: fair Polish quality, reasonable time. Default without an NVIDIA card.
+polish.SttName3=Whisper medium
+polish.SttDesc3=Dobra jakość polskiego, wolny na procesorze. Polecany do tłumaczenia na angielski.
+english.SttName3=Whisper medium
+english.SttDesc3=Good Polish quality, slow on a CPU. Recommended for translating to English.
+polish.SttName4=Whisper large-v3 turbo
+polish.SttDesc4=Bardzo dobra jakość polskiego przy średniej szybkości. Domyślny z kartą NVIDIA. Nie tłumaczy na angielski.
+english.SttName4=Whisper large-v3 turbo
+english.SttDesc4=Very good Polish quality at medium speed. Default with an NVIDIA card. Does not translate to English.
+polish.SttName5=Whisper large-v3
+polish.SttDesc5=Najlepsza jakość i najlepsze tłumaczenie na angielski. Na procesorze bardzo wolny – raczej z kartą NVIDIA.
+english.SttName5=Whisper large-v3
+english.SttDesc5=Best quality and best translation to English. Very slow on a CPU – best with an NVIDIA card.
+polish.SttName6=Pakiet przyspieszenia NVIDIA
+polish.SttDesc6=Biblioteki NVIDIA cuBLAS i cuDNN (CUDA 12) – rozpoznawanie mowy na karcie GeForce / RTX kilka–kilkanaście razy szybciej niż na procesorze. Pobierane z oficjalnych pakietów NVIDIA (PyPI), licencja NVIDIA.
+english.SttName6=NVIDIA acceleration pack
+english.SttDesc6=NVIDIA cuBLAS and cuDNN libraries (CUDA 12) – speech recognition on a GeForce / RTX card several times faster than on a CPU. Downloaded from official NVIDIA packages (PyPI), NVIDIA license.
+
+[Code]
+const
+  SttItemCount = 7;
+  SttFileCount = 28;
+  SttExtractCount = 11;
+  SttDefaultGpu = 'large-v3-turbo';
+  SttDefaultCpu = 'small';
+
+type
+  TSttItem = record
+    Id, Revision, Hw: String;
+    Pack, Translate: Boolean;
+    Quality, Speed, FirstFile, FileCount: Integer;
+    SizeBytes, InstalledBytes: Int64;
+  end;
+  TSttFile = record
+    Name, Url, Sha256: String;
+    Size: Int64;
+    FirstExtract, ExtractCount: Integer;
+  end;
+  TSttExtract = record
+    Name, Member: String;
+    Size: Int64;
+  end;
+
+var
+  SttItems: array of TSttItem;
+  SttFiles: array of TSttFile;
+  SttExtracts: array of TSttExtract;
+
+procedure SttLoadManifest;
+begin
+  SetArrayLength(SttItems, SttItemCount);
+  SetArrayLength(SttFiles, SttFileCount);
+  SetArrayLength(SttExtracts, SttExtractCount);
+  SttItems[0].Id := 'tiny';
+  SttItems[0].Revision := 'd90ca5fe260221311c53c58e660288d3deb8d356';
+  SttItems[0].Hw := 'Any';
+  SttItems[0].Pack := False;
+  SttItems[0].Translate := True;
+  SttItems[0].Quality := 1;
+  SttItems[0].Speed := 5;
+  SttItems[0].FirstFile := 0;
+  SttItems[0].FileCount := 4;
+  SttItems[0].SizeBytes := 78203619;
+  SttItems[0].InstalledBytes := 78203619;
+  SttItems[1].Id := 'base';
+  SttItems[1].Revision := 'ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66';
+  SttItems[1].Hw := 'Any';
+  SttItems[1].Pack := False;
+  SttItems[1].Translate := True;
+  SttItems[1].Quality := 2;
+  SttItems[1].Speed := 5;
+  SttItems[1].FirstFile := 4;
+  SttItems[1].FileCount := 4;
+  SttItems[1].SizeBytes := 147882941;
+  SttItems[1].InstalledBytes := 147882941;
+  SttItems[2].Id := 'small';
+  SttItems[2].Revision := '536b0662742c02347bc0e980a01041f333bce120';
+  SttItems[2].Hw := 'Cpu';
+  SttItems[2].Pack := False;
+  SttItems[2].Translate := True;
+  SttItems[2].Quality := 3;
+  SttItems[2].Speed := 4;
+  SttItems[2].FirstFile := 8;
+  SttItems[2].FileCount := 4;
+  SttItems[2].SizeBytes := 486212372;
+  SttItems[2].InstalledBytes := 486212372;
+  SttItems[3].Id := 'medium';
+  SttItems[3].Revision := '08e178d48790749d25932bbc082711ddcfdfbc4f';
+  SttItems[3].Hw := 'Strong';
+  SttItems[3].Pack := False;
+  SttItems[3].Translate := True;
+  SttItems[3].Quality := 4;
+  SttItems[3].Speed := 2;
+  SttItems[3].FirstFile := 12;
+  SttItems[3].FileCount := 4;
+  SttItems[3].SizeBytes := 1530571735;
+  SttItems[3].InstalledBytes := 1530571735;
+  SttItems[4].Id := 'large-v3-turbo';
+  SttItems[4].Revision := '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf';
+  SttItems[4].Hw := 'Strong';
+  SttItems[4].Pack := False;
+  SttItems[4].Translate := False;
+  SttItems[4].Quality := 5;
+  SttItems[4].Speed := 3;
+  SttItems[4].FirstFile := 16;
+  SttItems[4].FileCount := 5;
+  SttItems[4].SizeBytes := 1621665983;
+  SttItems[4].InstalledBytes := 1621665983;
+  SttItems[5].Id := 'large-v3';
+  SttItems[5].Revision := 'edaa852ec7e145841d8ffdb056a99866b5f0a478';
+  SttItems[5].Hw := 'Nvidia';
+  SttItems[5].Pack := False;
+  SttItems[5].Translate := True;
+  SttItems[5].Quality := 5;
+  SttItems[5].Speed := 1;
+  SttItems[5].FirstFile := 21;
+  SttItems[5].FileCount := 5;
+  SttItems[5].SizeBytes := 3090835702;
+  SttItems[5].InstalledBytes := 3090835702;
+  SttItems[6].Id := 'cuda';
+  SttItems[6].Revision := '';
+  SttItems[6].Hw := '';
+  SttItems[6].Pack := True;
+  SttItems[6].Translate := False;
+  SttItems[6].Quality := 0;
+  SttItems[6].Speed := 0;
+  SttItems[6].FirstFile := 26;
+  SttItems[6].FileCount := 2;
+  SttItems[6].SizeBytes := 1246155164;
+  SttItems[6].InstalledBytes := 1496033660;
+  SttFiles[0].Name := 'config.json';
+  SttFiles[0].Url := 'https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/config.json';
+  SttFiles[0].Sha256 := 'a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8';
+  SttFiles[0].Size := 2249;
+  SttFiles[0].FirstExtract := 0;
+  SttFiles[0].ExtractCount := 0;
+  SttFiles[1].Name := 'model.bin';
+  SttFiles[1].Url := 'https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/model.bin';
+  SttFiles[1].Sha256 := 'dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1';
+  SttFiles[1].Size := 75538270;
+  SttFiles[1].FirstExtract := 0;
+  SttFiles[1].ExtractCount := 0;
+  SttFiles[2].Name := 'tokenizer.json';
+  SttFiles[2].Url := 'https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json';
+  SttFiles[2].Sha256 := 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab';
+  SttFiles[2].Size := 2203239;
+  SttFiles[2].FirstExtract := 0;
+  SttFiles[2].ExtractCount := 0;
+  SttFiles[3].Name := 'vocabulary.txt';
+  SttFiles[3].Url := 'https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/vocabulary.txt';
+  SttFiles[3].Sha256 := '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913';
+  SttFiles[3].Size := 459861;
+  SttFiles[3].FirstExtract := 0;
+  SttFiles[3].ExtractCount := 0;
+  SttFiles[4].Name := 'config.json';
+  SttFiles[4].Url := 'https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/config.json';
+  SttFiles[4].Sha256 := '56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a';
+  SttFiles[4].Size := 2309;
+  SttFiles[4].FirstExtract := 0;
+  SttFiles[4].ExtractCount := 0;
+  SttFiles[5].Name := 'model.bin';
+  SttFiles[5].Url := 'https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/model.bin';
+  SttFiles[5].Sha256 := 'd01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9';
+  SttFiles[5].Size := 145217532;
+  SttFiles[5].FirstExtract := 0;
+  SttFiles[5].ExtractCount := 0;
+  SttFiles[6].Name := 'tokenizer.json';
+  SttFiles[6].Url := 'https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/tokenizer.json';
+  SttFiles[6].Sha256 := 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab';
+  SttFiles[6].Size := 2203239;
+  SttFiles[6].FirstExtract := 0;
+  SttFiles[6].ExtractCount := 0;
+  SttFiles[7].Name := 'vocabulary.txt';
+  SttFiles[7].Url := 'https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt';
+  SttFiles[7].Sha256 := '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913';
+  SttFiles[7].Size := 459861;
+  SttFiles[7].FirstExtract := 0;
+  SttFiles[7].ExtractCount := 0;
+  SttFiles[8].Name := 'config.json';
+  SttFiles[8].Url := 'https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/config.json';
+  SttFiles[8].Sha256 := 'b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828';
+  SttFiles[8].Size := 2370;
+  SttFiles[8].FirstExtract := 0;
+  SttFiles[8].ExtractCount := 0;
+  SttFiles[9].Name := 'model.bin';
+  SttFiles[9].Url := 'https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/model.bin';
+  SttFiles[9].Sha256 := '3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671';
+  SttFiles[9].Size := 483546902;
+  SttFiles[9].FirstExtract := 0;
+  SttFiles[9].ExtractCount := 0;
+  SttFiles[10].Name := 'tokenizer.json';
+  SttFiles[10].Url := 'https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/tokenizer.json';
+  SttFiles[10].Sha256 := 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab';
+  SttFiles[10].Size := 2203239;
+  SttFiles[10].FirstExtract := 0;
+  SttFiles[10].ExtractCount := 0;
+  SttFiles[11].Name := 'vocabulary.txt';
+  SttFiles[11].Url := 'https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/vocabulary.txt';
+  SttFiles[11].Sha256 := '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913';
+  SttFiles[11].Size := 459861;
+  SttFiles[11].FirstExtract := 0;
+  SttFiles[11].ExtractCount := 0;
+  SttFiles[12].Name := 'config.json';
+  SttFiles[12].Url := 'https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f/config.json';
+  SttFiles[12].Sha256 := '3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807';
+  SttFiles[12].Size := 2257;
+  SttFiles[12].FirstExtract := 0;
+  SttFiles[12].ExtractCount := 0;
+  SttFiles[13].Name := 'model.bin';
+  SttFiles[13].Url := 'https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f/model.bin';
+  SttFiles[13].Sha256 := '9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae';
+  SttFiles[13].Size := 1527906378;
+  SttFiles[13].FirstExtract := 0;
+  SttFiles[13].ExtractCount := 0;
+  SttFiles[14].Name := 'tokenizer.json';
+  SttFiles[14].Url := 'https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f/tokenizer.json';
+  SttFiles[14].Sha256 := 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab';
+  SttFiles[14].Size := 2203239;
+  SttFiles[14].FirstExtract := 0;
+  SttFiles[14].ExtractCount := 0;
+  SttFiles[15].Name := 'vocabulary.txt';
+  SttFiles[15].Url := 'https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f/vocabulary.txt';
+  SttFiles[15].Sha256 := '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913';
+  SttFiles[15].Size := 459861;
+  SttFiles[15].FirstExtract := 0;
+  SttFiles[15].ExtractCount := 0;
+  SttFiles[16].Name := 'config.json';
+  SttFiles[16].Url := 'https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/config.json';
+  SttFiles[16].Sha256 := 'b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e';
+  SttFiles[16].Size := 2263;
+  SttFiles[16].FirstExtract := 0;
+  SttFiles[16].ExtractCount := 0;
+  SttFiles[17].Name := 'model.bin';
+  SttFiles[17].Url := 'https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/model.bin';
+  SttFiles[17].Sha256 := 'e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da';
+  SttFiles[17].Size := 1617884929;
+  SttFiles[17].FirstExtract := 0;
+  SttFiles[17].ExtractCount := 0;
+  SttFiles[18].Name := 'preprocessor_config.json';
+  SttFiles[18].Url := 'https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/preprocessor_config.json';
+  SttFiles[18].Sha256 := '7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711';
+  SttFiles[18].Size := 340;
+  SttFiles[18].FirstExtract := 0;
+  SttFiles[18].ExtractCount := 0;
+  SttFiles[19].Name := 'tokenizer.json';
+  SttFiles[19].Url := 'https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/tokenizer.json';
+  SttFiles[19].Sha256 := '297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd';
+  SttFiles[19].Size := 2710337;
+  SttFiles[19].FirstExtract := 0;
+  SttFiles[19].ExtractCount := 0;
+  SttFiles[20].Name := 'vocabulary.json';
+  SttFiles[20].Url := 'https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/vocabulary.json';
+  SttFiles[20].Sha256 := 'c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1';
+  SttFiles[20].Size := 1068114;
+  SttFiles[20].FirstExtract := 0;
+  SttFiles[20].ExtractCount := 0;
+  SttFiles[21].Name := 'config.json';
+  SttFiles[21].Url := 'https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/config.json';
+  SttFiles[21].Sha256 := 'a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9';
+  SttFiles[21].Size := 2394;
+  SttFiles[21].FirstExtract := 0;
+  SttFiles[21].ExtractCount := 0;
+  SttFiles[22].Name := 'model.bin';
+  SttFiles[22].Url := 'https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/model.bin';
+  SttFiles[22].Sha256 := '69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1';
+  SttFiles[22].Size := 3087284237;
+  SttFiles[22].FirstExtract := 0;
+  SttFiles[22].ExtractCount := 0;
+  SttFiles[23].Name := 'preprocessor_config.json';
+  SttFiles[23].Url := 'https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/preprocessor_config.json';
+  SttFiles[23].Sha256 := '7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711';
+  SttFiles[23].Size := 340;
+  SttFiles[23].FirstExtract := 0;
+  SttFiles[23].ExtractCount := 0;
+  SttFiles[24].Name := 'tokenizer.json';
+  SttFiles[24].Url := 'https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/tokenizer.json';
+  SttFiles[24].Sha256 := '6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca';
+  SttFiles[24].Size := 2480617;
+  SttFiles[24].FirstExtract := 0;
+  SttFiles[24].ExtractCount := 0;
+  SttFiles[25].Name := 'vocabulary.json';
+  SttFiles[25].Url := 'https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/vocabulary.json';
+  SttFiles[25].Sha256 := 'c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1';
+  SttFiles[25].Size := 1068114;
+  SttFiles[25].FirstExtract := 0;
+  SttFiles[25].ExtractCount := 0;
+  SttFiles[26].Name := 'nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl';
+  SttFiles[26].Url := 'https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl';
+  SttFiles[26].Sha256 := '623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661';
+  SttFiles[26].Size := 553162896;
+  SttFiles[26].FirstExtract := 0;
+  SttFiles[26].ExtractCount := 3;
+  SttFiles[27].Name := 'nvidia_cudnn_cu12-9.10.2.21-py3-none-win_amd64.whl';
+  SttFiles[27].Url := 'https://files.pythonhosted.org/packages/3d/90/0bd6e586701b3a890fd38aa71c387dab4883d619d6e5ad912ccbd05bfd67/nvidia_cudnn_cu12-9.10.2.21-py3-none-win_amd64.whl';
+  SttFiles[27].Sha256 := 'c6288de7d63e6cf62988f0923f96dc339cea362decb1bf5b3141883392a7d65e';
+  SttFiles[27].Size := 692992268;
+  SttFiles[27].FirstExtract := 3;
+  SttFiles[27].ExtractCount := 8;
+  SttExtracts[0].Name := 'cublas64_12.dll';
+  SttExtracts[0].Member := 'nvidia/cublas/bin/cublas64_12.dll';
+  SttExtracts[0].Size := 102518272;
+  SttExtracts[1].Name := 'cublasLt64_12.dll';
+  SttExtracts[1].Member := 'nvidia/cublas/bin/cublasLt64_12.dll';
+  SttExtracts[1].Size := 668673536;
+  SttExtracts[2].Name := 'LICENSE-nvidia-cublas-cu12.txt';
+  SttExtracts[2].Member := 'nvidia_cublas_cu12-12.9.2.10.dist-info/licenses/License.txt';
+  SttExtracts[2].Size := 59262;
+  SttExtracts[3].Name := 'cudnn64_9.dll';
+  SttExtracts[3].Member := 'nvidia/cudnn/bin/cudnn64_9.dll';
+  SttExtracts[3].Size := 266288;
+  SttExtracts[4].Name := 'cudnn_graph64_9.dll';
+  SttExtracts[4].Member := 'nvidia/cudnn/bin/cudnn_graph64_9.dll';
+  SttExtracts[4].Size := 2420256;
+  SttExtracts[5].Name := 'cudnn_ops64_9.dll';
+  SttExtracts[5].Member := 'nvidia/cudnn/bin/cudnn_ops64_9.dll';
+  SttExtracts[5].Size := 126508576;
+  SttExtracts[6].Name := 'cudnn_cnn64_9.dll';
+  SttExtracts[6].Member := 'nvidia/cudnn/bin/cudnn_cnn64_9.dll';
+  SttExtracts[6].Size := 4618272;
+  SttExtracts[7].Name := 'cudnn_heuristic64_9.dll';
+  SttExtracts[7].Member := 'nvidia/cudnn/bin/cudnn_heuristic64_9.dll';
+  SttExtracts[7].Size := 56823328;
+  SttExtracts[8].Name := 'cudnn_engines_precompiled64_9.dll';
+  SttExtracts[8].Member := 'nvidia/cudnn/bin/cudnn_engines_precompiled64_9.dll';
+  SttExtracts[8].Size := 513926688;
+  SttExtracts[9].Name := 'cudnn_engines_runtime_compiled64_9.dll';
+  SttExtracts[9].Member := 'nvidia/cudnn/bin/cudnn_engines_runtime_compiled64_9.dll';
+  SttExtracts[9].Size := 20201008;
+  SttExtracts[10].Name := 'LICENSE-nvidia-cudnn-cu12.txt';
+  SttExtracts[10].Member := 'nvidia_cudnn_cu12-9.10.2.21.dist-info/licenses/License.txt';
+  SttExtracts[10].Size := 18174;
+end;

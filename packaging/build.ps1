@@ -21,6 +21,9 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
           "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Brak Inno Setup 6 - zainstaluj: winget install JRSoftware.InnoSetup" }
 if (Test-Path build\installer) { Remove-Item build\installer\* -Force }   # stare wersje nie trafiaja do sum
+# Strona modeli mowy w instalatorze (etap 31): stt_models.iss z manifestu programu (resources\stt\models.json)
+python tools\stt_models_iss.py
+if ($LASTEXITCODE -ne 0) { throw "Generowanie packaging\stt_models.iss nie powiodlo sie" }
 & $iscc packaging\installer.iss
 if ($LASTEXITCODE -ne 0) { throw "Budowanie instalatora nie powiodlo sie" }
 $sums = @()

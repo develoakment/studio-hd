@@ -518,6 +518,12 @@ Ustalenia z początku etapu: repo **publiczne przy wydaniu** (link do źródeł 
   Scenariuszu, `.srt` per język, import `.srt` (z dopasowaniem do ścieżki); 13 nowych testów
   (`tests/test_video_translate.py`), pełny zestaw 596 (594 + 2 pominięte).
 - ~~Import przetłumaczonego SRT z powrotem jako napisy~~ – ✅ etap 30 (Scenariusz → „Importuj .srt…”).
+- ✅ **Etap 31 zrobiony 2026-12-02 (modele mowy w instalatorze, wydanie 2.3.0)**: strona „Rozpoznawanie mowy (napisy
+  z głosu)” w Inno Setup – 6 modeli + pakiet NVIDIA (tylko przy wykrytej karcie) z opisem, domyślnie turbo z NVIDIA /
+  small bez (nic, gdy model już jest), pobieranie z SHA-256 do `%LOCALAPPDATA%\StudioHD\models` z `.ok` w formacie
+  programu, błąd sieci nie przerywa instalacji, `/MODELS=` przy cichej instalacji, pytanie przy odinstalowaniu
+  (domyślnie Nie). `packaging/stt_models.iss` generowany z manifestu (`tools/stt_models_iss.py`); 6 nowych testów
+  (`tests/test_packaging_stt.py`).
 - 1440p/4K, GIF/WebM, nagrywanie ekranu w programie – tylko jeśli zechcesz.
 
 ## 6. Ryzyka

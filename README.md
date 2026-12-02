@@ -52,8 +52,22 @@ AI background removal (rembg) is not included in the installer – it works in t
 The 2.0 installer is larger than 1.0 because of the FFmpeg libraries from PyAV (about 65 MB, with the x264/x265/AV1
 codecs) and Qt Multimedia (audio output). The program does not need a separate `ffmpeg.exe`.
 Since 2.3.0 it also contains the speech recognition engine (CTranslate2 + faster-whisper, about +20 MB, installer
-about 82 MB). Whisper models and the NVIDIA acceleration pack are not included – they are downloaded in *Settings →
-Speech and captions* to `%LOCALAPPDATA%\StudioHD\models` and the uninstaller leaves them there.
+about 82 MB). Whisper models and the NVIDIA acceleration pack are not inside the installer – they are downloaded once
+to `%LOCALAPPDATA%\StudioHD\models`, either in *Settings → Speech and captions* or on the installer's **Speech
+recognition** page:
+
+- the page describes every model (size, Polish quality, speed on a CPU, which computer it suits, whether it
+  translates to English) and pre-selects the recommended one – *large-v3 turbo* when an NVIDIA card is detected,
+  *small* otherwise (nothing when a model is already there); the *NVIDIA acceleration pack* is offered only with an
+  NVIDIA card and is not pre-selected,
+- selected models are downloaded during installation with progress, SHA-256 check and *Abort*; a network error never
+  stops the installation – the model can be downloaded later in the program,
+- models already installed are shown as *✓ installed* and never downloaded again on an update,
+- silent installation downloads nothing unless asked: `Studio-HD-Setup.exe /VERYSILENT /MODELS=small,cuda`,
+- when installing *for all users* from a different administrator account, the page only describes the models
+  (they belong to the user's own `%LOCALAPPDATA%`),
+- the uninstaller asks whether to remove the downloaded models too (default **No** – they are useful after
+  reinstalling); a models folder moved in the program's settings is never touched.
 
 ## Video mode
 
