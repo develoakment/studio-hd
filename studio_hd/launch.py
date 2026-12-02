@@ -4,7 +4,8 @@ Tryby:
   ``Studio-HD.exe [plik.shd]``        – nadzorca uruchamia program jako proces potomny i zgłasza awarie,
   ``Studio-HD.exe --child …``         – właściwy program (uruchamiany przez nadzorcę),
   ``Studio-HD.exe --no-supervisor …`` – program bez nadzorcy (także ``STUDIOHD_NO_SUPERVISOR=1``),
-  ``Studio-HD.exe --selftest DIR [koder,…]`` – test wersji spakowanej (grafika + wideo, wynik w DIR).
+  ``Studio-HD.exe --selftest DIR [koder,…]`` – test wersji spakowanej (grafika + wideo, wynik w DIR),
+  ``Studio-HD.exe --stt-worker ZADANIE.json`` – proces roboczy rozpoznawania mowy (etap 29, bez Qt).
 """
 from __future__ import annotations
 
@@ -18,6 +19,9 @@ def main() -> None:
     if len(args) > 1 and args[0] == "--selftest":
         from studio_hd.app import selftest_main
         _exit(selftest_main(args[1], args[2] if len(args) > 2 else ""))
+    if len(args) > 1 and args[0] == "--stt-worker":     # etap 29: rozpoznawanie mowy w osobnym procesie
+        from studio_hd.video.stt_worker import main as stt_main
+        _exit(stt_main(args[1]))
     if args and args[0] == "--child":
         sys.argv = [sys.argv[0], *args[1:]]
         _exit(_run(supervised=True))

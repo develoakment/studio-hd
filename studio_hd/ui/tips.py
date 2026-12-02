@@ -624,14 +624,34 @@ TIPS.update({
     "Wycisz cały dźwięk": "Podczas nagrywania podgląd jest zupełnie cichy – do nagrywania bez słuchawek, gdy dźwięk z głośników nagrałby się razem z głosem.",
     "Normalizuj po nagraniu": "Mierzy głośność nagrania i od razu ustawia ją na −14 LUFS (jak YouTube) – w tym samym kroku cofania.",
     "Voice to text": "Po nagraniu tworzy napisy z rozpoznanej mowy w nowej linii „Napisy – Głos” nad obrazem (styl „Narracja”).",
-    "Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem.": "Rozpoznawanie mowy (Whisper, lokalnie, bez klucza API) pojawi się w kolejnej wersji. Napisy z komentarza trafią wtedy do nowej linii „Napisy – Głos” nad obrazem.",
-    "Generuj napisy z głosu": "Rozpoznaje mowę w tym klipie głosu i tworzy napisy w linii „Napisy – Głos”. Ponowne użycie zastępuje napisy, których nie poprawiałeś ręcznie.",
     "Panel nagrywania głosu": "Otwiera zakładkę „Głos” w bibliotece: mikrofon, poziom, czułość i opcje nagrywania.",
     "Folder nagrań": "Gdzie zapisywać nagrania głosu. Puste pole – obok pliku projektu, w folderze „<nazwa projektu> – nagrania”.",
     "Wybierz folder nagrań": "Wybiera folder na nagrania głosu.",
     "Format nagrania": "WAV 48 kHz mono, 16-bit (wystarczy do komentarza) albo 24-bit (większy zapas przy cichym mikrofonie).",
     "Opóźnienie mikrofonu": "Przesunięcie nagrań względem obrazu w milisekundach. Gdy głos na osi jest za późno względem tego, co widziałeś, wpisz wartość dodatnią.",
     "Przypominaj o słuchawkach przed nagraniem": "Przy pierwszym nagraniu w sesji przypomina, by nagrywać w słuchawkach – inaczej dźwięk filmu nagra się razem z głosem.",
+    "Voice to text – niedostępne": "Napisy z mowy wymagają modelu rozpoznawania – pobierz go w Ustawieniach → Mowa i napisy (działa na tym komputerze, bez internetu i bez opłat).",
+    "Generuj napisy z głosu": "Rozpoznaje mowę (Whisper, na tym komputerze) w klipie albo całej ścieżce głosu i tworzy napisy w linii „Napisy – Głos”. Ponowne użycie zastępuje napisy, których nie poprawiałeś ręcznie.",
+})
+
+# etap 29 – rozpoznawanie mowy (Ustawienia → Mowa i napisy, okno „Generuj napisy z głosu”)
+TIPS.update({
+    "Anuluj rozpoznawanie mowy": "Przerywa rozpoznawanie mowy (także zadania w kolejce). Napisy już na osi zostają.",
+    "Zakres napisów z głosu": "Ten klip – tylko kliknięty klip głosu. Cała ścieżka głosu – wszystkie klipy tej ścieżki po kolei. Zakres I/O – klipy ścieżki między punktami In i Out.",
+    "Model rozpoznawania mowy": "Zainstalowany model Whisper. Większy model to lepsza jakość polskiego, ale dłuższe rozpoznawanie.",
+    "Pobierz modele…": "Otwiera Ustawienia → Mowa i napisy, gdzie pobierzesz albo usuniesz modele rozpoznawania mowy.",
+    "Język nagrania": "Język, w którym mówisz. „Wykryj automatycznie” myli się przy krótkich klipach i okrzykach w grze – lepiej wybrać język.",
+    "Język napisów": "Napisy w języku oryginału, po angielsku albo w obu wersjach (tłumaczenie – w kolejnej wersji).",
+    "Folder modeli": "Gdzie leżą pobrane modele (domyślnie %LOCALAPPDATA%\\StudioHD\\models – nie wędrują z profilem Windows).",
+    "Otwórz folder modeli": "Otwiera folder z pobranymi modelami w Eksploratorze.",
+    "Zmień folder modeli": "Przenosi modele do innego folderu (np. na inny dysk) – pliki są przenoszone od razu.",
+    "Urządzenie rozpoznawania": "Automatycznie – karta NVIDIA, gdy jest Pakiet przyspieszenia, inaczej procesor. Procesor działa wszędzie, karta NVIDIA jest kilka–kilkanaście razy szybsza.",
+    "Model domyślny": "Model używany, gdy nie wybierzesz innego w oknie generowania. Automatycznie: large-v3 turbo z kartą NVIDIA, small na procesorze.",
+    "Słownik": "Nazwy gier, postaci, miejsc i nicki po przecinku – model zapisze je poprawnie (np. „Shadowheart” zamiast „Shadow of Art”).",
+    "Dziel napisy po słowach": "Długie zdania są dzielone dokładnie między słowami według czasu wypowiedzi (rozpoznawanie ok. 10–20 % wolniej).",
+    "Pobierz model": "Pobiera model z serwera (Hugging Face / NVIDIA) i sprawdza sumę kontrolną. Przerwane pobieranie wznowi się od miejsca przerwania.",
+    "Anuluj pobieranie": "Przerywa pobieranie – pobrana część zostaje i następne „Pobierz” wznowi od tego miejsca.",
+    "Usuń model": "Usuwa model z dysku, zwalniając miejsce. Można go pobrać ponownie.",
 })
 
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości
@@ -919,4 +939,35 @@ TIPS.update({
     "Anuluj": "Zamyka okno bez zmian.",
     "Wstaw animacje co X minut": "Rozkłada animacje według wzoru; poprzednio rozłożone zastępuje (jeden krok "
                                  "cofania).",
+})
+
+# etap 30: tłumaczenie napisów (Whisper → angielski, czat z AI) i pliki .srt
+TIPS.update({
+    "Język napisów": "„Jak w nagraniu” – napisy w języku mowy. „Angielski” – Whisper tłumaczy od razu na angielski "
+                     "(osobna ścieżka „… (EN)” z własnymi czasami). „Oba” – dwie ścieżki, dwa przebiegi modelu.",
+    "Tłumacz z AI": "Tłumaczy ścieżkę napisów przez czat z AI (Claude, ChatGPT, DeepL) bez klucza API: kopiujesz "
+                    "napisy z poleceniem, wklejasz odpowiedź – powstaje nowa ścieżka z tymi samymi czasami.",
+    "Importuj napisy .srt": "Wczytuje plik napisów SubRip jako nową ścieżkę napisów scenariusza (styl „Narracja”). "
+                            "Gdy plik ma tyle samo napisów co ścieżka w projekcie – może przejąć jej czasy i styl.",
+    "Ścieżka napisów": "Które napisy pokazuje okno: wszystkie albo jedna ścieżka (np. jeden język). „Zapisz .srt…” "
+                       "zapisuje wybraną ścieżkę.",
+    "Ścieżka źródłowa": "Ścieżka napisów do przetłumaczenia.",
+    "Język docelowy": "Na jaki język przetłumaczyć. „Inny…” – wpisz nazwę języka i jego kod (np. węgierski, hu); "
+                      "kod trafi do nazwy ścieżki i pliku .srt.",
+    "Kod języka": "Dwuliterowy kod języka (np. hu, fi, tr) – YouTube rozpoznaje go w nazwie pliku „Film.hu.srt”.",
+    "Kopiuj napisy do tłumaczenia": "Kopiuje do schowka polecenie dla czatu i napisy w blokach „## 1”, „## 2”… – "
+                                    "wklej je do czatu (Ctrl+V).",
+    "Otwórz czat w przeglądarce": "Otwiera stronę czatu wybranego w Ustawieniach → Mowa i napisy (domyślnie "
+                                  "Claude.ai). Najpierw kopiuje napisy, jeśli jeszcze tego nie zrobiłeś.",
+    "Odpowiedź czatu": "Wklej tu całą odpowiedź czatu – wstęp („Oto tłumaczenie:”), bloki kodu i komentarz na końcu "
+                       "program pominie.",
+    "Wklej odpowiedź ze schowka": "Wkleja do pola odpowiedź skopiowaną z czatu.",
+    "Podgląd tłumaczenia": "Pary oryginał → tłumaczenie. Szare – brak tłumaczenia (zostanie oryginał), "
+                           "pomarańczowe – dłuższe niż 2 linie.",
+    "Utwórz napisy w nowym języku": "Tworzy ścieżkę „<źródło> (<KOD>)” nad źródłową: te same czasy, styl i "
+                                    "animacje, nowy tekst. Ścieżka jest ukryta – włącz ją okiem. Jeden krok cofania.",
+    "Czat do tłumaczenia": "Który czat otwiera przycisk w oknie „Tłumacz z AI”.",
+    "Polecenie tłumaczenia": "Polecenie, które program dokleja przed napisami. {lang} – język docelowy, {glossary} – "
+                             "słownik nazw.",
+    "Przywróć domyślne polecenie": "Wpisuje z powrotem polecenie wbudowane w program.",
 })

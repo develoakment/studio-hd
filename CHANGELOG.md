@@ -2,6 +2,74 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.0 – 2026-12-02
+
+- **Modele mowy w instalatorze**: nowa strona **„Rozpoznawanie mowy (napisy z głosu)”** opisuje każdy model po
+  ludzku (rozmiar, jakość polskiego, szybkość na procesorze, dla jakiego komputera, czy tłumaczy na angielski) i
+  zaznacza polecany – **large-v3 turbo** przy wykrytej karcie NVIDIA, **small** bez niej (nic, gdy jakiś model już
+  jest). **Pakiet przyspieszenia NVIDIA** – osobne pole, tylko przy karcie NVIDIA, niezaznaczone. Pod listą: ile do
+  pobrania i wolne miejsce na dysku.
+- Zaznaczone modele pobierają się w trakcie instalacji (postęp, sprawdzanie SHA-256, „Przerwij”) do tego samego
+  folderu, którego używa program – po instalacji napisy z głosu działają od razu, bez wchodzenia w Ustawienia.
+  **Brak sieci nie przerywa instalacji** („Spróbować ponownie?” / pobierzesz później w Ustawieniach → Mowa i
+  napisy). Przy aktualizacji pobrane modele są oznaczone „✓ zainstalowany” i nie pobierają się drugi raz.
+- Instalacja cicha: **`/MODELS=small,medium,cuda`** (bez parametru – nic się nie pobiera).
+- Odinstalowanie pyta **„Usunąć też pobrane modele rozpoznawania mowy (X GB)?”** – domyślnie **Nie** (przydadzą się
+  po ponownej instalacji). Folder modeli przeniesiony w Ustawieniach nie jest ruszany.
+- Okno instalatora jest wyższe (opisy modeli). Sam instalator nie urósł – modeli w nim nie ma.
+
+- **Napisy w innym języku – bez klucza API** (Tryb Wideo). Dwie drogi:
+  - **Whisper → angielski**: w oknie „Generuj napisy z głosu” nowy wybór **„Język napisów: jak w nagraniu /
+    angielski / oba”**. Angielski trafia na osobną ścieżkę **„Napisy – Głos (EN)”** nad oryginałem, z własnymi
+    czasami (Whisper dzieli zdania po swojemu); „oba” to dwa przebiegi modelu w jednym zadaniu, ze wspólnym paskiem
+    postępu i jednym krokiem Ctrl+Z. Model large-v3 turbo nie tłumaczy – program sam bierze najlepszy zainstalowany
+    model, który tłumaczy (medium / large-v3 / small…), a gdy żadnego nie ma – proponuje pobranie medium (1,5 GB).
+  - **Tłumaczenie przez czat z AI** (Claude.ai, ChatGPT, DeepL – dowolny język): Scenariusz → **„Tłumacz z AI…”**
+    albo prawy klik na nagłówku ścieżki napisów → **„Przetłumacz ścieżkę…”**. „Kopiuj do schowka” daje gotowe
+    polecenie (zachowaj numery bloków, podział linii, nazwy gier i postaci; słownik z Ustawień) i napisy w blokach
+    `## 1`, `## 2`…; „Otwórz Claude.ai” otwiera czat. Odpowiedź wklejasz z powrotem – program pomija wstęp, bloki
+    kodu i komentarz czatu, pokazuje pary oryginał → tłumaczenie, brakujące numery (zostaną w oryginale) i za długie
+    napisy. **„Utwórz napisy (EN)”** robi ścieżkę „<źródło> (EN)” z **tymi samymi czasami, stylem i animacjami**
+    (jeden krok cofania); ponowne wklejenie zastępuje tylko napisy, których nie poprawiałeś ręcznie.
+- Nowa ścieżka tłumaczenia jest **ukryta** (dwa języki w tym samym miejscu kadru by się nakładały) – włączasz ją
+  okiem w nagłówku ścieżki, a eksport filmu bierze widoczne.
+- **Scenariusz**: filtr **„Ścieżka napisów: wszystkie / …”** (zapamiętany dla każdej sekwencji) – zmiany w jednym
+  języku nie ruszają drugiego. **„Zapisz .srt…”** zapisuje wybraną ścieżkę z kodem języka w nazwie
+  („Odcinek 12.en.srt” – YouTube rozpoznaje język); przy „wszystkie” i kilku językach – każdy język do osobnego
+  pliku. Także w menu nagłówka ścieżki: „Zapisz ścieżkę jako .srt…”.
+- **Import `.srt`** (Scenariusz → „Importuj .srt…” albo Wideo → Scenariusz): nowa ścieżka napisów w stylu
+  „Narracja”, kodowanie UTF-8 / UTF-8 z BOM / UTF-16 / Windows-1250, tagi `<i>` usuwane. Gdy plik ma tyle samo
+  napisów co ścieżka w projekcie – może przejąć jej czasy, styl i animacje (tłumaczenie zrobione poza programem).
+- **Ustawienia → Mowa i napisy → „Tłumaczenie przez czat z AI”**: czat do otwarcia (Claude.ai domyślnie, ChatGPT,
+  DeepL) i **edytowalne polecenie** (`{lang}`, `{glossary}`) z przyciskiem „Przywróć domyślne polecenie”.
+- F1 → Pierwsze kroki: „Napisy w innym języku”.
+
+- **Napisy z głosu – rozpoznawanie mowy offline** (Tryb Wideo, Whisper): prawy klik na klipie głosu → **„Generuj
+  napisy z głosu…”**, menu nagłówka ścieżki głosu albo przycisk w zakładce **„Głos”**. Zakres: ten klip, cała ścieżka
+  głosu albo zakres I/O; okno pokazuje model, język nagrania i szacowany czas. Napisy trafiają na ścieżkę
+  **„Napisy – Głos”** nad obrazem (styl „Narracja”), długie zdania są dzielone **dokładnie między słowami**, a całe
+  generowanie to jeden krok **Ctrl+Z**. Ponowne generowanie zastępuje tylko napisy, których nie poprawiałeś ręcznie.
+- **Działa na tym komputerze, bez internetu i bez opłat** – rozpoznawanie biegnie w osobnym procesie (program się nie
+  zacina, a „Anuluj” przerywa od razu), kolejne klipy czekają w kolejce z paskiem postępu w zakładce „Głos”.
+  Opcja **„Twórz napisy po nagraniu komentarza”** rozpoznaje każde nowe nagranie w tle.
+- **Ustawienia → „Mowa i napisy”**: lista modeli (tiny, base, small, medium, large-v3 turbo, large-v3) z rozmiarem,
+  jakością polskiego i szybkością; **pobieranie z wznawianiem** po przerwaniu i sprawdzaniem sumy SHA-256, usuwanie,
+  zajęte miejsce i **zmiana folderu** (domyślnie `%LOCALAPPDATA%\StudioHD\models`, pliki przenoszone od razu).
+  Model domyślny: **large-v3 turbo** z kartą NVIDIA, **small** na procesorze.
+- **Pakiet przyspieszenia NVIDIA** (opcjonalny, 1,2 GB pobierania): biblioteki cuBLAS i cuDNN z oficjalnych pakietów
+  NVIDIA. Na RTX 5060 Ti 10 min mowy rozpoznaje się w ok. 30 s (model turbo), na procesorze ok. 1,5 min (model small).
+  Błąd karty graficznej → program sam przechodzi na procesor.
+- **Słownik**: nazwy gier, postaci i nicki po przecinku – model zapisze je poprawnie („Shadowheart” zamiast
+  „Shadow of Art”). Język nagrania (domyślnie polski albo „Wykryj automatycznie”) i dzielenie po słowach – wspólne
+  dla wszystkich projektów.
+- **Mniej zmyślonych napisów**: własne wykrywanie mowy dopasowane do głośności nagrania (ciche komentarze z OBS),
+  odrzucanie typowych „halucynacji” Whispera na ciszy i dźwiękach gry („Dzięki za oglądanie!”, „Napisy stworzone
+  przez społeczność…”) oraz powtórzeń.
+- Selftest sprawdza silnik rozpoznawania mowy (CTranslate2, liczba kart CUDA, proces rozpoznawania, a gdy jest
+  zainstalowany – prawdziwy model). Instalator urósł o ok. 20 MB (silnik CTranslate2); modele nie są w instalatorze.
+
+(Etap 29 był przygotowywany jako 2.2.9 – wydany razem z etapami 30–31 jako 2.3.0.)
+
 ## 2.2.8 – 2026-12-02
 
 - **Nagrywanie komentarza z mikrofonu** (Tryb Wideo): przycisk **●** pod podglądem, **Ctrl+Shift+R** (oba schematy

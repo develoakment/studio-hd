@@ -51,6 +51,23 @@ AI background removal (rembg) is not included in the installer – it works in t
 
 The 2.0 installer is larger than 1.0 because of the FFmpeg libraries from PyAV (about 65 MB, with the x264/x265/AV1
 codecs) and Qt Multimedia (audio output). The program does not need a separate `ffmpeg.exe`.
+Since 2.3.0 it also contains the speech recognition engine (CTranslate2 + faster-whisper, about +20 MB, installer
+about 82 MB). Whisper models and the NVIDIA acceleration pack are not inside the installer – they are downloaded once
+to `%LOCALAPPDATA%\StudioHD\models`, either in *Settings → Speech and captions* or on the installer's **Speech
+recognition** page:
+
+- the page describes every model (size, Polish quality, speed on a CPU, which computer it suits, whether it
+  translates to English) and pre-selects the recommended one – *large-v3 turbo* when an NVIDIA card is detected,
+  *small* otherwise (nothing when a model is already there); the *NVIDIA acceleration pack* is offered only with an
+  NVIDIA card and is not pre-selected,
+- selected models are downloaded during installation with progress, SHA-256 check and *Abort*; a network error never
+  stops the installation – the model can be downloaded later in the program,
+- models already installed are shown as *✓ installed* and never downloaded again on an update,
+- silent installation downloads nothing unless asked: `Studio-HD-Setup.exe /VERYSILENT /MODELS=small,cuda`,
+- when installing *for all users* from a different administrator account, the page only describes the models
+  (they belong to the user's own `%LOCALAPPDATA%`),
+- the uninstaller asks whether to remove the downloaded models too (default **No** – they are useful after
+  reinstalling); a models folder moved in the program's settings is never touched.
 
 ## Video mode
 
@@ -76,6 +93,19 @@ the program: *Help → Getting started with Video Mode* (F1 also shows the short
   plays and the commentary lands on the timeline exactly where you spoke; retakes on a new *Voice 2* track or
   overwrite, I/O-range recording with auto-stop, normalization after recording; WAV 48 kHz files next to the
   project (Studio-HD 2.2.8).
+- **Captions from voice** (offline speech recognition, Whisper): right-click a voice clip → *Generate captions
+  from voice…* or the button in the *Voice* tab – this clip, the whole voice track or the I/O range; captions land on
+  the *Captions – Voice* track, split between words, and hand-edited ones survive regenerating. Optionally after
+  every recording. Models (tiny … large-v3, turbo by default with an NVIDIA card, small without) are downloaded in
+  *Settings → Speech and captions* with resume and SHA-256 check; the optional *NVIDIA acceleration pack* makes
+  recognition about 10× faster (10 min of speech in ~30 s on an RTX card). A glossary of game and character names
+  fixes their spelling (Studio-HD 2.3.0).
+- **Captions in other languages** (no API key): Whisper translates speech straight into English (*Caption
+  language: English / Both* – a separate *(EN)* track), and **Translate with AI…** in the Script window copies the
+  captions with a ready instruction for Claude.ai, ChatGPT or DeepL – paste the reply back and a new track in any
+  language appears with the same timing, style and animations. Script track filter, **.srt per language**
+  (`Episode.pl.srt`, `Episode.en.srt` for YouTube) and **.srt import** (own timing or matched to an existing track)
+  (Studio-HD 2.3.0).
 - **Transitions, effects, color**: 8 transitions (cross-dissolve, dip to black/white, slides…), effects (shake,
   flash, glitch, blur), color filters from Graphics mode and 8 presets, **chroma key** with an eyedropper in the
   preview (median of 5×5 pixels or a dragged area).
@@ -95,6 +125,7 @@ the program: *Help → Getting started with Video Mode* (F1 also shows the short
 | Memory | 8 GB | 16 GB |
 | Graphics card | any (½ / ¼ preview, proxy files) | with an H.264 encoder: NVIDIA GTX 10xx / RTX, AMD RX 400+, Intel 6th gen+ |
 | Disk | space for recordings + preview cache (up to 20 GB by default) | SSD for recordings and cache |
+| Speech recognition (optional) | CPU, model *small* (0.5 GB): ~1.5 min per 10 min of speech | NVIDIA RTX + acceleration pack (1.5 GB), model *turbo* (1.6 GB): ~0.5 min |
 
 The first time Video mode is opened, the program assesses the computer in a few seconds and, on a weaker one,
 switches to a lighter preview and proxy files on its own. Export is always in full quality – a weaker computer

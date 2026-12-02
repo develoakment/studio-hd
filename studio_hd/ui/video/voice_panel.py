@@ -20,7 +20,8 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMessageBox,
-                               QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget)
+                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from studio_hd.i18n import tr
 from studio_hd.ui import theme as _theme
@@ -40,7 +41,6 @@ DEFAULTS = {"video/rec_device": "", "video/rec_dir": "", "video/rec_bits": 16, "
             "video/rec_norm": True, "video/rec_mode": "new", "video/rec_countdown": True, "video/rec_mute": True,
             "video/rec_mute_all": False, "video/rec_io": False, "video/rec_gain": 100, "video/rec_tip": True,
             "video/rec_stt": False}
-STT_TIP = "Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem."
 SILENT_TEXT = ("Mikrofon nic nie słyszy. Sprawdź, czy nie jest wyciszony, i ustawienia prywatności Windows: "
                "Ustawienia → Prywatność i zabezpieczenia → Mikrofon → „Zezwalaj aplikacjom klasycznym na dostęp "
                "do mikrofonu”.")
@@ -268,6 +268,7 @@ class VoicePanel(QWidget):
         hint.setObjectName("Hint")
         hint.setWordWrap(True)
         lay.addWidget(hint)
+        self._build_stt(lay)
         lay.addStretch(1)
         ctl.level.connect(self.set_level)
         ctl.state_changed.connect(self.update_state)
@@ -275,6 +276,60 @@ class VoicePanel(QWidget):
         self._loud_t = 0.0
         self.refresh_devices()
         self.update_state(ctl.state)
+
+    # --- napisy z głosu (etap 29)
+    def _build_stt(self, lay) -> None:
+        line = QWidget()
+        line.setFixedHeight(1)
+        line.setObjectName("Line")
+        lay.addWidget(line)
+        self.stt_btn = QPushButton(icon("text"), tr("Generuj napisy z głosu…"))
+        set_tip(self.stt_btn, "Generuj napisy z głosu")
+        self.stt_btn.clicked.connect(self.generate_captions)
+        lay.addWidget(self.stt_btn)
+        self.stt_row = QWidget()
+        prow = QHBoxLayout(self.stt_row)
+        prow.setContentsMargins(0, 0, 0, 0)
+        self.stt_bar = QProgressBar()
+        self.stt_bar.setRange(0, 1000)
+        self.stt_bar.setFormat(tr("Rozpoznawanie mowy") + " %p%")
+        prow.addWidget(self.stt_bar, 1)
+        self.stt_cancel = QToolButton()
+        self.stt_cancel.setIcon(icon("close"))
+        self.stt_cancel.setAutoRaise(True)
+        set_tip(self.stt_cancel, "Anuluj rozpoznawanie mowy")
+        prow.addWidget(self.stt_cancel)
+        self.stt_row.setVisible(False)
+        lay.addWidget(self.stt_row)
+        jobs = getattr(self.ctl.ws, "stt", None)
+        if jobs is not None:
+            self.stt_cancel.clicked.connect(jobs.cancel_all)
+            jobs.started.connect(lambda _k: self._stt_state())
+            jobs.finished.connect(lambda _k, _r: self._stt_state())     # po SttJobs._next (połączony pierwszy)
+            jobs.progress.connect(lambda _k, f: self.stt_bar.setValue(int(1000 * f)))
+
+    def _stt_state(self) -> None:
+        jobs = getattr(self.ctl.ws, "stt", None)
+        busy = jobs is not None and jobs.busy
+        self.stt_row.setVisible(busy)
+        if busy:
+            self.stt_bar.setValue(int(1000 * jobs.fraction))
+
+    def generate_captions(self) -> None:
+        """Zaznaczony klip głosu – okno dla klipu; bez zaznaczenia – cała pierwsza ścieżka głosu."""
+        ws = self.ctl.ws
+        seq = ws.seq
+        if seq is None:
+            return
+        voices = [t for t in seq.audio_stack() if t.voice and t.clips]
+        sel = [c for t in voices for c in t.clips if c.uid in ws.timeline.selection]
+        if sel:
+            ws.voice_to_text(sel[0].uid)
+        elif voices:
+            ws.voice_to_text(min(voices[0].clips, key=lambda c: c.start).uid, scope="track")
+        else:
+            ws.status.emit(tr("Brak klipów na ścieżce głosu – nagraj komentarz albo oznacz ścieżkę ikoną "
+                              "mikrofonu."))
 
     # --- urządzenia
     def refresh_devices(self) -> None:
@@ -343,9 +398,10 @@ class VoicePanel(QWidget):
         self.test_btn.setChecked(state == "testing")
         self.test_btn.blockSignals(False)
         self.device.setEnabled(not rec)
-        avail = stt.engine().available()
+        eng = stt.engine()
+        avail = eng.available()
         self.stt_box.setEnabled(avail)
-        set_tip(self.stt_box, "Voice to text" if avail else STT_TIP)
+        set_tip(self.stt_box, "Voice to text" if avail else "Voice to text – niedostępne")
         if state == "idle":
             self.meter.set_levels(0.0, 0.0)
 
@@ -580,7 +636,7 @@ class VoiceRecording(QObject):
             self.ws.status.emit(tr("Nagrano: {name} ({dur})").format(
                 name=Path(take.path).stem, dur=fmt_clock(take.samples / take.rate)))
             if rec_opt(self.settings, "video/rec_stt") and stt.engine().available():
-                QTimer.singleShot(0, lambda u=clips[0].uid: self.ws.voice_to_text(u))
+                QTimer.singleShot(0, lambda u=clips[0].uid, q=seq: self.ws.generate_captions([u], seq=q, auto=True))
         return clips
 
     def discard(self) -> None:

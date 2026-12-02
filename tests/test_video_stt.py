@@ -28,7 +28,7 @@ def _voice(seconds=60.0, start=10 * S, src_in=5 * S, length=20 * S):
 def test_no_engine():
     e = stt.engine()
     assert isinstance(e, stt.NoEngine) and not e.available()
-    assert "nie jest jeszcze dostępne" in e.reason
+    assert e.reason == stt.NO_MODEL                                # etap 29: brak modelu w folderze testu
     with pytest.raises(RuntimeError):
         e.transcribe("x.wav", task="translate")
 

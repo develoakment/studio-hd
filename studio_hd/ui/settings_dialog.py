@@ -9,7 +9,7 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
-                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                                QScrollArea, QSpinBox, QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
@@ -35,7 +35,13 @@ def _defaults() -> dict:
            for k in ("name", "handle", "count", "avatar")},
         "social/lang": "",                                  # język animacji CTA ("" = jak interfejs)
         **_rec_defaults(),                                  # etap 28: nagrywanie głosu
+        **_stt_defaults(),                                  # etap 29: mowa i napisy
     }
+
+
+def _stt_defaults() -> dict:
+    from studio_hd.ui.video.stt_jobs import DEFAULTS
+    return dict(DEFAULTS)
 
 
 def _rec_defaults() -> dict:
@@ -1182,12 +1188,300 @@ class SocialPage(SettingsPage):
         self.b_presets.setEnabled(bool(self._n_presets) and not self._clear)
 
 
+# ---------------------------------------------------------------- Mowa i napisy (etap 29)
+def _stars(n: int) -> str:
+    n = max(0, min(5, int(n)))
+    return "★" * n + "☆" * (5 - n)
+
+
+class SpeechPage(SettingsPage):
+    """Modele rozpoznawania mowy (Whisper offline) – pobieranie / anulowanie / usuwanie od razu (bez „Zastosuj”),
+    Pakiet przyspieszenia NVIDIA, folder modeli; opcje rozpoznawania – jak inne ustawienia (``stt/…``)."""
+    key = "speech"
+    COLS = ("Model", "Rozmiar", "Jakość PL", "Szybkość", "Tłumaczy na EN", "Stan", "")
+
+    def build(self) -> None:
+        from studio_hd.ui.video import stt_jobs as J
+        from studio_hd.video import stt as S
+        from studio_hd.video import stt_models as SM
+        self.J, self.SM = J, SM
+        self.ask = lambda title, text: QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
+        self.pick_dir = self._pick_dir_dialog
+        lang = "en" if str(self.dlg.settings.value("language", "pl")) == "en" else "pl"
+        self.lang = lang
+        fm = self.group(tr("Modele rozpoznawania mowy"))
+        fm.addRow(_hint(tr("Rozpoznawanie działa na tym komputerze, bez internetu i bez opłat (Whisper). Pobierz "
+                           "przynajmniej jeden model – większy to lepsza jakość polskiego, ale wolniejsze "
+                           "rozpoznawanie.")))
+        self.table = QTreeWidget()
+        self.table.setObjectName("SttModels")
+        self.table.setRootIsDecorated(False)
+        self.table.setHeaderLabels([tr(c) if c else "" for c in self.COLS])
+        self.table.setMinimumHeight(220)
+        h = self.table.header()
+        h.setStretchLastSection(False)
+        h.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for i in range(1, len(self.COLS)):
+            h.setSectionResizeMode(i, QHeaderView.ResizeMode.ResizeToContents)
+        self.rows: dict[str, tuple[QTreeWidgetItem, dict[str, QPushButton]]] = {}
+        for m in SM.models():
+            it = QTreeWidgetItem([m["name"], J.human_size(m["size_bytes"]), _stars(m["quality"]),
+                                  _stars(m["speed"]), tr("tak") if m["translate"] else tr("nie"), ""])
+            it.setToolTip(0, SM.text(m["desc"], lang))
+            it.setData(0, Qt.ItemDataRole.UserRole, m["id"])
+            self.table.addTopLevelItem(it)
+            self.table.setItemWidget(it, 6, self._buttons(m["id"]))
+            self.rows[m["id"]] = (it, self._last_buttons)
+        fm.addRow(self.table)
+        self.usage = QLabel()
+        self.usage.setObjectName("Hint")
+        fm.addRow(self.usage)
+        drow = QHBoxLayout()
+        self.dir_label = QLineEdit()
+        self.dir_label.setReadOnly(True)
+        set_tip(self.dir_label, "Folder modeli")
+        drow.addWidget(self.dir_label, 1)
+        self.b_open_dir = QPushButton(icon("folder_open"), "")
+        set_tip(self.b_open_dir, "Otwórz folder modeli")
+        self.b_open_dir.clicked.connect(self.open_dir)
+        drow.addWidget(self.b_open_dir)
+        self.b_move_dir = QPushButton(tr("Zmień…"))
+        set_tip(self.b_move_dir, "Zmień folder modeli")
+        self.b_move_dir.clicked.connect(lambda: self.move_dir())
+        drow.addWidget(self.b_move_dir)
+        fm.addRow(tr("Folder modeli"), drow)
+        # karta graficzna
+        fg = self.group(tr("Karta graficzna"))
+        self.device = QComboBox()
+        for k, label in J.DEVICES.items():
+            self.device.addItem(tr(label), k)
+        set_tip(self.device, "Urządzenie rozpoznawania")
+        fg.addRow(tr("Urządzenie"), self.device)
+        self.gpu_info = QLabel()
+        self.gpu_info.setWordWrap(True)
+        fg.addRow(self.gpu_info)
+        prow = QHBoxLayout()
+        self.pack_state = QLabel()
+        prow.addWidget(self.pack_state, 1)
+        self.pack_buttons = self._buttons("cuda")
+        prow.addWidget(self.pack_buttons)
+        fg.addRow(tr("Pakiet NVIDIA"), prow)
+        pk = SM.pack("cuda") or {}
+        fg.addRow(_hint(SM.text(pk.get("desc", ""), lang) + " " + tr("Na dysku: {size}.").format(
+            size=J.human_size(pk.get("installed_bytes", 0)))))
+        # rozpoznawanie
+        fr = self.group(tr("Rozpoznawanie"))
+        self.model = QComboBox()
+        self.model.addItem(tr("Automatycznie (turbo z kartą NVIDIA, small bez)"), "")
+        for m in SM.models():
+            self.model.addItem(m["name"], m["id"])
+        set_tip(self.model, "Model domyślny")
+        fr.addRow(tr("Model domyślny"), self.model)
+        self.language = QComboBox()
+        for code, label in S.LANGUAGES:
+            self.language.addItem(tr(label), code)
+        set_tip(self.language, "Język nagrania")
+        fr.addRow(tr("Język nagrania"), self.language)
+        self.glossary = QLineEdit()
+        self.glossary.setPlaceholderText(tr("np. Baldur's Gate 3, Astarion, Elden Ring"))
+        set_tip(self.glossary, "Słownik")
+        fr.addRow(tr("Słownik"), self.glossary)
+        self.words = QCheckBox(tr("Dziel napisy po słowach (dokładniejsze cięcia)"))
+        set_tip(self.words, "Dziel napisy po słowach")
+        fr.addRow(self.words)
+        self.after_rec = QCheckBox(tr("Twórz napisy po nagraniu komentarza"))
+        set_tip(self.after_rec, "Voice to text")
+        fr.addRow(self.after_rec)
+        fr.addRow(_hint(tr("Słownik: nazwy gier, postaci i nicki po przecinku – model zapisze je poprawnie. Napisy "
+                           "trafiają na ścieżkę „Napisy – Głos” nad obrazem (styl „Narracja”).")))
+        # tłumaczenie przez czat z AI (etap 30)
+        from studio_hd.video import translate as TL
+        self.TL = TL
+        ft = self.group(tr("Tłumaczenie przez czat z AI"))
+        self.chat = QComboBox()
+        for k, (name, _url) in TL.CHATS.items():
+            self.chat.addItem(name, k)
+        set_tip(self.chat, "Czat do tłumaczenia")
+        ft.addRow(tr("Czat do tłumaczenia"), self.chat)
+        self.prompt = QPlainTextEdit()
+        self.prompt.setMinimumHeight(120)
+        set_tip(self.prompt, "Polecenie tłumaczenia")
+        ft.addRow(tr("Polecenie"), self.prompt)
+        self.prompt_reset = QPushButton(icon("refresh"), tr("Przywróć domyślne polecenie"))
+        set_tip(self.prompt_reset, "Przywróć domyślne polecenie")
+        self.prompt_reset.clicked.connect(lambda: self.prompt.setPlainText(tr(TL.PROMPT)))
+        ft.addRow("", self.prompt_reset)
+        ft.addRow(_hint(tr("{lang} – język docelowy, {glossary} – słownik z pola wyżej (nazwy, których czat ma nie "
+                           "tłumaczyć). Za poleceniem program dokleja napisy w blokach „## 1”, „## 2”…")))
+        self.prompt.textChanged.connect(lambda: self.changed.emit())
+        self.watch(self.device, self.model, self.language, self.glossary, self.words, self.after_rec, self.chat)
+        dl = J.downloads()
+        dl.progress.connect(self._dl_progress)
+        dl.finished.connect(self._dl_finished)
+        self.refresh()
+
+    def _buttons(self, iid: str) -> QWidget:
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(2, 0, 2, 0)
+        lay.setSpacing(4)
+        b = {"get": QPushButton(icon("export"), tr("Pobierz")), "cancel": QPushButton(tr("Anuluj")),
+             "remove": QPushButton(icon("trash"), "")}
+        set_tip(b["get"], "Pobierz model")
+        set_tip(b["cancel"], "Anuluj pobieranie")
+        set_tip(b["remove"], "Usuń model")
+        b["get"].clicked.connect(lambda: self.download(iid))
+        b["cancel"].clicked.connect(lambda: self.J.downloads().cancel(iid))
+        b["remove"].clicked.connect(lambda: self.remove(iid))
+        for x in b.values():
+            lay.addWidget(x)
+        self._last_buttons = b
+        if iid == "cuda":
+            self._pack_btns = b
+        return w
+
+    # ------------------------------------------------------------ stan
+    def _state(self, iid: str) -> tuple[str, bool, bool]:
+        """(opis stanu, zainstalowany, pobierany)."""
+        J, SM = self.J, self.SM
+        dl = J.downloads()
+        if dl.active(iid):
+            d, n = dl.state.get(iid, (0, 1))
+            return tr("Pobieranie {p} %").format(p=int(100 * d / max(1, n))), False, True
+        if SM.is_installed(iid):
+            return tr("Zainstalowany"), True, False
+        part = SM.partial_bytes(iid)
+        if part:
+            return tr("Przerwane ({size}) – pobierz, aby wznowić").format(size=J.human_size(part)), False, False
+        return tr("Nie pobrany"), False, False
+
+    def _set_buttons(self, b: dict, inst: bool, busy: bool) -> None:
+        b["get"].setVisible(not inst and not busy)
+        b["cancel"].setVisible(busy)
+        b["remove"].setVisible(inst)
+
+    def refresh(self, *_a) -> None:
+        J, SM = self.J, self.SM
+        for iid, (it, b) in self.rows.items():
+            text, inst, busy = self._state(iid)
+            it.setText(5, text)
+            self._set_buttons(b, inst, busy)
+        text, inst, busy = self._state("cuda")
+        gpu = SM.detect_gpu()
+        self.pack_state.setText(text)
+        self._set_buttons(self._pack_btns, inst, busy)
+        self.pack_buttons.setEnabled(bool(gpu["count"]) or inst)
+        if gpu["count"]:
+            acc = tr("zainstalowany") if inst else (tr("biblioteki CUDA z systemu") if SM.system_cuda()
+                                                    else tr("niezainstalowany"))
+            self.gpu_info.setText(tr("Wykryto: {gpu}. Pakiet przyspieszenia: {state}.").format(gpu=gpu["name"],
+                                                                                              state=acc))
+        else:
+            self.gpu_info.setText(tr("Nie wykryto karty NVIDIA – rozpoznawanie na procesorze (działa wszędzie, "
+                                     "wolniej)."))
+        self.usage.setText(tr("Zajęte miejsce: {size}").format(size=J.human_size(SM.usage())))
+        self.dir_label.setText(str(SM.root()))
+
+    def _dl_progress(self, iid: str, d: int, n: int) -> None:
+        text = tr("Pobieranie {p} %").format(p=int(100 * d / max(1, n)))
+        if iid == "cuda":
+            self.pack_state.setText(text)
+        elif iid in self.rows:
+            self.rows[iid][0].setText(5, text)
+
+    def _dl_finished(self, iid: str, err: str) -> None:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, self, self.refresh)           # stan pobierania zdjęty po tym sygnale
+        if err and err != "cancelled" and self.isVisible():
+            QMessageBox.warning(self, tr("Pobieranie modelu"), tr(err))
+        if not err:
+            self.J.configure(self.dlg.settings)
+
+    # ------------------------------------------------------------ działania (od razu)
+    def download(self, iid: str) -> bool:
+        try:
+            self.SM.check_space(iid)
+        except self.SM.NoSpaceError as e:
+            QMessageBox.warning(self, tr("Pobieranie modelu"), str(e))
+            return False
+        ok = self.J.downloads().start(iid)
+        self.refresh()
+        return ok
+
+    def remove(self, iid: str) -> bool:
+        it = self.SM.item(iid)
+        name = self.SM.text(it["name"], self.lang) if isinstance(it["name"], dict) else it["name"]
+        if not self.ask(tr("Usuń model"), tr("Usunąć „{name}” z dysku ({size})? Można go pobrać ponownie.").format(
+                name=name, size=self.J.human_size(self.SM.dir_size(self.SM.item_dir(iid))))):
+            return False
+        self.SM.remove(iid)
+        self.refresh()
+        return True
+
+    def open_dir(self) -> None:
+        from studio_hd.diagnostics import open_folder
+        d = self.SM.root()
+        d.mkdir(parents=True, exist_ok=True)
+        open_folder(d)
+
+    def _pick_dir_dialog(self) -> str:
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self, tr("Folder modeli"), str(self.SM.root()))
+
+    def move_dir(self, target: str | None = None) -> bool:
+        """Nowy folder modeli – pliki przenoszone od razu, ustawienie ``stt/models_dir`` zapisane."""
+        if self.J.downloads().active():
+            QMessageBox.information(self, tr("Folder modeli"), tr("Poczekaj na koniec pobierania."))
+            return False
+        target = target if target is not None else self.pick_dir()
+        if not target:
+            return False
+        from pathlib import Path
+        old, new = self.SM.root(), Path(target)
+        try:
+            self.SM.move_root(old, new)
+        except OSError as e:
+            QMessageBox.warning(self, tr("Folder modeli"), str(e))
+            return False
+        default = self.SM.paths.models_dir()
+        self.dlg.settings.setValue("stt/models_dir", "" if new.resolve() == default.resolve() else str(new))
+        self.J.configure(self.dlg.settings)
+        self.refresh()
+        return True
+
+    # ------------------------------------------------------------ ustawienia
+    def load(self, s) -> None:
+        J = self.J
+        _combo_set(self.device, J.stt_opt(s, "stt/device"))
+        _combo_set(self.model, J.stt_opt(s, "stt/model"))
+        _combo_set(self.language, J.stt_opt(s, "stt/language"))
+        self.glossary.setText(J.stt_opt(s, "stt/glossary"))
+        self.words.setChecked(J.stt_opt(s, "stt/words"))
+        from studio_hd.ui.video.voice_panel import rec_opt
+        self.after_rec.setChecked(rec_opt(s, "video/rec_stt"))
+        _combo_set(self.chat, J.stt_opt(s, "translate/chat"))
+        self.prompt.setPlainText(J.stt_opt(s, "translate/prompt") or tr(self.TL.PROMPT))
+
+    def save(self, s) -> None:
+        s.setValue("stt/device", self.device.currentData() or "auto")
+        s.setValue("stt/model", self.model.currentData() or "")
+        s.setValue("stt/language", self.language.currentData() or "")
+        s.setValue("stt/glossary", self.glossary.text().strip())
+        s.setValue("stt/words", self.words.isChecked())
+        s.setValue("video/rec_stt", self.after_rec.isChecked())
+        s.setValue("translate/chat", self.chat.currentData() or self.TL.DEFAULT_CHAT)
+        p = self.prompt.toPlainText().strip()
+        s.setValue("translate/prompt", "" if p in (tr(self.TL.PROMPT).strip(), self.TL.PROMPT.strip()) else p)
+        self.J.configure(s)
+
+
 # ---------------------------------------------------------------- rejestr stron
 PAGES: list[tuple[str, str, str, type]] = [
     ("general", "Ogólne", "settings", GeneralPage),
     ("appearance", "Wygląd", "palette", AppearancePage),
     ("graphics", "Grafika", "image", GraphicsPage),
     ("video", "Tryb Wideo", "film", VideoPage),
+    ("speech", "Mowa i napisy", "mic", SpeechPage),
     ("preview", "Podgląd i sprzęt", "monitor", PreviewPage),
     ("library", "Biblioteka", "layers", LibraryPage),
     ("social", "Social media", "heart", SocialPage),

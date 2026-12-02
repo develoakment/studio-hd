@@ -268,6 +268,12 @@ class VideoWorkspace(QWidget):
         self._sig_cache: dict[str, tuple] = {}
         self.denoise = DenoiseJobs(self)
         self.denoise.finished.connect(self._denoise_done)
+        from studio_hd.ui.video import stt_jobs as STJ      # etap 29: rozpoznawanie mowy w osobnym procesie
+        STJ.configure(self.settings)
+        self.stt = STJ.SttJobs(self)
+        self.stt.finished.connect(self._stt_done)
+        self.stt.info.connect(self._stt_info)
+        self._stt_pending: dict[str, dict] = {}
         # etap 10: pliki podglądowe i ocena sprzętu w tle
         self.proxies = ProxyJobs(self.settings, self)
         self.proxies.changed.connect(self._proxies_changed)
@@ -702,6 +708,12 @@ class VideoWorkspace(QWidget):
             sm.addSeparator() if aid is None else sm.addAction(A[aid])
         more = sm.addMenu(icon("text"), tr("Wstaw napis scenariusza"))
         more.aboutToShow.connect(lambda more=more: self._fill_script_menu(more))
+        sm.addSeparator()                                  # etap 30: tłumaczenie i pliki .srt
+        a = sm.addAction(icon("bubble"), tr("Tłumacz z AI…"), lambda: self.translate_captions())
+        set_tip(a, "Tłumacz z AI")
+        a = sm.addAction(icon("open"), tr("Importuj napisy .srt…"), lambda: self.import_srt())
+        set_tip(a, "Importuj napisy .srt")
+        sm.setToolTipsVisible(True)
 
     def _add_sequence_actions(self, m: QMenu) -> None:
         A = self.actions_by_id
@@ -782,6 +794,8 @@ class VideoWorkspace(QWidget):
     # ================================================================ projekt i sekwencje
     def set_project(self, project, undo_group=None) -> None:
         self.voice.close()                               # nagrywanie / test mikrofonu poprzedniego projektu
+        self.stt.stop()                                  # etap 29: napisy z głosu poprzedniego projektu
+        self._stt_pending.clear()
         if self.player is not None:
             self.player.close()
             self.player = None
@@ -880,8 +894,11 @@ class VideoWorkspace(QWidget):
 
     def _save_view(self, uid: str) -> None:
         tl = self.timeline
-        self.project.seq_views[uid] = {"t": int(self._t()), "pps": float(tl.pps), "sx": float(tl.scroll_x),
-                                       "sy": int(tl.scroll_y), "sel": sorted(tl.selection)}
+        old = self.project.seq_views.get(uid)
+        keep = {k: v for k, v in old.items() if k not in ("t", "pps", "sx", "sy", "sel")} \
+            if isinstance(old, dict) else {}              # np. filtr ścieżki okna Scenariusz (etap 30)
+        self.project.seq_views[uid] = {**keep, "t": int(self._t()), "pps": float(tl.pps),
+                                       "sx": float(tl.scroll_x), "sy": int(tl.scroll_y), "sel": sorted(tl.selection)}
 
     def store_view_state(self) -> None:
         """Widok bieżącej zakładki do ``project.seq_views`` – przed zapisem / autozapisem (``Project.before_save``)."""
@@ -1230,6 +1247,7 @@ class VideoWorkspace(QWidget):
 
     def close(self) -> bool:
         self.voice.close()
+        self.stt.stop()
         self.denoise.stop()
         self.proxies.stop()
         self.hwjob.stop()
@@ -2729,13 +2747,9 @@ class VideoWorkspace(QWidget):
                 else:
                     m.addAction(icon("film"), tr("Utwórz plik podglądowy"), lambda: self.make_proxy(ref))
             if c is not None and _tr is not None and _tr.voice and c.audio_track is not None:
-                m.addSeparator()                         # etap 28: Voice to text (silnik – etap 29)
-                from studio_hd.video import stt
-                avail = stt.engine().available()
+                m.addSeparator()                         # etap 28 / 29: Voice to text (Whisper offline)
                 a = m.addAction(icon("text"), tr("Generuj napisy z głosu…"), lambda u=c.uid: self.voice_to_text(u))
-                a.setEnabled(avail)
-                set_tip(a, "Generuj napisy z głosu" if avail else
-                        "Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem.")
+                set_tip(a, "Generuj napisy z głosu")
                 m.setToolTipsVisible(True)
             if ref is not None and not ref.missing:
                 from studio_hd.ui.asset_browser import reveal_in_explorer
@@ -2744,6 +2758,18 @@ class VideoWorkspace(QWidget):
         elif track_uid and t is None:
             track = self.doc.track(track_uid)
             m.addAction(tr("Zmień nazwę ścieżki…"), lambda: self._rename_track(track_uid))
+            if track is not None and track.voice and track.clips:       # etap 29: napisy z całej ścieżki głosu
+                first = min(track.clips, key=lambda x: x.start)
+                a = m.addAction(icon("text"), tr("Generuj napisy z głosu…"),
+                                lambda u=first.uid: self.voice_to_text(u, scope="track"))
+                set_tip(a, "Generuj napisy z głosu")
+            if track is not None and track.kind != "audio" and any(SC.is_script(c) for c in track.clips):
+                a = m.addAction(icon("bubble"), tr("Przetłumacz ścieżkę…"),       # etap 30: czat z AI
+                                lambda u=track_uid: self.translate_captions(u))
+                set_tip(a, "Tłumacz z AI")
+                a = m.addAction(icon("save"), tr("Zapisz ścieżkę jako .srt…"),
+                                lambda u=track_uid: self.save_track_srt(u))
+                set_tip(a, "Zapisz napisy (.srt)")
             m.addSeparator()
             self._add_track_actions(m, track)
             m.addSeparator()
@@ -2827,6 +2853,8 @@ class VideoWorkspace(QWidget):
         self.proxies.evaluate()
         proxy.cleanup(proxy.limit_bytes(proxy_limit_gb(self.settings)), self.proxies.in_use())
         self.social.refresh()                    # miniatury animacji z nowym profilem (Ustawienia → Social media)
+        from studio_hd.ui.video import stt_jobs as STJ
+        STJ.configure(self.settings)             # etap 29: folder modeli, model, urządzenie
         self.voice_panel.load()                  # etap 28: mikrofon i opcje nagrywania
 
     def clear_proxy_cache(self) -> tuple[int, int]:
@@ -3606,56 +3634,289 @@ class VideoWorkspace(QWidget):
             return
         self.library.schedule_refresh()
 
-    def voice_to_text(self, clip_uid: str) -> list:
-        """„Generuj napisy z głosu” (Voice to text): silnik rozpoznawania → napisy scenariusza w nowej linii
-        „Napisy – Głos” (jeden krok „Napisy z głosu”). Dziś silnika nie ma – komunikat i nic."""
-        from studio_hd.video import stt
-        eng = stt.engine()
-        if self.doc is None:
-            return []
-        if not eng.available():
-            self.status.emit(tr(eng.reason) + " – " +
-                             tr("Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem."))
-            return []
-        _t, c = edit.find_clip(self.seq, clip_uid)
-        ref = self.project.media.get(c.media) if c is not None else None
-        if c is None or ref is None or ref.missing:
-            return []
-        self._pause()
-        from studio_hd.ui.video.export_dialog import ExportRunner
-        pd = QProgressDialog(tr("Rozpoznawanie mowy…"), tr("Anuluj"), 0, 1000, self)
-        pd.setWindowTitle(tr("Napisy z głosu"))
-        pd.setWindowModality(Qt.WindowModality.WindowModal)
-        pd.setMinimumDuration(400)
-        runner = ExportRunner(self)
-        result: dict = {}
+    # ================================================================ napisy z głosu (etapy 28–29)
+    def open_settings(self, page: str | None = None) -> None:
+        """Okno Ustawień na stronie ``page`` (np. „speech” – modele rozpoznawania mowy)."""
+        win = self.window()
+        if win is not self and hasattr(win, "settings_dialog"):
+            win.settings_dialog(page)
+            return
+        from studio_hd.ui.settings_dialog import SettingsDialog
+        dlg = SettingsDialog(self.settings, self)
+        if page:
+            dlg.show_page(page)
+        dlg.exec()
+        self.apply_video_settings()
 
-        def job(progress, cancel):
-            return eng.transcribe(ref.path, c.audio_track or 0, None, "transcribe",
-                                  lambda d, n: progress(int(1000 * d / max(1, n)), 1000, 0.0, 0.0), cancel)
-        runner.progress.connect(lambda f, n, _e, _s: pd.setValue(int(1000 * f / max(1, n))))
-        runner.finished.connect(lambda r: result.update(values=r))
-        runner.failed.connect(lambda m: result.update(error=m))
-        runner.cancelled.connect(lambda: result.update(cancelled=True))
-        pd.canceled.connect(runner.cancel_event.set)
-        runner.start(job)
-        while runner.running:
-            QApplication.processEvents()
-            runner.thread.join(0.02)
-        QApplication.processEvents()
-        pd.reset()
-        pd.deleteLater()
-        runner.deleteLater()
-        segs = result.get("values")
-        if "error" in result:
-            QMessageBox.warning(self, tr("Napisy z głosu"), result["error"])
-            return []
-        if not segs:
-            return []
-        out = self.doc.edit(tr("Napisy z głosu"),
-                            lambda: stt.captions_from_segments(self.seq, c, segs, anims=self.default_anims())) or []
-        self.status.emit(tr("Napisy z głosu: {n}").format(n=len(out)))
+    def _stt_clips(self, clip_uid: str, scope: str, seq: Sequence | None = None) -> tuple[list, tuple | None]:
+        """Klipy głosu do napisów: ``clip`` – ten klip, ``track`` – wszystkie klipy jego ścieżki, ``range`` – klipy
+        ścieżki w zakresie I/O (zwracany jako ``span`` – zakres osi). Stopklatki i elementy pomijane."""
+        seq = seq or self.seq
+        t, c = edit.find_clip(seq, clip_uid) if seq is not None else (None, None)
+        if c is None or t is None:
+            return [], None
+
+        def ok(x) -> bool:
+            return x.stream != "element" and x.audio_track is not None and not TM.is_freeze(x)
+        if scope == "clip":
+            return ([c] if ok(c) else []), None
+        clips = sorted((x for x in t.clips if ok(x)), key=lambda x: x.start)
+        if scope == "range":
+            a, b = seq.in_point, seq.out_point
+            if a is None and b is None:
+                return [], None
+            a = 0 if a is None else a
+            b = seq.duration if b is None else b
+            return [x for x in clips if x.start < b and a < x.end], (a, b)
+        return clips, None
+
+    def stt_scope_counts(self, clip_uid: str) -> dict[str, tuple[int, float]]:
+        """Dla okna „Generuj napisy z głosu”: zakres → (liczba klipów, sekundy mowy na osi)."""
+        out: dict[str, tuple[int, float]] = {}
+        for k in ("clip", "track", "range"):
+            clips, span = self._stt_clips(clip_uid, k)
+            secs = 0.0
+            for x in clips:
+                lo, hi = (max(x.start, span[0]), min(x.end, span[1])) if span else (x.start, x.end)
+                secs += ticks_to_s(max(0, hi - lo))
+            out[k] = (len(clips), secs)
         return out
+
+    def voice_to_text(self, clip_uid: str, scope: str = "clip", ask: bool = True,
+                      opts: dict | None = None) -> str | None:
+        """„Generuj napisy z głosu” (Voice to text): okno (zakres, model, język) → zadanie w tle (Whisper w procesie
+        roboczym) → napisy scenariusza w linii „Napisy – Głos” (jeden krok „Napisy z głosu”). Zwraca klucz zadania
+        kolejki ``self.stt`` albo None."""
+        from studio_hd.video import stt
+        if self.doc is None:
+            return None
+        eng = stt.engine()
+        if not eng.available():
+            self.status.emit(tr(eng.reason))
+            if ask and eng.reason == stt.NO_MODEL and QMessageBox.question(
+                    self, tr("Napisy z głosu"), tr(eng.reason) + ".\n\n" +
+                    tr("Otworzyć Ustawienia → Mowa i napisy?")) == QMessageBox.StandardButton.Yes:
+                self.open_settings("speech")
+            return None
+        opts = dict(opts or {})
+        if ask:
+            from studio_hd.ui.video.stt_dialog import SttDialog
+            self._pause()
+            dlg = SttDialog(self, clip_uid)
+            b = dlg.scope_btn.get(scope)
+            if b is not None and b.isEnabled():
+                b.setChecked(True)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return None
+            opts.update(dlg.options())
+        clips, span = self._stt_clips(clip_uid, opts.get("scope", scope))
+        return self.generate_captions([c.uid for c in clips], opts, span)
+
+    def generate_captions(self, clip_uids: list[str], opts: dict | None = None, span: tuple | None = None,
+                          seq: Sequence | None = None, auto: bool = False) -> str | None:
+        """Zadanie rozpoznawania dla klipów głosu (kolejka – po kolei, nie równolegle). ``auto`` – po nagraniu
+        komentarza: błędy tylko na pasku stanu."""
+        from studio_hd.ui.video import stt_jobs as STJ
+        from studio_hd.video import stt
+        from studio_hd.video import stt_models as SM
+        seq = seq or self.seq
+        if seq is None or self.project is None:
+            return None
+        opts = dict(opts or {})
+        items = []
+        for u in clip_uids:
+            _t, c = edit.find_clip(seq, u)
+            ref = self.project.media.get(c.media) if c is not None else None
+            if c is None or ref is None or ref.missing:
+                continue
+            items.append(stt.clip_item(c, ref, span))
+        if not items:
+            self.status.emit(tr("Brak klipów głosu do rozpoznania."))
+            return None
+        s = self.settings
+        model = opts.get("model") or STJ.stt_opt(s, "stt/model")
+        language = opts["language"] if "language" in opts else STJ.stt_opt(s, "stt/language")
+        output = opts.get("output") or ("en" if opts.get("task") == "translate" else "orig")
+        passes = []                              # etap 30: oryginał / angielski (Whisper translate) / oba
+        if output in ("orig", "both"):
+            passes.append({"task": "transcribe", "model": model})
+        if output in ("en", "both"):
+            passes.append({"task": "translate", "model": opts.get("translate_model") or model})
+        job = {"root": str(SM.root()), "model": passes[0]["model"], "device": STJ.stt_opt(s, "stt/device"),
+               "language": language, "task": passes[0]["task"], "passes": passes,
+               "words": STJ.stt_opt(s, "stt/words"),
+               "prompt": STJ.glossary_prompt(STJ.stt_opt(s, "stt/glossary")), "items": items}
+        key = self.stt.add(job, seq.name)
+        self._stt_pending[key] = {"seq": seq.uid, "clips": [it["id"] for it in items], "auto": auto,
+                                  "output": output, "language": language}
+        self.status.emit(tr("Rozpoznawanie mowy: klipy w kolejce – {n}").format(n=len(items)))
+        return key
+
+    def _stt_info(self, _key: str, d: dict) -> None:
+        if "warning" in d:
+            self.status.emit(str(d["warning"]))
+        elif d.get("status") == "loading":
+            where = tr("karta NVIDIA") if d.get("device") == "cuda" else tr("procesor")
+            self.status.emit(tr("Rozpoznawanie mowy: wczytywanie modelu ({where})…").format(where=where))
+
+    def _stt_done(self, key: str, res: dict) -> None:
+        """Wynik zadania → napisy (jeden krok „Napisy z głosu”; poprawione ręcznie zostają)."""
+        from studio_hd.ui.video import stt_jobs as STJ
+        from studio_hd.video import stt
+        p = self._stt_pending.pop(key, None)
+        if p is None:
+            return
+        if res.get("cancelled"):
+            self.status.emit(tr("Rozpoznawanie mowy anulowane."))
+            return
+        if res.get("error"):
+            msg = str(res["error"])
+            if p["auto"]:
+                self.status.emit(tr("Napisy z głosu – błąd:") + " " + msg)
+            else:
+                QMessageBox.warning(self, tr("Napisy z głosu"), msg)
+            return
+        STJ.record_bench(self.settings, res.get("done") or {})
+        seq = self._find_seq(p["seq"])
+        doc = self.docs.get(seq.uid) if seq is not None else None
+        if doc is None:
+            return
+        by_task = res.get("by_task") or {"transcribe": res.get("items") or {}}
+        output = p.get("output", "orig")
+        lang = str(p.get("language") or "")
+        anims = self.default_anims()
+
+        def fn():
+            out: list = []
+            for task in ("transcribe", "translate"):          # oryginał i tłumaczenie – jeden krok cofania
+                items = by_task.get(task) or {}
+                for uid in p["clips"]:
+                    _t, c = edit.find_clip(seq, uid)
+                    segs = items.get(uid)
+                    if c is None or segs is None:
+                        continue
+                    if task == "translate":
+                        out += stt.captions_from_segments(seq, c, segs, anims=anims, task="translate", lang="en",
+                                                          hidden=output == "both") or []
+                    else:
+                        out += stt.captions_from_segments(seq, c, segs, anims=anims, lang=lang) or []
+            return out
+        out = doc.edit(tr("Napisy z głosu"), fn) or []
+        self.dirty_changed.emit()
+        self.status.emit(tr("Napisy z głosu: {n}").format(n=len(out)))
+
+    # ================================================================ tłumaczenie napisów i .srt (etap 30)
+    def translate_captions(self, track_uid: str | None = None, run: bool = True):
+        """Okno „Tłumacz z AI” (czat z AI przez schowek). ``run=False`` – okno bez ``exec`` (testy)."""
+        if self.doc is None:
+            return None
+        if not SC.script_tracks(self.seq):
+            if run:
+                QMessageBox.information(self, tr("Tłumacz z AI"), tr(
+                    "Sekwencja nie ma napisów scenariusza. Utwórz je (T / G, Scenariusz, „Generuj napisy z głosu”) "
+                    "albo zaimportuj plik .srt."))
+            return None
+        from studio_hd.ui.video.translate_dialog import TranslateDialog
+        self._pause()
+        parent = self.script_window if self.script_window is not None and self.script_window.isVisible() else self
+        dlg = TranslateDialog(self, track_uid, parent)
+        if run:
+            dlg.exec()
+        return dlg
+
+    def create_translation(self, src_uid: str, lang: str, texts: dict[str, str]):
+        """Ścieżka tłumaczenia (jeden krok „Tłumaczenie napisów”) → (ścieżka, napisy) albo None."""
+        from studio_hd.video import translate as TL
+        if self.doc is None:
+            return None
+        src = self.doc.track(src_uid)
+        if src is None:
+            return None
+        res = self.doc.edit(tr("Tłumaczenie napisów"),
+                            lambda: TL.make_translation(self.seq, self.doc.pool, src, lang, texts))
+        if res is None:
+            return None
+        self.dirty_changed.emit()
+        self.status.emit(tr("Tłumaczenie napisów: ścieżka „{name}”, napisów: {n}").format(name=res[0].name,
+                                                                                           n=len(res[1])))
+        return res
+
+    def save_track_srt(self, track_uid: str, path: str | None = None) -> str | None:
+        """Jedna ścieżka napisów → .srt (nazwa z kodem języka: „Odcinek 12.en.srt”)."""
+        if self.doc is None:
+            return None
+        t = self.doc.track(track_uid)
+        if t is None:
+            return None
+        if path is None:
+            from studio_hd.ui.video.export_dialog import default_dir
+            code = SC.track_lang(t)
+            name = f"{self.seq.name}.{code}.srt" if code else f"{self.seq.name}.srt"
+            path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz napisy"),
+                                                  str(Path(default_dir(self.settings) or Path.home()) / name),
+                                                  tr("Napisy SubRip (*.srt)"))
+            if not path:
+                return None
+        Path(path).write_text(SC.to_srt(SC.track_entries(self.seq, t)), encoding="utf-8")
+        self.status.emit(tr("Zapisano: {path}").format(path=path))
+        return path
+
+    def import_srt(self, path: str | None = None, match: str | None = None, ask: bool = True):
+        """„Importuj napisy .srt…”: nowa ścieżka napisów scenariusza (styl „Narracja”, czasy od początku sekwencji,
+        jeden krok cofania). ``match`` – uid ścieżki źródłowej: tyle samo bloków → czasy, style i animacje źródła
+        (tłumaczenie zrobione poza programem z naszego .srt). Zwraca nową ścieżkę albo None."""
+        from studio_hd.video import translate as TL
+        if self.doc is None:
+            return None
+        self._pause()
+        if path is None:
+            from studio_hd.ui.video.export_dialog import default_dir
+            path, _ = QFileDialog.getOpenFileName(self, tr("Importuj napisy .srt"),
+                                                  str(default_dir(self.settings) or Path.home()),
+                                                  tr("Napisy SubRip (*.srt);;Wszystkie pliki (*)"))
+            if not path:
+                return None
+        try:
+            items = SC.parse_srt(SC.decode_srt(Path(path).read_bytes()))
+        except OSError as e:
+            if ask:
+                QMessageBox.warning(self, tr("Importuj napisy .srt"), str(e))
+            return None
+        if not items:
+            if ask:
+                QMessageBox.warning(self, tr("Importuj napisy .srt"), tr("Plik nie zawiera napisów SubRip."))
+            return None
+        lang = SC.lang_from_filename(Path(path).name)
+        seq = self.seq
+        if match is None and ask:
+            same = [t for t in SC.script_tracks(seq) if len(SC.track_entries(seq, t)) == len(items)]
+            if same:
+                from PySide6.QtWidgets import QInputDialog
+                opts = [tr("Czasy z pliku")] + [tr("Dopasuj do ścieżki „{name}” (czasy i styl źródła)").format(
+                    name=t.name) for t in same]
+                choice, ok = QInputDialog.getItem(self, tr("Importuj napisy .srt"), tr(
+                    "Plik ma tyle samo napisów ({n}) co ścieżka w projekcie. Skąd wziąć czasy?").format(n=len(items)),
+                    opts, 1, False)
+                if not ok:
+                    return None
+                if opts.index(choice) > 0:
+                    match = same[opts.index(choice) - 1].uid
+        src = self.doc.track(match) if match else None
+        if src is not None and len(SC.track_entries(seq, src)) == len(items):
+            res = self.doc.edit(tr("Importuj napisy .srt"),
+                                lambda: TL.match_import(seq, self.doc.pool, src, lang or "und", items))
+            track = res[0] if res else None
+        else:
+            anims = self.default_anims()
+            name = f"{SC.TRACK_NAME} ({SC.lang_tag(lang)})" if lang else f"{SC.TRACK_NAME} – import"
+            track = self.doc.edit(tr("Importuj napisy .srt"),
+                                  lambda: SC.import_srt(seq, items, name, lang, anims=anims))
+        if track is None:
+            return None
+        self.dirty_changed.emit()
+        self.status.emit(tr("Zaimportowano napisy: {n} (ścieżka „{name}”)").format(
+            n=sum(1 for c in track.clips if SC.is_script(c)), name=track.name))
+        return track
 
     def voice_tracks(self) -> set[str]:
         return {t.uid for t in self.seq.tracks_of("audio") if t.voice} if self.seq else set()

@@ -53,6 +53,9 @@ def ui_tables() -> dict[str, list[str]]:
     from studio_hd.video import cta as CTA
     from studio_hd.ui.video import cta_inspector as CI
     from studio_hd.ui.video import batch_export_dialog as BED
+    from studio_hd.ui.video import stt_dialog as STD, stt_jobs as STJ
+    from studio_hd.video import stt as STT
+    from studio_hd.video import translate as TL
     return {
         "TIPS (klucze)": list(T.TIPS),
         "TIPS (opisy)": list(T.TIPS.values()),
@@ -87,6 +90,10 @@ def ui_tables() -> dict[str, list[str]]:
         "cta": [t.label for t in CTA.TEMPLATES.values()] + [c[1] for c in CTA.CATEGORIES]
                + list(CTA.TEXT_KEYS.values())
                + [v for _k, v in CI.TOGGLES] + list(CI.LIKE_ICONS.values()),
+        "speech": [lab for _c, lab in STT.LANGUAGES] + list(STD.SCOPES.values()) + list(STD.OUTPUTS.values())
+                  + list(STJ.DEVICES.values()) + [c for c in SD.SpeechPage.COLS if c]
+                  + [STT.NO_MODEL, STT.NO_LIBRARY],                                   # etap 29
+        "translate": [n for _c, n in TL.LANGS] + [TL.PROMPT],                           # etap 30
     }
 
 

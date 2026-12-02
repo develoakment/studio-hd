@@ -2,7 +2,7 @@
 # Budowanie: python -m PyInstaller packaging/studio_hd.spec --noconfirm
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 PKG = ROOT / "studio_hd"
@@ -28,17 +28,27 @@ EXCLUDES = [
     "PySide6.QtTextToSpeech", "PySide6.QtWebSockets", "PySide6.QtHttpServer", "PySide6.QtSpatialAudio",
     "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets", "PySide6.QtNetworkAuth",
     "tkinter", "pytest", "pytestqt", "PyQt5", "PyQt6", "onnxruntime",
+    # huggingface_hub (wymagany przez faster_whisper) importuje hf_xet tylko przy pobieraniu z Hub – modele
+    # pobiera stt_models po HTTPS, więc hf_xet (ok. 9 MB z własnym OpenSSL) jest zbędny
+    "hf_xet",
 ]
 
 # PyAV: hook z pyinstaller-hooks-contrib zbiera submoduły Cython i biblioteki FFmpeg (av.libs, ok. 67 MB);
 # jawnie dopisujemy to, co ładowane leniwie (import av w funkcjach) – na wypadek starszego hooka.
 hiddenimports = ["PySide6.QtSvg", "PySide6.QtMultimedia", "fractions", "dataclasses", "uuid",
-                 *collect_submodules("av"), *collect_submodules("studio_hd")]
+                 *collect_submodules("av"), *collect_submodules("studio_hd"),
+                 *collect_submodules("ctranslate2"), *collect_submodules("faster_whisper")]
+
+# Rozpoznawanie mowy (etap 29): CTranslate2 ładuje ctranslate2.dll, libiomp5md.dll i cudnn64_9.dll (nakładka)
+# z folderu pakietu – trafiają do _internal/ctranslate2. Biblioteki CUDA (cuBLAS, cuDNN, ok. 1,5 GB) nie są
+# w instalatorze – to osobny „Pakiet przyspieszenia NVIDIA” pobierany w Ustawieniach.
+# faster_whisper/assets (Silero VAD, .onnx) pomijamy: vad_filter=False, własne VAD, onnxruntime wykluczony.
+binaries = collect_dynamic_libs("ctranslate2")
 
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     excludes=EXCLUDES,
