@@ -579,16 +579,18 @@ class AudioMixer:
     def ticks_per_sample(self) -> float:
         return TICKS_PER_SECOND / self.rate
 
-    def mix(self, seq: Sequence, start: int, n: int, solo: set[str] | None = None, clip: bool = True) -> np.ndarray:
+    def mix(self, seq: Sequence, start: int, n: int, solo: set[str] | None = None, clip: bool = True,
+            mute: set[str] | None = None) -> np.ndarray:
         """``n`` próbek od próbki ``start`` sekwencji (próbka 0 = początek osi). ``clip=False`` – bez obcinania do ±1
-        (eksport z normalizacją obcina dopiero po ograniczniku)."""
+        (eksport z normalizacją obcina dopiero po ograniczniku). ``mute`` – ścieżki wyciszone tylko w tym miksie
+        (podgląd w trakcie nagrywania głosu, etap 28)."""
         out = np.zeros((n, 2), np.float32)
         tracks = seq.tracks_of("audio")
         solo_set = set(solo or ()) | {t.uid for t in tracks if t.solo}
         levels: dict[str, tuple[float, float]] = {}
         duck = None
         for track in tracks:
-            if track.muted or (solo_set and track.uid not in solo_set):
+            if track.muted or (mute and track.uid in mute) or (solo_set and track.uid not in solo_set):
                 continue
             buf = self._track_mix(seq, track, start, n)
             if buf is None:

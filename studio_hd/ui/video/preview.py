@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QPainter
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QImage, QPainter
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMenu, QToolButton, QWidget
 
 from studio_hd.i18n import language, tr
@@ -32,6 +32,8 @@ class PreviewWidget(QWidget):
         self.image: QImage | None = None
         self.aspect = 16 / 9
         self.overlay = None                      # funkcja(painter) – uchwyty edycji klipów (PreviewEditor)
+        self.rec_badge: str | None = None        # etap 28: „● REC 0:12” w rogu kadru (nie trafia do eksportu)
+        self.countdown: int | None = None        # etap 28: odliczanie 3-2-1 przed nagraniem
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         _theme.notifier.changed.connect(self.update)
 
@@ -42,6 +44,46 @@ class PreviewWidget(QWidget):
     def set_image(self, img: QImage | None) -> None:
         self.image = img
         self.update()
+
+    def set_rec_badge(self, text: str | None) -> None:
+        if text != self.rec_badge:
+            self.rec_badge = text
+            self.update()
+
+    def set_countdown(self, n: int | None) -> None:
+        if n != self.countdown:
+            self.countdown = n
+            self.update()
+
+    def _paint_rec(self, p: QPainter, r: QRectF) -> None:
+        """Nagrywanie głosu: dioda REC w lewym górnym rogu kadru i duża cyfra odliczania."""
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if self.rec_badge:
+            f = QFont(self.font())
+            f.setBold(True)
+            f.setPixelSize(max(11, int(r.height() * 0.045)))
+            p.setFont(f)
+            tw = p.fontMetrics().horizontalAdvance(self.rec_badge) + 16
+            box = QRectF(r.left() + 10, r.top() + 10, tw, p.fontMetrics().height() + 8)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 170))
+            p.drawRoundedRect(box, 4, 4)
+            p.setPen(QColor("#ff4d4f"))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, self.rec_badge)
+        if self.countdown:
+            d = min(r.width(), r.height()) * 0.38
+            c = QRectF(r.center().x() - d / 2, r.center().y() - d / 2, d, d)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 160))
+            p.drawEllipse(c)
+            f = QFont(self.font())
+            f.setBold(True)
+            f.setPixelSize(max(16, int(d * 0.6)))
+            p.setFont(f)
+            p.setPen(QColor("white"))
+            p.drawText(c, Qt.AlignmentFlag.AlignCenter, str(self.countdown))
+        p.restore()
 
     def frame_rect(self) -> QRectF:
         w, h = self.width(), self.height()
@@ -59,6 +101,8 @@ class PreviewWidget(QWidget):
             p.drawImage(r, self.image)
         if self.overlay is not None:
             self.overlay(p)
+        if self.rec_badge or self.countdown:
+            self._paint_rec(p, r)
 
     def mouseDoubleClickEvent(self, _e):
         self.double_clicked.emit()
@@ -98,6 +142,7 @@ class TransportBar(QWidget):
     quality_changed = Signal(float)
     rate_changed = Signal(float)                 # etap 18: wybór z menu prędkości
     fullscreen = Signal()
+    record_toggled = Signal()                    # etap 28: ● nagraj głos / zatrzymaj
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -126,6 +171,13 @@ class TransportBar(QWidget):
         self.b_play.setIconSize(self.b_play.iconSize() * 1.3)
         self.b_fwd = btn("step_fwd", "Następna klatka", lambda: self.step.emit(1))
         self.b_end = btn("to_end", "Na koniec", self.go_end.emit)
+        self.b_rec = btn("record", "Nagraj głos", self.record_toggled.emit)      # etap 28
+        self.b_rec.setIcon(icon("record", "#ff4d4f"))
+        self.rec_label = QLabel("")
+        _theme.set_role(self.rec_label, "Warn")
+        self.rec_label.setVisible(False)
+        lay.addWidget(self.rec_label)
+        self.recording = False
         lay.addStretch(1)
         # etap 18: prędkość podglądu (Spacja / Odtwórz) – „1×” z menu RATES
         self.rate = 1.0
@@ -170,6 +222,16 @@ class TransportBar(QWidget):
         self.rate_actions[self.rate].setChecked(True)
         self._label_rates()
         _theme.set_role(self.b_rate, "RateBtn" if self.rate == 1.0 else "RateBtnOn")
+
+    def set_recording(self, on: bool, countdown: bool = False, text: str = "") -> None:
+        """● czerwony w spoczynku, ■ w trakcie nagrywania (i odliczania) z czasem obok."""
+        busy = on or countdown
+        if busy != self.recording:
+            self.recording = busy
+            self.b_rec.setIcon(icon("stop" if busy else "record", "#ff4d4f"))
+            set_tip(self.b_rec, "Zatrzymaj nagrywanie" if busy else "Nagraj głos")
+        self.rec_label.setText(("● " + text) if on and text else (tr("Odliczanie…") if countdown else ""))
+        self.rec_label.setVisible(busy)
 
     def set_playing(self, playing: bool) -> None:
         self.b_play.setIcon(icon("pause" if playing else "play"))

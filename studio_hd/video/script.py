@@ -110,7 +110,11 @@ def is_text(c: Clip) -> bool:
 
 
 def text_of(c: Clip) -> str:
-    d = E.single_text(c.props.get("element") or {})
+    return text_of_data(c.props.get("element") or {})
+
+
+def text_of_data(data: dict) -> str:
+    d = E.single_text(data or {})
     return str(d["props"].get("text", "")) if d else ""
 
 
@@ -161,10 +165,14 @@ def _name(text: str) -> str:
 
 def restyle(seq: Sequence, c: Clip, st: dict, text: str | None = None) -> None:
     """Napis ``c`` w stylu ``st`` (od nowa: wygląd i położenie ze stylu)."""
+    old_data = c.props.get("element") or {}
     text = text_of(c) if text is None else text
     data = make_element(seq, st, text)
     c.props["element"] = data
-    c.props["script"] = {"style": st["id"]}
+    old = c.props.get("script") if isinstance(c.props.get("script"), dict) else {}
+    c.props["script"] = {**old, "style": st["id"]}           # etap 28: „from” / „edited” zostają
+    if text != text_of_data(old_data):
+        mark_edited(c)
     c.props["rect"] = place(seq, st, data["w"], data["h"])
     c.name = _name(text)
 
@@ -190,8 +198,18 @@ def replace_element(seq: Sequence, pool: MediaPool | None, c: Clip, new: dict) -
 
 
 def set_text(seq: Sequence, pool: MediaPool | None, c: Clip, text: str) -> None:
+    if text != text_of(c):
+        mark_edited(c)
     replace_element(seq, pool, c, E.with_text(c.props.get("element") or {}, text=text))
     c.name = _name(text)
+
+
+def mark_edited(c: Clip) -> None:
+    """Etap 28: napis z rozpoznanej mowy (``props["script"]["from"]``) poprawiony ręcznie – ponowne „Voice to text”
+    go nie nadpisze."""
+    sc = c.props.get("script")
+    if isinstance(sc, dict) and sc.get("from"):
+        sc["edited"] = True
 
 
 def script_tracks(seq: Sequence) -> list[Track]:

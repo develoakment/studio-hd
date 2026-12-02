@@ -76,11 +76,11 @@ def _min_len(seq: Sequence) -> int:
 
 # ---------------------------------------------------------------- cięcie
 
-def split(seq: Sequence, t: int, uids=None) -> list[str]:
+def split(seq: Sequence, t: int, uids=None, linked: bool = True) -> list[str]:
     """Tnie klipy w czasie ``t`` (zaznaczone + połączone albo – gdy brak zaznaczenia – wszystkie pod głowicą
-    na odblokowanych ścieżkach). Zwraca uid nowych (prawych) części."""
+    na odblokowanych ścieżkach). Zwraca uid nowych (prawych) części. ``linked=False`` – tylko podane klipy."""
     t = snap_to_frame(t, seq.fps)
-    targets = with_linked(seq, uids) if uids else None
+    targets = with_linked(seq, uids, linked) if uids else None
     new_links: dict[str, str] = {}
     created: list[str] = []
     before = trans_pairs(seq)
@@ -1020,3 +1020,94 @@ def add_blur_background(seq: Sequence, uids, pool: MediaPool | None = None) -> l
         out.append(bg.uid)
     fix_transitions(seq)
     return out
+
+
+# ---------------------------------------------------------------- nagrywanie głosu (etap 28)
+
+VOICE_TRACK = "Głos"
+REC_MODES = ("new", "replace")
+
+
+def voice_tracks(seq: Sequence) -> list[Track]:
+    """Ścieżki z głosem (ikona mikrofonu), od góry."""
+    return [t for t in seq.audio_stack() if t.voice]
+
+
+def _voice_name(seq: Sequence) -> str:
+    used = {t.name for t in seq.tracks}
+    name, n = VOICE_TRACK, 2
+    while name in used:
+        name, n = f"{VOICE_TRACK} {n}", n + 1
+    return name
+
+
+def _new_voice_track(seq: Sequence) -> Track:
+    """Nowa ścieżka „Głos N” pod ostatnią ścieżką głosu (bez ścieżek głosu: pusta ścieżka dźwięku z nazwą
+    automatyczną zostaje przejęta, inaczej nowa na dole)."""
+    voices = voice_tracks(seq)
+    if voices:
+        t = seq.add_track("audio", _voice_name(seq), index=seq.tracks.index(voices[-1]) + 1)
+    else:
+        spare = next((t for t in reversed(seq.audio_stack())
+                      if not t.clips and not t.locked and not t.music and is_auto_name(t.name)), None)
+        if spare is not None:
+            spare.name = _voice_name(seq)
+            spare.voice = True
+            return spare
+        t = seq.add_track("audio", _voice_name(seq))
+    t.voice = True
+    return t
+
+
+def voice_track(seq: Sequence, start: int, end: int, mode: str = "new") -> Track:
+    """Ścieżka na nagranie głosu w [start, end).
+
+    ``"new"`` (duble nie niszczą poprzednich) – pierwsza odblokowana ścieżka głosu wolna w tym zakresie, inaczej nowa
+    „Głos N” pod ostatnią ścieżką głosu. ``"replace"`` – pierwsza odblokowana ścieżka głosu; klipy w zakresie
+    przycięte / podzielone (bez rozsuwania, bez ruszania połączonych klipów obrazu)."""
+    voices = [t for t in voice_tracks(seq) if not t.locked]
+    if mode == "replace" and voices:
+        t = voices[0]
+        for x in (start, end):
+            hit = [c.uid for c in t.clips if c.start < x < c.end]
+            if hit:
+                split(seq, x, hit, linked=False)
+        inside = [c.uid for c in t.clips if c.start >= start and c.end <= end]
+        if inside:
+            delete(seq, inside, ripple=False, linked=False)
+        return t
+    for t in voices:
+        if not t.overlaps(start, end):
+            return t
+    return _new_voice_track(seq)
+
+
+def take_span(seq: Sequence, ref, start: int) -> tuple[int, int] | None:
+    """Zakres osi ``(początek, koniec)``, który zajmie klip nagrania z ``place_take`` (wyrównany do klatek) – ten sam
+    zakres czyści tryb „Nadpisz fragment” w ``voice_track``. None – nagranie w całości przed zerem."""
+    full = s_to_ticks(ref.info.duration)
+    at = snap_to_frame(max(0, start), seq.fps)
+    if at < start:                                   # wyrównanie w dół – klip zaczynałby się przed głosem
+        at = snap_to_frame(at + int(round(frame_ticks(seq.fps))), seq.fps)
+    src_in = max(0, at - start)
+    if src_in >= full:
+        return None
+    dur = snap_to_frame(full - src_in, seq.fps)
+    return (at, at + dur) if dur > 0 else None
+
+
+def place_take(seq: Sequence, ref, start: int, track: Track, name: str = "") -> Clip | None:
+    """Klip nagrania (plik ``ref`` od początku) od chwili osi ``start`` (ticki, niewyrównane) na ``track``.
+
+    Początek wyrównany do klatki, a ``src_in`` przesunięty o resztę – głos zostaje dokładnie tam, gdzie padł (nie
+    „pływa” o pół klatki). Początek przed 0 – obcięty. Bez ``link`` (nagranie nie jest połączone z obrazem)."""
+    span = take_span(seq, ref, start)
+    if span is None:
+        return None
+    at, end = span
+    src_in = max(0, at - start)
+    dur = end - at
+    pos = ref.info.audio[0].position if ref.info.audio else 0
+    c = Clip(new_uid(), ref.uid, at, src_in, src_in + dur, f"audio:{pos}", "", name or ref.display_name)
+    track.clips.append(c)
+    return c

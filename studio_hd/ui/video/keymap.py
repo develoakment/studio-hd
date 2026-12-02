@@ -59,6 +59,7 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "save_frame": ("Zapisz klatkę jako PNG…", "Ctrl+Alt+S", "Ctrl+Alt+S"),
     "frame_to_thumb": ("Wyślij klatkę do miniatury", "Ctrl+Alt+T", "Ctrl+Alt+T"),
     "export_voice": ("Eksportuj głos (WAV / MP3)…", "", ""),
+    "record_voice": ("Nagraj głos", "Ctrl+Shift+R", "Ctrl+Shift+R"),          # etap 28 (● w pasku transportu)
     "add_text": ("Dodaj napis", "Ctrl+T", "Ctrl+T"),
     "script_line1": ("Napis scenariusza – 1. styl", "T", "T"),
     "script_line2": ("Napis scenariusza – 2. styl", "G", "G"),

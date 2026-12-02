@@ -312,6 +312,7 @@ class VideoWorkspace(QWidget):
         self.transport.rate_changed.connect(self.set_play_rate)
         self.transport.set_rate(play_rate(self.settings))
         self.transport.fullscreen.connect(self.toggle_fullscreen)
+        self.transport.record_toggled.connect(self.toggle_record)          # etap 28: ● nagraj głos
         pl.addWidget(self.preview, 1)
         pl.addWidget(self.transport)
         self.inspector = ClipInspector(self)
@@ -348,7 +349,11 @@ class VideoWorkspace(QWidget):
         self.social = CtaPanel(self.cta_spec, self.settings)     # animacje Subskrybuj / Like / Dzwonek
         self.social.cta_chosen.connect(lambda tid, plat: self.add_cta(tid, plat))
         self.social.schedule_requested.connect(self.social_schedule_dialog)
-        self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers, self.social)
+        from studio_hd.ui.video.voice_panel import VoicePanel, VoiceRecording
+        self.voice = VoiceRecording(self)                 # etap 28: nagrywanie głosu (stan) + zakładka „Głos”
+        self.voice_panel = VoicePanel(self.voice)
+        self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers, self.social,
+                                         voice=self.voice_panel)
         self.library.status.connect(self.status)
         self.library.layouts.chosen.connect(lambda k: self.make_vertical(k))
         self.library.layouts.facecam_requested.connect(lambda: self.edit_facecam())
@@ -555,6 +560,7 @@ class VideoWorkspace(QWidget):
         V("save_frame", self.save_frame, "image")
         V("frame_to_thumb", self.frame_to_thumbnail, "image")
         V("export_voice", self.export_voice, "mic")
+        V("record_voice", self.toggle_record, "record")
         V("add_text", self.add_text, "text")
         V("script_line1", lambda: None if self._text_focus() else self.add_script_line(0), "text")
         V("script_line2", lambda: None if self._text_focus() else self.add_script_line(1), "text")
@@ -661,7 +667,9 @@ class VideoWorkspace(QWidget):
         sub(m, "Klip", "scissors", ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "nudge_left",
                                     "nudge_right", "toggle_clip", "select_all", None, "properties"))
         sub(m, "Efekty", "freeze", ("freeze", "reverse", "zoom_region", "add_transition", "blur_bg"))
-        sub(m, "Dźwięk", "volume_off", ("mute_clip", "normalize_clip", "sync_audio", None, "unlink", "link"))
+        snd = sub(m, "Dźwięk", "volume_off", ("record_voice", None, "mute_clip", "normalize_clip", "sync_audio", None,
+                                              "unlink", "link"))
+        snd.addAction(icon("mic"), tr("Panel nagrywania głosu"), lambda: self.show_library("voice"))
         sub(m, "Shorts", "phone", ("vertical", "short_from_range", "batch_shorts"))
         sub(m, "Znaczniki i zakres", "flag", ("marker", "next_marker", "prev_marker", None, "highlight",
                                               "save_highlight", None, "mark_in", "mark_out", "clear_in", "clear_out",
@@ -732,7 +740,7 @@ class VideoWorkspace(QWidget):
                     "nudge_left", "nudge_right"):
             m.addAction(A[aid])
         m.addSeparator()
-        for aid in ("mute_clip", "normalize_clip", "unlink", "link"):
+        for aid in ("record_voice", "mute_clip", "normalize_clip", "unlink", "link"):
             m.addAction(A[aid])
         m.addSeparator()
         for aid in ("chapter", "chapters", None, "nest", "unnest", "open_nested", "parent_seq", None, "properties",
@@ -773,6 +781,7 @@ class VideoWorkspace(QWidget):
 
     # ================================================================ projekt i sekwencje
     def set_project(self, project, undo_group=None) -> None:
+        self.voice.close()                               # nagrywanie / test mikrofonu poprzedniego projektu
         if self.player is not None:
             self.player.close()
             self.player = None
@@ -803,6 +812,7 @@ class VideoWorkspace(QWidget):
         self.player.audio_available.connect(
             lambda ok: None if ok else self.status.emit(tr("Brak urządzenia audio – odtwarzanie bez dźwięku.")))
         self.player.playing_changed.connect(lambda on: self.meter_timer.start() if on else None)
+        self.player.playing_changed.connect(lambda on: None if on else self.voice.on_paused())   # etap 28
         if not project.sequences:
             seq = Sequence.create(tr("Sekwencja 1"))
             project.sequences.append(seq)
@@ -902,8 +912,23 @@ class VideoWorkspace(QWidget):
 
     def _tab_activated(self, uid: str) -> None:
         if self.seq is None or uid != self.seq.uid:
+            if not self._may_leave():
+                self._fill_tabs()
+                return
             self._pause()
             self.set_current(uid)
+
+    def _may_leave(self) -> bool:
+        """Etap 28: zmiana sekwencji w trakcie nagrywania głosu – pytanie; tak = komentarz wstawiony do bieżącej."""
+        if not self.voice.busy:
+            return True
+        if self.voice.state == "countdown":
+            self.voice.cancel_countdown()
+            return True
+        if not self.voice.confirm_stop():
+            return False
+        self.voice.finish()
+        return True
 
     def _tabs_moved(self, uids: list) -> None:
         if self.project:
@@ -1050,6 +1075,9 @@ class VideoWorkspace(QWidget):
         Widok poprzedniej zakładki (głowica, powiększenie, przewinięcie, zaznaczenie) zostaje zapamiętany."""
         seq = self._seq_of(x)
         if seq is None or seq.uid not in self.docs:
+            return
+        if self.voice.busy and (self.seq is None or seq.uid != self.seq.uid) and not self._may_leave():
+            self._fill_tabs()
             return
         old = self.seq
         if old is not None and old.uid in self.docs:     # też bieżąca – ponowny wybór nie cofa widoku
@@ -1201,6 +1229,7 @@ class VideoWorkspace(QWidget):
         return n
 
     def close(self) -> bool:
+        self.voice.close()
         self.denoise.stop()
         self.proxies.stop()
         self.hwjob.stop()
@@ -2699,6 +2728,15 @@ class VideoWorkspace(QWidget):
                     m.addAction(icon("film"), tr("Plik podglądowy: tworzenie…")).setEnabled(False)
                 else:
                     m.addAction(icon("film"), tr("Utwórz plik podglądowy"), lambda: self.make_proxy(ref))
+            if c is not None and _tr is not None and _tr.voice and c.audio_track is not None:
+                m.addSeparator()                         # etap 28: Voice to text (silnik – etap 29)
+                from studio_hd.video import stt
+                avail = stt.engine().available()
+                a = m.addAction(icon("text"), tr("Generuj napisy z głosu…"), lambda u=c.uid: self.voice_to_text(u))
+                a.setEnabled(avail)
+                set_tip(a, "Generuj napisy z głosu" if avail else
+                        "Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem.")
+                m.setToolTipsVisible(True)
             if ref is not None and not ref.missing:
                 from studio_hd.ui.asset_browser import reveal_in_explorer
                 m.addSeparator()
@@ -2789,6 +2827,7 @@ class VideoWorkspace(QWidget):
         self.proxies.evaluate()
         proxy.cleanup(proxy.limit_bytes(proxy_limit_gb(self.settings)), self.proxies.in_use())
         self.social.refresh()                    # miniatury animacji z nowym profilem (Ustawienia → Social media)
+        self.voice_panel.load()                  # etap 28: mikrofon i opcje nagrywania
 
     def clear_proxy_cache(self) -> tuple[int, int]:
         """„Wyczyść cache”: odpina proxy, zamyka czytniki podglądu (Windows blokuje otwarte pliki), usuwa pliki."""
@@ -3512,6 +3551,111 @@ class VideoWorkspace(QWidget):
             self.status.emit(tr("Nie udało się dodać klatki do biblioteki."))
             return
         self.frame_to_graphics.emit(aid)
+
+    # ================================================================ nagrywanie głosu (etap 28)
+    def toggle_record(self) -> None:
+        """● w pasku transportu / Ctrl+Shift+R: start (przy lecącym filmie – od razu), drugi raz – koniec."""
+        if self.voice.state == "idle" and self._text_focus():
+            return
+        self.voice.toggle()
+
+    def insert_take(self, take, mode: str = "new", normalize: bool = True, start: int | None = None,
+                    seq: Sequence | None = None) -> list:
+        """Nagranie na oś: plik do mediów projektu, klip na ścieżce głosu (``edit.voice_track`` – nowa „Głos N”
+        przy dublu albo nadpisanie), opcjonalnie ``gain_norm`` z pomiaru LUFS rejestratora – jeden krok „Nagraj
+        głos”. Plik zostaje na dysku także po cofnięciu. Potem kopia do biblioteki (kategoria „Projekt”)."""
+        seq = seq or self.seq
+        doc = self.docs.get(seq.uid) if seq is not None else None
+        if doc is None or self.project is None:
+            return []
+        try:
+            ref = self.project.media.add(take.path)
+        except (MediaError, OSError) as e:
+            self.status.emit(tr("Nie udało się dodać nagrania:") + f" {e}")
+            return []
+        if not ref.name:
+            ref.name = Path(take.path).stem
+        self.project.mark_structure_dirty()
+        t0 = take.start if start is None else start
+        gain = AFX.norm_gain_db(take.lufs) if normalize else 0.0
+
+        def fn():
+            span = edit.take_span(seq, ref, t0)
+            if span is None:
+                return []
+            t = edit.voice_track(seq, span[0], span[1], mode)
+            c = edit.place_take(seq, ref, t0, t, ref.name)
+            if c is None:
+                return []
+            if abs(gain) >= 0.05:
+                c.props["gain_norm"] = round(gain, 2)
+            return [c]
+        clips = doc.edit(tr("Nagraj głos"), fn) or []
+        if clips and seq is self.seq:
+            self.timeline.select([c.uid for c in clips])
+        self.dirty_changed.emit()
+        QTimer.singleShot(0, lambda p=take.path: self._library_take(p))
+        return clips
+
+    def _library_take(self, path: str) -> None:
+        if self.lib is None or not Path(path).is_file():
+            return
+        try:
+            self.lib.import_file(path, kind="audio", tags=["nagranie głosu"])
+        except Exception:  # noqa: BLE001 – biblioteka to dodatek; klip już jest na osi
+            return
+        self.library.schedule_refresh()
+
+    def voice_to_text(self, clip_uid: str) -> list:
+        """„Generuj napisy z głosu” (Voice to text): silnik rozpoznawania → napisy scenariusza w nowej linii
+        „Napisy – Głos” (jeden krok „Napisy z głosu”). Dziś silnika nie ma – komunikat i nic."""
+        from studio_hd.video import stt
+        eng = stt.engine()
+        if self.doc is None:
+            return []
+        if not eng.available():
+            self.status.emit(tr(eng.reason) + " – " +
+                             tr("Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem."))
+            return []
+        _t, c = edit.find_clip(self.seq, clip_uid)
+        ref = self.project.media.get(c.media) if c is not None else None
+        if c is None or ref is None or ref.missing:
+            return []
+        self._pause()
+        from studio_hd.ui.video.export_dialog import ExportRunner
+        pd = QProgressDialog(tr("Rozpoznawanie mowy…"), tr("Anuluj"), 0, 1000, self)
+        pd.setWindowTitle(tr("Napisy z głosu"))
+        pd.setWindowModality(Qt.WindowModality.WindowModal)
+        pd.setMinimumDuration(400)
+        runner = ExportRunner(self)
+        result: dict = {}
+
+        def job(progress, cancel):
+            return eng.transcribe(ref.path, c.audio_track or 0, None, "transcribe",
+                                  lambda d, n: progress(int(1000 * d / max(1, n)), 1000, 0.0, 0.0), cancel)
+        runner.progress.connect(lambda f, n, _e, _s: pd.setValue(int(1000 * f / max(1, n))))
+        runner.finished.connect(lambda r: result.update(values=r))
+        runner.failed.connect(lambda m: result.update(error=m))
+        runner.cancelled.connect(lambda: result.update(cancelled=True))
+        pd.canceled.connect(runner.cancel_event.set)
+        runner.start(job)
+        while runner.running:
+            QApplication.processEvents()
+            runner.thread.join(0.02)
+        QApplication.processEvents()
+        pd.reset()
+        pd.deleteLater()
+        runner.deleteLater()
+        segs = result.get("values")
+        if "error" in result:
+            QMessageBox.warning(self, tr("Napisy z głosu"), result["error"])
+            return []
+        if not segs:
+            return []
+        out = self.doc.edit(tr("Napisy z głosu"),
+                            lambda: stt.captions_from_segments(self.seq, c, segs, anims=self.default_anims())) or []
+        self.status.emit(tr("Napisy z głosu: {n}").format(n=len(out)))
+        return out
 
     def voice_tracks(self) -> set[str]:
         return {t.uid for t in self.seq.tracks_of("audio") if t.voice} if self.seq else set()

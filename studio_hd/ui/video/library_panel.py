@@ -33,7 +33,8 @@ COLLAPSE_W = 520                       # węższy panel – kategorie zwijają s
 # (klucz, etykieta, ikona) – kolejność jak w Filmorze
 TABS = [("media", "Media", "film"), ("audio", "Audio", "music"), ("titles", "Tytuły", "text"),
         ("transitions", "Przejścia", "magic"), ("effects", "Efekty", "sparkles"), ("elements", "Elementy", "shape"),
-        ("social", "Social", "heart"), ("layouts", "Układy", "phone"), ("markers", "Znaczniki", "flag")]
+        ("social", "Social", "heart"), ("layouts", "Układy", "phone"), ("markers", "Znaczniki", "flag"),
+        ("voice", "Głos", "mic")]                                            # etap 28: nagrywanie głosu
 
 TAB_KINDS = {"media": ("video", "image", "background"), "audio": ("music", "sfx", "audio"),
              "elements": ("element", "icon", "cutout", "textstyle")}
@@ -850,7 +851,7 @@ class VideoLibraryPanel(QWidget):
     remove_bg_requested = Signal(int)
     status = Signal(str)
 
-    def __init__(self, ws, titles, transitions, effects, markers, social=None, parent=None):
+    def __init__(self, ws, titles, transitions, effects, markers, social=None, parent=None, voice=None):
         super().__init__(parent)
         self.ws = ws
         self.setObjectName("LibraryPanel")
@@ -873,7 +874,7 @@ class VideoLibraryPanel(QWidget):
             social = CtaPanel()
         self.social = social
         contents = {"titles": titles, "transitions": transitions, "effects": effects, "layouts": self.layouts,
-                    "social": social}
+                    "social": social, "voice": voice if voice is not None else QWidget()}
         for key, label, ic in TABS:
             b = QToolButton()
             b.setObjectName("LibraryTab")
@@ -898,6 +899,8 @@ class VideoLibraryPanel(QWidget):
                 page.set_categories(view.categories())
             elif key == "markers":
                 page = markers
+            elif key == "voice":                     # etap 28: panel nagrywania – bez kategorii i wyszukiwania
+                page = contents["voice"]
             else:
                 page = LibraryPage(key, contents[key])
             self.pages[key] = page

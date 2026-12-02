@@ -132,6 +132,7 @@ def run(out_dir: str | Path, encoders: list[str] | None = None) -> dict:
             raise SelftestError(f"{tag}: koder nie działa ({res.fallback}), eksport przez {res.encoder}")
         report["exports"].append({"encoder": res.encoder, "frames": frames, "size": res.size})
     report["audio_out"] = check_audio_output()
+    report["audio_in"] = check_audio_input()             # etap 28: nagrywanie głosu (QAudioSource)
     # zapis i odczyt projektu z sekwencją
     path = project.save(str(out / "selftest_video.shd"))
     back = Project.load(path)
@@ -173,6 +174,39 @@ def check_audio_output(seconds: float = 0.3) -> str:
     if played <= 0 or err.name not in ("NoError", "UnderrunError"):
         raise SelftestError(f"Wyjście dźwięku nie odtwarza: {err}, {played} µs")
     return f"OK {dev.description()}"
+
+
+def check_audio_input(seconds: float = 0.5) -> str:
+    """Wejście dźwięku Qt (QAudioSource – nagrywanie głosu, etap 28): lista mikrofonów i 0,5 s nagrania
+    z domyślnego. Sprawdza, że build bez wtyczki ffmpegmediaplugin nadal nagrywa. Brak mikrofonu to nie błąd."""
+    import os
+    import time
+    if os.environ.get("STUDIOHD_NO_AUDIO"):
+        return "pominięte (STUDIOHD_NO_AUDIO)"
+    from PySide6.QtCore import QCoreApplication
+    from studio_hd.video import recorder as R
+    devs = R.input_devices()
+    if not devs:
+        return "brak mikrofonu"
+    try:
+        src = R.QtSource(None)
+    except OSError as e:
+        raise SelftestError(f"Wejście dźwięku nie działa: {e}") from None
+    got = 0
+    end = time.perf_counter() + seconds
+    limit = end + 3.0
+    try:
+        while time.perf_counter() < (end if got else limit):
+            QCoreApplication.processEvents()
+            x = src.read()
+            got += 0 if x is None else len(x)
+            time.sleep(0.01)
+    finally:
+        name = src.device_name
+        src.close()
+    if got <= 0:
+        raise SelftestError(f"Mikrofon nie zwraca próbek ({name})")
+    return f"OK {name}, {len(devs)} wejść, {got / R.RATE:.2f} s"
 
 
 def _ffmpeg_version() -> str:
