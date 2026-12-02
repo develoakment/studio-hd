@@ -1254,6 +1254,8 @@ class VideoWorkspace(QWidget):
         self.meter_timer.stop()
         if self._fullscreen is not None:
             self._fullscreen.close()
+        if self.script_window is not None:            # samodzielne okno – bez tego trzymałoby program przy życiu
+            self.script_window.close()
         if self.player is not None:
             self.player.close()
             self.player = None
