@@ -49,6 +49,22 @@ def work_dir() -> Path:
     return sub_dir("work")
 
 
+def local_root() -> Path:
+    """Katalog danych **lokalnych** (``%LOCALAPPDATA%\\StudioHD``) – na duże pliki, które nie mają wędrować z profilem
+    Roaming (modele rozpoznawania mowy, etap 29). ``STUDIOHD_DATA`` (testy) – podkatalog ``local`` danych."""
+    override = os.environ.get("STUDIOHD_DATA")
+    if override:
+        return Path(override) / "local"
+    base = os.environ.get("LOCALAPPDATA")
+    return (Path(base) if base else Path.home() / ".local" / "share") / "StudioHD"
+
+
+def models_dir(override: str = "") -> Path:
+    """Folder modeli rozpoznawania mowy (``…\\StudioHD\\models``); ``override`` – ustawienie ``stt/models_dir``.
+    Bez tworzenia – tworzy go pobieranie."""
+    return Path(override) if override else local_root() / "models"
+
+
 def media_cache_dir() -> Path:
     """Cache trybu Wideo: miniatury klatek, paski podglądu, fale dźwięku (klucz = sygnatura pliku)."""
     return sub_dir("cache/media")

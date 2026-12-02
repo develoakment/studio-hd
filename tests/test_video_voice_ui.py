@@ -272,17 +272,20 @@ def test_voice_to_text_menu_and_fake_engine(qapp, tmp_path, clip6, mic):
     def v2t_action():
         m = ws.build_context_menu(c.uid, t.uid, c.start)
         return next(a for a in m.actions() if a.text() == "Generuj napisy z głosu…")
-    assert not v2t_action().isEnabled()                               # „wkrótce” (etap 29)
-    assert ws.voice_to_text(c.uid) == []                              # brak silnika – tylko komunikat
+    assert v2t_action().isEnabled()                                   # etap 29: bez modelu – okno z „Pobierz…”
+    assert ws.voice_to_text(c.uid, ask=False) is None                 # brak silnika – tylko komunikat
     eng = _FakeEngine()
     stt.set_engine(eng)
+    ws.stt.in_process = True
     try:
-        assert v2t_action().isEnabled()
         n0 = ws.doc.undo_stack.count()
-        out = ws.voice_to_text(c.uid)
+        assert ws.voice_to_text(c.uid, ask=False)
+        assert ws.stt.wait(20)
+        out = [x for tt in ws.seq.visual_stack() for x in tt.clips if (x.props.get("script") or {}).get("from")]
         assert len(out) == 1 and SC.text_of(out[0]) == "Cześć!" and out[0].start == c.start
         assert edit.find_clip(ws.seq, out[0].uid)[0].name == "Napisy – Głos"
         assert ws.doc.undo_stack.count() == n0 + 1 and eng.calls[0][2] == "transcribe"
+        assert isinstance(eng.calls[0][0], stt.Audio) and eng.calls[0][0].rate == 16000
     finally:
         stt.set_engine(None)
     ws.close()

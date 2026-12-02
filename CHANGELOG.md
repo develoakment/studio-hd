@@ -2,6 +2,32 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.9 – (w przygotowaniu)
+
+- **Napisy z głosu – rozpoznawanie mowy offline** (Tryb Wideo, Whisper): prawy klik na klipie głosu → **„Generuj
+  napisy z głosu…”**, menu nagłówka ścieżki głosu albo przycisk w zakładce **„Głos”**. Zakres: ten klip, cała ścieżka
+  głosu albo zakres I/O; okno pokazuje model, język nagrania i szacowany czas. Napisy trafiają na ścieżkę
+  **„Napisy – Głos”** nad obrazem (styl „Narracja”), długie zdania są dzielone **dokładnie między słowami**, a całe
+  generowanie to jeden krok **Ctrl+Z**. Ponowne generowanie zastępuje tylko napisy, których nie poprawiałeś ręcznie.
+- **Działa na tym komputerze, bez internetu i bez opłat** – rozpoznawanie biegnie w osobnym procesie (program się nie
+  zacina, a „Anuluj” przerywa od razu), kolejne klipy czekają w kolejce z paskiem postępu w zakładce „Głos”.
+  Opcja **„Twórz napisy po nagraniu komentarza”** rozpoznaje każde nowe nagranie w tle.
+- **Ustawienia → „Mowa i napisy”**: lista modeli (tiny, base, small, medium, large-v3 turbo, large-v3) z rozmiarem,
+  jakością polskiego i szybkością; **pobieranie z wznawianiem** po przerwaniu i sprawdzaniem sumy SHA-256, usuwanie,
+  zajęte miejsce i **zmiana folderu** (domyślnie `%LOCALAPPDATA%\StudioHD\models`, pliki przenoszone od razu).
+  Model domyślny: **large-v3 turbo** z kartą NVIDIA, **small** na procesorze.
+- **Pakiet przyspieszenia NVIDIA** (opcjonalny, 1,2 GB pobierania): biblioteki cuBLAS i cuDNN z oficjalnych pakietów
+  NVIDIA. Na RTX 5060 Ti 10 min mowy rozpoznaje się w ok. 30 s (model turbo), na procesorze ok. 1,5 min (model small).
+  Błąd karty graficznej → program sam przechodzi na procesor.
+- **Słownik**: nazwy gier, postaci i nicki po przecinku – model zapisze je poprawnie („Shadowheart” zamiast
+  „Shadow of Art”). Język nagrania (domyślnie polski albo „Wykryj automatycznie”) i dzielenie po słowach – wspólne
+  dla wszystkich projektów.
+- **Mniej zmyślonych napisów**: własne wykrywanie mowy dopasowane do głośności nagrania (ciche komentarze z OBS),
+  odrzucanie typowych „halucynacji” Whispera na ciszy i dźwiękach gry („Dzięki za oglądanie!”, „Napisy stworzone
+  przez społeczność…”) oraz powtórzeń.
+- Selftest sprawdza silnik rozpoznawania mowy (CTranslate2, liczba kart CUDA, proces rozpoznawania, a gdy jest
+  zainstalowany – prawdziwy model). Instalator urósł o ok. 20 MB (silnik CTranslate2); modele nie są w instalatorze.
+
 ## 2.2.8 – 2026-12-02
 
 - **Nagrywanie komentarza z mikrofonu** (Tryb Wideo): przycisk **●** pod podglądem, **Ctrl+Shift+R** (oba schematy

@@ -61,6 +61,38 @@ systemu Windows zainstalowanych na komputerze – nie są dołączane do program
 Instalator nie zawiera backendu FFmpeg z Qt Multimedia ani programowego OpenGL (`opengl32sw.dll`) – program ich nie
 używa (patrz `packaging/studio_hd.spec`).
 
+## Rozpoznawanie mowy (Studio-HD 2.2.9)
+
+| Komponent | Wersja (testowana) | Licencja | Źródło |
+|---|---|---|---|
+| faster-whisper | 1.2.1 | MIT | https://github.com/SYSTRAN/faster-whisper |
+| CTranslate2 (`ctranslate2.dll`, moduł `_ext`) | 4.9.1 | MIT | https://github.com/OpenNMT/CTranslate2 |
+| Intel OpenMP (`libiomp5md.dll`, z wheela CTranslate2) | – | Intel Simplified Software License | https://www.intel.com/content/www/us/en/developer/articles/license/onemkl-license-faq.html |
+| NVIDIA cuDNN – nakładka `cudnn64_9.dll` (z wheela CTranslate2, bez reszty cuDNN) | 9.x | NVIDIA cuDNN Software License Agreement (redystrybucja dozwolona) | https://docs.nvidia.com/deeplearning/cudnn/latest/reference/eula.html |
+| Hugging Face Tokenizers | 0.23 | Apache-2.0 | https://github.com/huggingface/tokenizers |
+| huggingface_hub (wymagany przez faster-whisper; program nie pobiera nim plików) | 2.5 | Apache-2.0 | https://github.com/huggingface/huggingface_hub |
+| tqdm | 4.70 | MPL-2.0 AND MIT | https://github.com/tqdm/tqdm |
+| httpx2, httpcore2 | 2.17 | BSD-3-Clause | https://github.com/encode/httpx |
+| anyio, h11, filelock, PyYAML | – | MIT | PyPI |
+| fsspec, idna, click | – | BSD-3-Clause | PyPI |
+| packaging | – | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging |
+| typing_extensions | – | PSF-2.0 | https://github.com/python/typing_extensions |
+
+**Modele Whisper nie są w instalatorze** – użytkownik pobiera je w Ustawieniach → Mowa i napisy z Hugging Face
+(adresy przypięte do commita, sumy SHA-256 w `studio_hd/resources/stt/models.json`) do
+`%LOCALAPPDATA%\StudioHD\models`. Wagi Whisper (OpenAI) są na licencji **MIT**
+(https://github.com/openai/whisper/blob/main/LICENSE); konwersje do formatu CTranslate2:
+`Systran/faster-whisper-*` (MIT) i `dropbox-dash/faster-whisper-large-v3-turbo` (MIT).
+
+**Pakiet przyspieszenia NVIDIA** (opcjonalny, ok. 1,2 GB pobierania) też nie jest w instalatorze: program pobiera
+z PyPI oficjalne wheele NVIDIA `nvidia-cublas-cu12` 12.9.2.10 i `nvidia-cudnn-cu12` 9.10.2.21 (sumy SHA-256
+w manifeście) i wypakowuje z nich biblioteki DLL wraz z plikami licencji (`LICENSE-*.txt` w folderze pakietu).
+Biblioteki te są objęte licencjami NVIDIA (CUDA Toolkit EULA, cuDNN SLA), nie GPL – Studio-HD tylko je ładuje
+(`os.add_dll_directory`), jak sterowniki systemowe, i nie rozpowszechnia ich.
+
+Instalator nie zawiera `faster_whisper/assets` (model Silero VAD) ani `onnxruntime` – program wykrywa mowę własnym
+algorytmem (`studio_hd/video/stt.py`), ani `hf_xet`.
+
 ## Czcionki
 
 Instalator nie zawiera czcionek – program używa czcionek zainstalowanych w systemie. Folder

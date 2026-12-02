@@ -5,6 +5,7 @@ Wymaga działającej ``QApplication`` (napis rysuje Qt).
 """
 from __future__ import annotations
 
+import os
 from fractions import Fraction
 from pathlib import Path
 
@@ -133,6 +134,7 @@ def run(out_dir: str | Path, encoders: list[str] | None = None) -> dict:
         report["exports"].append({"encoder": res.encoder, "frames": frames, "size": res.size})
     report["audio_out"] = check_audio_output()
     report["audio_in"] = check_audio_input()             # etap 28: nagrywanie głosu (QAudioSource)
+    report["stt"] = check_stt(out, sample)               # etap 29: rozpoznawanie mowy (CTranslate2 w paczce)
     # zapis i odczyt projektu z sekwencją
     path = project.save(str(out / "selftest_video.shd"))
     back = Project.load(path)
@@ -207,6 +209,53 @@ def check_audio_input(seconds: float = 0.5) -> str:
     if got <= 0:
         raise SelftestError(f"Mikrofon nie zwraca próbek ({name})")
     return f"OK {name}, {len(devs)} wejść, {got / R.RATE:.2f} s"
+
+
+def check_stt(out_dir: Path, sample: Path) -> dict:
+    """Rozpoznawanie mowy (etap 29): import ``ctranslate2`` + ``faster_whisper`` w paczce, liczba kart CUDA, proces
+    roboczy ``--stt-worker`` (atrapa silnika – sprawdza wejście procesu i protokół), a gdy jest model
+    (``STUDIOHD_STT_MODELS`` albo folder modeli) – prawdziwe rozpoznawanie 3 s próbki (ton = pusty wynik bez błędu)."""
+    import json
+    import subprocess
+    from studio_hd.video import stt_models as SM
+    from studio_hd.video import stt_worker as SW
+    try:
+        import ctranslate2
+        import faster_whisper
+    except Exception as e:  # noqa: BLE001
+        raise SelftestError(f"Brak silnika rozpoznawania mowy w paczce: {e}") from None
+    rep: dict = {"ctranslate2": ctranslate2.__version__, "faster_whisper": faster_whisper.__version__}
+    try:
+        rep["cuda_devices"] = int(ctranslate2.get_cuda_device_count())
+    except Exception as e:  # noqa: BLE001 – brak sterownika NVIDIA to nie błąd
+        rep["cuda_devices"] = f"? ({e})"
+    root = os.environ.get("STUDIOHD_STT_MODELS", "")
+    base = Path(root) if root else SM.root()
+    have = [m for m in ("tiny", "base", "small") if SM.is_installed(m, base)]
+
+    def worker(job: dict, name: str) -> list[dict]:
+        jp, res = out_dir / f"stt_{name}.json", out_dir / f"stt_{name}.jsonl"
+        res.unlink(missing_ok=True)
+        jp.write_text(json.dumps(dict(job, out=str(res))), encoding="utf-8")
+        try:
+            rc = subprocess.run(SM.worker_command() + [str(jp)], timeout=300,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+        except subprocess.TimeoutExpired:
+            raise SelftestError(f"Proces rozpoznawania ({name}) nie skończył w 5 min") from None
+        events, _pos = SW.read_lines(res, 0)
+        if rc != 0 or not events or "done" not in events[-1]:
+            raise SelftestError(f"Proces rozpoznawania ({name}) – kod {rc}: {events[-1:] if events else 'brak wyników'}")
+        return events
+    item = {"id": "s", "path": str(sample), "stream": 0, "start_s": 0.0, "end_s": 3.0}
+    worker({"fake": True, "items": [item], "words": True}, "fake")
+    rep["worker"] = "OK"
+    if have:
+        ev = worker({"root": str(base), "model": have[0], "device": "auto", "language": "pl", "items": [item]},
+                    have[0])
+        rep["model"] = f"{have[0]}: {ev[-1].get('device')} {ev[-1].get('seconds')} s"
+    else:
+        rep["model"] = "brak zainstalowanego modelu (pominięte)"
+    return rep
 
 
 def _ffmpeg_version() -> str:

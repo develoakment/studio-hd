@@ -268,6 +268,12 @@ class VideoWorkspace(QWidget):
         self._sig_cache: dict[str, tuple] = {}
         self.denoise = DenoiseJobs(self)
         self.denoise.finished.connect(self._denoise_done)
+        from studio_hd.ui.video import stt_jobs as STJ      # etap 29: rozpoznawanie mowy w osobnym procesie
+        STJ.configure(self.settings)
+        self.stt = STJ.SttJobs(self)
+        self.stt.finished.connect(self._stt_done)
+        self.stt.info.connect(self._stt_info)
+        self._stt_pending: dict[str, dict] = {}
         # etap 10: pliki podglądowe i ocena sprzętu w tle
         self.proxies = ProxyJobs(self.settings, self)
         self.proxies.changed.connect(self._proxies_changed)
@@ -782,6 +788,8 @@ class VideoWorkspace(QWidget):
     # ================================================================ projekt i sekwencje
     def set_project(self, project, undo_group=None) -> None:
         self.voice.close()                               # nagrywanie / test mikrofonu poprzedniego projektu
+        self.stt.stop()                                  # etap 29: napisy z głosu poprzedniego projektu
+        self._stt_pending.clear()
         if self.player is not None:
             self.player.close()
             self.player = None
@@ -1230,6 +1238,7 @@ class VideoWorkspace(QWidget):
 
     def close(self) -> bool:
         self.voice.close()
+        self.stt.stop()
         self.denoise.stop()
         self.proxies.stop()
         self.hwjob.stop()
@@ -2729,13 +2738,9 @@ class VideoWorkspace(QWidget):
                 else:
                     m.addAction(icon("film"), tr("Utwórz plik podglądowy"), lambda: self.make_proxy(ref))
             if c is not None and _tr is not None and _tr.voice and c.audio_track is not None:
-                m.addSeparator()                         # etap 28: Voice to text (silnik – etap 29)
-                from studio_hd.video import stt
-                avail = stt.engine().available()
+                m.addSeparator()                         # etap 28 / 29: Voice to text (Whisper offline)
                 a = m.addAction(icon("text"), tr("Generuj napisy z głosu…"), lambda u=c.uid: self.voice_to_text(u))
-                a.setEnabled(avail)
-                set_tip(a, "Generuj napisy z głosu" if avail else
-                        "Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem.")
+                set_tip(a, "Generuj napisy z głosu")
                 m.setToolTipsVisible(True)
             if ref is not None and not ref.missing:
                 from studio_hd.ui.asset_browser import reveal_in_explorer
@@ -2744,6 +2749,11 @@ class VideoWorkspace(QWidget):
         elif track_uid and t is None:
             track = self.doc.track(track_uid)
             m.addAction(tr("Zmień nazwę ścieżki…"), lambda: self._rename_track(track_uid))
+            if track is not None and track.voice and track.clips:       # etap 29: napisy z całej ścieżki głosu
+                first = min(track.clips, key=lambda x: x.start)
+                a = m.addAction(icon("text"), tr("Generuj napisy z głosu…"),
+                                lambda u=first.uid: self.voice_to_text(u, scope="track"))
+                set_tip(a, "Generuj napisy z głosu")
             m.addSeparator()
             self._add_track_actions(m, track)
             m.addSeparator()
@@ -2827,6 +2837,8 @@ class VideoWorkspace(QWidget):
         self.proxies.evaluate()
         proxy.cleanup(proxy.limit_bytes(proxy_limit_gb(self.settings)), self.proxies.in_use())
         self.social.refresh()                    # miniatury animacji z nowym profilem (Ustawienia → Social media)
+        from studio_hd.ui.video import stt_jobs as STJ
+        STJ.configure(self.settings)             # etap 29: folder modeli, model, urządzenie
         self.voice_panel.load()                  # etap 28: mikrofon i opcje nagrywania
 
     def clear_proxy_cache(self) -> tuple[int, int]:
@@ -3606,56 +3618,159 @@ class VideoWorkspace(QWidget):
             return
         self.library.schedule_refresh()
 
-    def voice_to_text(self, clip_uid: str) -> list:
-        """„Generuj napisy z głosu” (Voice to text): silnik rozpoznawania → napisy scenariusza w nowej linii
-        „Napisy – Głos” (jeden krok „Napisy z głosu”). Dziś silnika nie ma – komunikat i nic."""
-        from studio_hd.video import stt
-        eng = stt.engine()
-        if self.doc is None:
-            return []
-        if not eng.available():
-            self.status.emit(tr(eng.reason) + " – " +
-                             tr("Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem."))
-            return []
-        _t, c = edit.find_clip(self.seq, clip_uid)
-        ref = self.project.media.get(c.media) if c is not None else None
-        if c is None or ref is None or ref.missing:
-            return []
-        self._pause()
-        from studio_hd.ui.video.export_dialog import ExportRunner
-        pd = QProgressDialog(tr("Rozpoznawanie mowy…"), tr("Anuluj"), 0, 1000, self)
-        pd.setWindowTitle(tr("Napisy z głosu"))
-        pd.setWindowModality(Qt.WindowModality.WindowModal)
-        pd.setMinimumDuration(400)
-        runner = ExportRunner(self)
-        result: dict = {}
+    # ================================================================ napisy z głosu (etapy 28–29)
+    def open_settings(self, page: str | None = None) -> None:
+        """Okno Ustawień na stronie ``page`` (np. „speech” – modele rozpoznawania mowy)."""
+        win = self.window()
+        if win is not self and hasattr(win, "settings_dialog"):
+            win.settings_dialog(page)
+            return
+        from studio_hd.ui.settings_dialog import SettingsDialog
+        dlg = SettingsDialog(self.settings, self)
+        if page:
+            dlg.show_page(page)
+        dlg.exec()
+        self.apply_video_settings()
 
-        def job(progress, cancel):
-            return eng.transcribe(ref.path, c.audio_track or 0, None, "transcribe",
-                                  lambda d, n: progress(int(1000 * d / max(1, n)), 1000, 0.0, 0.0), cancel)
-        runner.progress.connect(lambda f, n, _e, _s: pd.setValue(int(1000 * f / max(1, n))))
-        runner.finished.connect(lambda r: result.update(values=r))
-        runner.failed.connect(lambda m: result.update(error=m))
-        runner.cancelled.connect(lambda: result.update(cancelled=True))
-        pd.canceled.connect(runner.cancel_event.set)
-        runner.start(job)
-        while runner.running:
-            QApplication.processEvents()
-            runner.thread.join(0.02)
-        QApplication.processEvents()
-        pd.reset()
-        pd.deleteLater()
-        runner.deleteLater()
-        segs = result.get("values")
-        if "error" in result:
-            QMessageBox.warning(self, tr("Napisy z głosu"), result["error"])
-            return []
-        if not segs:
-            return []
-        out = self.doc.edit(tr("Napisy z głosu"),
-                            lambda: stt.captions_from_segments(self.seq, c, segs, anims=self.default_anims())) or []
-        self.status.emit(tr("Napisy z głosu: {n}").format(n=len(out)))
+    def _stt_clips(self, clip_uid: str, scope: str, seq: Sequence | None = None) -> tuple[list, tuple | None]:
+        """Klipy głosu do napisów: ``clip`` – ten klip, ``track`` – wszystkie klipy jego ścieżki, ``range`` – klipy
+        ścieżki w zakresie I/O (zwracany jako ``span`` – zakres osi). Stopklatki i elementy pomijane."""
+        seq = seq or self.seq
+        t, c = edit.find_clip(seq, clip_uid) if seq is not None else (None, None)
+        if c is None or t is None:
+            return [], None
+
+        def ok(x) -> bool:
+            return x.stream != "element" and x.audio_track is not None and not TM.is_freeze(x)
+        if scope == "clip":
+            return ([c] if ok(c) else []), None
+        clips = sorted((x for x in t.clips if ok(x)), key=lambda x: x.start)
+        if scope == "range":
+            a, b = seq.in_point, seq.out_point
+            if a is None and b is None:
+                return [], None
+            a = 0 if a is None else a
+            b = seq.duration if b is None else b
+            return [x for x in clips if x.start < b and a < x.end], (a, b)
+        return clips, None
+
+    def stt_scope_counts(self, clip_uid: str) -> dict[str, tuple[int, float]]:
+        """Dla okna „Generuj napisy z głosu”: zakres → (liczba klipów, sekundy mowy na osi)."""
+        out: dict[str, tuple[int, float]] = {}
+        for k in ("clip", "track", "range"):
+            clips, span = self._stt_clips(clip_uid, k)
+            secs = 0.0
+            for x in clips:
+                lo, hi = (max(x.start, span[0]), min(x.end, span[1])) if span else (x.start, x.end)
+                secs += ticks_to_s(max(0, hi - lo))
+            out[k] = (len(clips), secs)
         return out
+
+    def voice_to_text(self, clip_uid: str, scope: str = "clip", ask: bool = True,
+                      opts: dict | None = None) -> str | None:
+        """„Generuj napisy z głosu” (Voice to text): okno (zakres, model, język) → zadanie w tle (Whisper w procesie
+        roboczym) → napisy scenariusza w linii „Napisy – Głos” (jeden krok „Napisy z głosu”). Zwraca klucz zadania
+        kolejki ``self.stt`` albo None."""
+        from studio_hd.video import stt
+        if self.doc is None:
+            return None
+        eng = stt.engine()
+        if not eng.available():
+            self.status.emit(tr(eng.reason))
+            if ask and eng.reason == stt.NO_MODEL and QMessageBox.question(
+                    self, tr("Napisy z głosu"), tr(eng.reason) + ".\n\n" +
+                    tr("Otworzyć Ustawienia → Mowa i napisy?")) == QMessageBox.StandardButton.Yes:
+                self.open_settings("speech")
+            return None
+        opts = dict(opts or {})
+        if ask:
+            from studio_hd.ui.video.stt_dialog import SttDialog
+            self._pause()
+            dlg = SttDialog(self, clip_uid)
+            b = dlg.scope_btn.get(scope)
+            if b is not None and b.isEnabled():
+                b.setChecked(True)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return None
+            opts.update(dlg.options())
+        clips, span = self._stt_clips(clip_uid, opts.get("scope", scope))
+        return self.generate_captions([c.uid for c in clips], opts, span)
+
+    def generate_captions(self, clip_uids: list[str], opts: dict | None = None, span: tuple | None = None,
+                          seq: Sequence | None = None, auto: bool = False) -> str | None:
+        """Zadanie rozpoznawania dla klipów głosu (kolejka – po kolei, nie równolegle). ``auto`` – po nagraniu
+        komentarza: błędy tylko na pasku stanu."""
+        from studio_hd.ui.video import stt_jobs as STJ
+        from studio_hd.video import stt
+        from studio_hd.video import stt_models as SM
+        seq = seq or self.seq
+        if seq is None or self.project is None:
+            return None
+        opts = dict(opts or {})
+        items = []
+        for u in clip_uids:
+            _t, c = edit.find_clip(seq, u)
+            ref = self.project.media.get(c.media) if c is not None else None
+            if c is None or ref is None or ref.missing:
+                continue
+            items.append(stt.clip_item(c, ref, span))
+        if not items:
+            self.status.emit(tr("Brak klipów głosu do rozpoznania."))
+            return None
+        s = self.settings
+        job = {"root": str(SM.root()), "model": opts.get("model") or STJ.stt_opt(s, "stt/model"),
+               "device": STJ.stt_opt(s, "stt/device"),
+               "language": opts["language"] if "language" in opts else STJ.stt_opt(s, "stt/language"),
+               "task": opts.get("task", "transcribe"), "words": STJ.stt_opt(s, "stt/words"),
+               "prompt": STJ.glossary_prompt(STJ.stt_opt(s, "stt/glossary")), "items": items}
+        key = self.stt.add(job, seq.name)
+        self._stt_pending[key] = {"seq": seq.uid, "clips": [it["id"] for it in items], "auto": auto}
+        self.status.emit(tr("Rozpoznawanie mowy: klipy w kolejce – {n}").format(n=len(items)))
+        return key
+
+    def _stt_info(self, _key: str, d: dict) -> None:
+        if "warning" in d:
+            self.status.emit(str(d["warning"]))
+        elif d.get("status") == "loading":
+            where = tr("karta NVIDIA") if d.get("device") == "cuda" else tr("procesor")
+            self.status.emit(tr("Rozpoznawanie mowy: wczytywanie modelu ({where})…").format(where=where))
+
+    def _stt_done(self, key: str, res: dict) -> None:
+        """Wynik zadania → napisy (jeden krok „Napisy z głosu”; poprawione ręcznie zostają)."""
+        from studio_hd.ui.video import stt_jobs as STJ
+        from studio_hd.video import stt
+        p = self._stt_pending.pop(key, None)
+        if p is None:
+            return
+        if res.get("cancelled"):
+            self.status.emit(tr("Rozpoznawanie mowy anulowane."))
+            return
+        if res.get("error"):
+            msg = str(res["error"])
+            if p["auto"]:
+                self.status.emit(tr("Napisy z głosu – błąd:") + " " + msg)
+            else:
+                QMessageBox.warning(self, tr("Napisy z głosu"), msg)
+            return
+        STJ.record_bench(self.settings, res.get("done") or {})
+        seq = self._find_seq(p["seq"])
+        doc = self.docs.get(seq.uid) if seq is not None else None
+        if doc is None:
+            return
+        items = res.get("items") or {}
+
+        def fn():
+            out: list = []
+            for uid in p["clips"]:
+                _t, c = edit.find_clip(seq, uid)
+                segs = items.get(uid)
+                if c is None or segs is None:
+                    continue
+                out += stt.captions_from_segments(seq, c, segs, anims=self.default_anims()) or []
+            return out
+        out = doc.edit(tr("Napisy z głosu"), fn) or []
+        self.dirty_changed.emit()
+        self.status.emit(tr("Napisy z głosu: {n}").format(n=len(out)))
 
     def voice_tracks(self) -> set[str]:
         return {t.uid for t in self.seq.tracks_of("audio") if t.voice} if self.seq else set()

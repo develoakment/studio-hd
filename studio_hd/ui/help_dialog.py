@@ -87,6 +87,11 @@ FIRST_STEPS = [
                              "mikrofonu, wskaźnik poziomu, czułość, nagrywanie w zakresie I/O i duble – nowa ścieżka "
                              "„Głos 2” albo nadpisanie. Nagrywaj w słuchawkach albo zaznacz „Wycisz cały dźwięk”. "
                              "Pliki WAV leżą obok projektu, w folderze „Nazwa projektu – nagrania”."),
+    ("Napisy z głosu", "Prawy klik na klipie głosu → „Generuj napisy z głosu…” albo przycisk w zakładce „Głos”: "
+                       "program rozpozna mowę (Whisper, na tym komputerze, bez internetu) i ułoży napisy na ścieżce "
+                       "„Napisy – Głos”. Najpierw pobierz model w Ustawieniach → „Mowa i napisy” – z kartą NVIDIA "
+                       "także Pakiet przyspieszenia. Nazwy gier i postaci wpisz do słownika. Ponowne generowanie nie "
+                       "rusza napisów poprawionych ręcznie, a całość cofniesz jednym Ctrl+Z."),
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "

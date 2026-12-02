@@ -3,6 +3,8 @@ Pillow>=10.4
 numpy>=2.0
 # Tryb Wideo: dekodowanie/kodowanie (FFmpeg w środku pakietu)
 av>=14.0
+# Rozpoznawanie mowy offline (Whisper; modele pobierane w Ustawieniach → Mowa i napisy)
+faster-whisper>=1.2
 # Opcjonalnie: usuwanie tła AI (ok. 170 MB modelu pobierane przy pierwszym użyciu)
 # rembg[cpu]>=2.0
 # Testy

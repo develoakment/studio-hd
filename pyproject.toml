@@ -5,7 +5,7 @@ description = "Studio-HD - desktopowe studio miniatur, grafik social media i mon
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "THIRD-PARTY-LICENSES.md"]
-dependencies = ["PySide6>=6.8", "Pillow>=10.4", "numpy>=2.0", "av>=14.0"]
+dependencies = ["PySide6>=6.8", "Pillow>=10.4", "numpy>=2.0", "av>=14.0", "faster-whisper>=1.2"]
 
 [project.urls]
 Source = "https://github.com/develoakment/studio-hd"
