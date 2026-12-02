@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.0 – (w przygotowaniu)
+## 2.3.0 – 2026-12-02
 
 - **Modele mowy w instalatorze**: nowa strona **„Rozpoznawanie mowy (napisy z głosu)”** opisuje każdy model po
   ludzku (rozmiar, jakość polskiego, szybkość na procesorze, dla jakiego komputera, czy tłumaczy na angielski) i
@@ -68,7 +68,7 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 - Selftest sprawdza silnik rozpoznawania mowy (CTranslate2, liczba kart CUDA, proces rozpoznawania, a gdy jest
   zainstalowany – prawdziwy model). Instalator urósł o ok. 20 MB (silnik CTranslate2); modele nie są w instalatorze.
 
-(Etap 29 był przygotowywany jako 2.2.9 – razem z etapami 30–31 trafi do wydania 2.3.0.)
+(Etap 29 był przygotowywany jako 2.2.9 – wydany razem z etapami 30–31 jako 2.3.0.)
 
 ## 2.2.8 – 2026-12-02
 
