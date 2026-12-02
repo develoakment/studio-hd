@@ -1017,6 +1017,8 @@ class MainWindow(QMainWindow):
         self.project.path = f if f.endswith(EXT) else f + EXT
         self.project.name = Path(self.project.path).stem
         self.settings.setValue("last_dir", str(Path(f).parent))
+        if self.video is not None:                # etap 28: nagrania głosu z folderu tymczasowego obok projektu
+            self.video.voice.move_recordings(self.project.path)
         return self.save()
 
     def _autosave(self):

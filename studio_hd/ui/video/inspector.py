@@ -255,6 +255,7 @@ class TextTab(Page):
             new = make(c.props.get("element") or {})
             SC.replace_element(self.ws.seq, self.ws.doc.pool, c, new)
             if key == "text":
+                SC.mark_edited(c)                         # etap 28: ręczna poprawka napisu z głosu zostaje
                 txt = single_text(new)
                 c.name = (txt["props"]["text"].replace("\n", " ")[:40] if txt else c.name)
         self._edit(key, fn, text, merge)

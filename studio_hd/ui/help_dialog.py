@@ -80,6 +80,13 @@ FIRST_STEPS = [
                                   "(Ctrl+Z cofa). „Oznacz jako opublikowany” dodaje ✓ na zakładce, a „Eksportuj "
                                   "sekwencje…” eksportuje Shortsy i filmy naraz – ↻ przy nazwie oznacza zmiany od "
                                   "ostatniego eksportu."),
+    ("Nagrywanie komentarza", "{record_voice} albo ● pod podglądem nagrywa głos z mikrofonu. Przy lecącym filmie "
+                             "komentarz startuje od razu i trafia na oś dokładnie tam, gdzie mówiłeś; drugie ● "
+                             "kończy go, a film gra dalej (Spacja kończy i zatrzymuje, Esc odrzuca). Przy "
+                             "zatrzymanym filmie jest odliczanie 3-2-1. Zakładka „Głos” w bibliotece: wybór "
+                             "mikrofonu, wskaźnik poziomu, czułość, nagrywanie w zakresie I/O i duble – nowa ścieżka "
+                             "„Głos 2” albo nadpisanie. Nagrywaj w słuchawkach albo zaznacz „Wycisz cały dźwięk”. "
+                             "Pliki WAV leżą obok projektu, w folderze „Nazwa projektu – nagrania”."),
     ("Eksport", "{export} – eksport MP4 (H.264 + AAC). Program sam wybiera koder karty graficznej (NVENC, AMF, "
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "

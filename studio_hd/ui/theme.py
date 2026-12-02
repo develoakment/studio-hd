@@ -266,6 +266,7 @@ QTabBar#SeqTabs::tab {{ background: {bg2}; border: 1px solid {border}; border-to
 QTabBar#SeqTabs::tab:selected {{ background: {bg3}; border-color: {accent}; color: {text}; }}
 QToolButton#SeqTabClose {{ border: none; background: transparent; padding: 0; }}
 QToolButton#SeqTabClose:hover {{ background: {border}; border-radius: 3px; }}
+QPushButton#RecBtn {{ font-weight: 700; font-size: 14px; padding: 8px 18px; }}
 """ + t.extra
 
 

@@ -72,6 +72,10 @@ the program: *Help → Getting started with Video Mode* (F1 also shows the short
   draggable on the timeline, zoom into a region, speed, freeze frame, reverse.
 - **Audio**: volume and envelope, fade in/out, pan, **music ducking under voice**, normalization (−14 LUFS for
   YouTube), noise reduction, syncing two recordings by audio, voice-only export (WAV/MP3).
+- **Voice-over recording** (Ctrl+Shift+R, ● under the preview, the *Voice* library tab): press ● while the video
+  plays and the commentary lands on the timeline exactly where you spoke; retakes on a new *Voice 2* track or
+  overwrite, I/O-range recording with auto-stop, normalization after recording; WAV 48 kHz files next to the
+  project (Studio-HD 2.2.8).
 - **Transitions, effects, color**: 8 transitions (cross-dissolve, dip to black/white, slides…), effects (shake,
   flash, glitch, blur), color filters from Graphics mode and 8 presets, **chroma key** with an eyedropper in the
   preview (median of 5×5 pixels or a dragged area).

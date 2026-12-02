@@ -135,6 +135,8 @@ class AudioWorker(QObject):
         self.mixer: AudioMixer | None = None
         self.timer: QTimer | None = None
         self.solo: set[str] = set()
+        self.mute: set[str] = set()              # etap 28: ścieżki wyciszone na czas nagrywania głosu
+        self.mute_all = False                    # … albo cały dźwięk (nagrywanie bez słuchawek)
         self._fmt_float = True
         self._start_sample = 0
         self._written = 0
@@ -191,8 +193,8 @@ class AudioWorker(QObject):
     def make_stretcher(self, sample: int) -> Stretcher | None:
         if self._tempo == 1.0:
             return None
-        return Stretcher(lambda a, n: self.mixer.mix(self.seq, a, n, self.solo or None), sample, self._tempo,
-                         self.rate)
+        return Stretcher(lambda a, n: self.mixer.mix(self.seq, a, n, self.solo or None, mute=self.mute or None),
+                         sample, self._tempo, self.rate)
 
     @Slot(object)
     def set_seq(self, seq: Sequence) -> None:
@@ -201,6 +203,11 @@ class AudioWorker(QObject):
     @Slot(object)
     def set_solo(self, solo: set) -> None:
         self.solo = set(solo)
+
+    @Slot(object, bool)
+    def set_mute(self, mute: set, everything: bool) -> None:
+        self.mute = set(mute or ())
+        self.mute_all = bool(everything)
 
     @Slot()
     def halt(self) -> None:
@@ -235,10 +242,12 @@ class AudioWorker(QObject):
                 end = self._start_sample + (self._written + n) * self._tempo
             else:
                 pos = self._start_sample + self._written
-                data = self.mixer.mix(self.seq, pos, n, self.solo or None)
+                data = self.mixer.mix(self.seq, pos, n, self.solo or None, mute=self.mute or None)
                 end = pos + n
             with self.levels_lock:
                 self.levels.append((end, self._gen, self.mixer.levels))
+            if self.mute_all:
+                data = np.zeros_like(data)
             if not self._fmt_float:
                 data = (data * 32767).astype(np.int16)
             written = self.io.write(data.tobytes())
@@ -263,6 +272,7 @@ class Player(QObject):
     _audio_halt = Signal()
     _audio_seq = Signal(object)
     _audio_solo = Signal(object)
+    _audio_mute = Signal(object, bool)
     _audio_shutdown = Signal()
 
     def __init__(self, pool: MediaPool, parent=None, audio: bool = True):
@@ -285,6 +295,10 @@ class Player(QObject):
         self._gen = 0
         self._last_req = -1
         self._shown = -1
+        # etap 28 (nagrywanie głosu): ``free_run`` – odtwarzanie nie staje na końcu sekwencji (nagranie ją wydłuża),
+        # ``jump_guard`` – wołane przed każdym skokiem głowicy (komentarz kończy się przed skokiem)
+        self.free_run = False
+        self.jump_guard = None
 
         self.render = RenderWorker(pool, self)
         self.render.frame_ready.connect(self._on_frame, Qt.ConnectionType.QueuedConnection)
@@ -301,6 +315,7 @@ class Player(QObject):
             self._audio_halt.connect(self._aworker.halt)
             self._audio_seq.connect(self._aworker.set_seq)
             self._audio_solo.connect(self._aworker.set_solo)
+            self._audio_mute.connect(self._aworker.set_mute)
             self._audio_shutdown.connect(self._aworker.shutdown, Qt.ConnectionType.BlockingQueuedConnection)
             self._aworker.started.connect(self._on_audio_started)
             self._athread.start()
@@ -347,6 +362,17 @@ class Player(QObject):
         if self._aworker is not None:
             self._audio_solo.emit(set(uids))
 
+    def set_mute(self, uids=None, everything: bool = False) -> None:
+        """Etap 28: ścieżki wyciszone w podglądzie (albo cały dźwięk) – zegar dźwięku biegnie dalej."""
+        if self._aworker is not None:
+            self._audio_mute.emit(set(uids or ()), bool(everything))
+
+    def _guard(self) -> None:
+        """Etap 28: przed skokiem głowicy (przewijanie, J/L, pętla I/O) – ``jump_guard`` kończy nagrywany komentarz."""
+        g = self.jump_guard
+        if g is not None:
+            g()
+
     @property
     def playing(self) -> bool:
         return self.speed != 0
@@ -375,6 +401,7 @@ class Player(QObject):
     def seek(self, t: int) -> None:
         if self.seq is None:
             return
+        self._guard()
         t = max(0, min(snap_to_frame(t, self.seq.fps), self.max_position()))
         self.position = t
         if self.playing:
@@ -396,10 +423,11 @@ class Player(QObject):
         self.pause()
         self.seek(self.position + frames * self._ft())
 
-    def play(self) -> None:
-        if self.seq is None or self.duration <= 0:
+    def play(self, keep: bool = False) -> None:
+        """``keep`` (etap 28 – nagrywanie głosu za końcem): odtwarzanie od głowicy także na końcu / za końcem."""
+        if self.seq is None or (self.duration <= 0 and not keep):
             return
-        if self.position >= self.last_frame():           # na końcu albo za końcem – od początku
+        if not keep and self.position >= self.last_frame():    # na końcu albo za końcem – od początku
             self.position = 0
         if self.loop_range and not (self.loop_range[0] <= self.position < self.loop_range[1]):
             self.position = self.loop_range[0]
@@ -438,6 +466,7 @@ class Player(QObject):
         if direction == 0 or self.seq is None:
             self.pause()
             return
+        self._guard()
         if self.speed and (self.speed > 0) == (direction > 0):
             mag = next((s for s in SHUTTLE_SPEEDS if s > abs(self.speed)), SHUTTLE_SPEEDS[-1])
         else:
@@ -496,6 +525,23 @@ class Player(QObject):
                 return max(self._play_from, int((pos / self._rate() + ahead) * TICKS_PER_SECOND))
         return self._play_from + int((time.perf_counter() - self._wall0) * self.speed * TICKS_PER_SECOND)
 
+    def clock_at(self, perf: float) -> int | None:
+        """Etap 28: chwila osi (ticki, niewyrównane) grana w chwili ``perf`` (``time.perf_counter``) – wyrównanie
+        nagrania głosu do zegara podglądu (dźwięku). None – odtwarzanie stoi albo jeszcze nie ruszyło.
+        Czytane z wątku rejestratora (same odczyty atrybutów)."""
+        from studio_hd.video.recorder import align_start
+        speed = self.speed
+        if speed <= 0 or self.seq is None or self._audio_wait:
+            return None
+        rate = self._rate()
+        w = self._aworker
+        if self._audio_ok and speed <= STRETCH_MAX and w is not None:
+            c = w.clock
+            if c is not None and c[2] == self._gen:
+                pos, stamp, _g = c
+                return align_start(pos, stamp, perf, 0.0, rate, speed)
+        return self._play_from + int((perf - self._wall0) * speed * TICKS_PER_SECOND)
+
     def current_levels(self) -> dict | None:
         """Poziomy porcji, która właśnie gra (zgodnie z zegarem dźwięku); None – brak odtwarzania z dźwiękiem."""
         w = self._aworker
@@ -520,8 +566,11 @@ class Player(QObject):
         t = snap_to_frame(self.clock(), self.seq.fps)
         end = self.duration
         lo, hi = self.loop_range or (0, end)
+        if self.free_run and not self.loop_range:        # nagrywanie głosu za końcem – oś rośnie
+            hi = self.max_position()
         if self.speed > 0 and t >= hi - self._ft() // 2:
             if self.loop_range:
+                self._guard()
                 self.position = lo
                 self._start(self.speed)
                 return

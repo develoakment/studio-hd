@@ -1,6 +1,6 @@
 [project]
 name = "studio-hd"
-version = "2.2.7"
+version = "2.2.8"
 description = "Studio-HD - desktopowe studio miniatur, grafik social media i montażu nagrań z gier"
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"

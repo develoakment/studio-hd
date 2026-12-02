@@ -72,7 +72,7 @@ def test_all_tabs_switch_pages_and_have_tips(qapp, tmp_path):
     lib = ws.library
     assert [t[0] for t in TABS] == ["media", "audio", "titles", "transitions", "effects", "elements", "social",
                                     "layouts",
-                                    "markers"]
+                                    "markers", "voice"]
     seen = []
     lib.tab_changed.connect(seen.append)
     for key in lib.pages:
@@ -80,7 +80,7 @@ def test_all_tabs_switch_pages_and_have_tips(qapp, tmp_path):
         QApplication.processEvents()
         assert lib.current_tab() == key and lib.stack.currentWidget() is lib.pages[key]
         assert lib.tab_buttons[key].isChecked()
-    assert seen[-1] == "markers" and lib.pages["markers"] is ws.markers
+    assert seen[-1] == "voice" and lib.pages["markers"] is ws.markers and lib.pages["voice"] is ws.voice_panel
     assert lib.pages["titles"].content is ws.titles and lib.pages["transitions"].content is ws.transitions
     assert lib.pages["effects"].content is ws.effects
     assert _all_buttons_without_tip(ws) == []

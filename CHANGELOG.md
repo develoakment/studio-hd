@@ -2,6 +2,37 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.8 – 2026-12-02
+
+- **Nagrywanie komentarza z mikrofonu** (Tryb Wideo): przycisk **●** pod podglądem, **Ctrl+Shift+R** (oba schematy
+  skrótów) albo zakładka **„Głos”** w bibliotece. **● przy lecącym filmie** zaczyna komentarz od razu – bez
+  zatrzymywania i odliczania – a klip ląduje na osi **dokładnie tam, gdzie padły słowa** (start liczony z zegara
+  podglądu, nie z chwili kliknięcia). Drugie ● kończy komentarz i film gra dalej, **Spacja** kończy i zatrzymuje,
+  **Esc** odrzuca nagranie. Przy zatrzymanym filmie – odliczanie 3-2-1 na podglądzie i nagrywanie od głowicy.
+- **W trakcie nagrywania** na osi rośnie czerwony klip „● Nagrywanie…” z falą na żywo, w kadrze świeci „● REC 0:12”,
+  a ścieżki z głosem są wyciszone (opcja **„Wycisz cały dźwięk”** – do nagrywania bez słuchawek; przy pierwszym
+  nagraniu podpowiedź o słuchawkach). Skok głowicy (klik na linijce, J / L, pętla) najpierw kończy komentarz,
+  klik na osi pyta „Zatrzymać nagrywanie?”, podobnie zmiana zakładki sekwencji. Podgląd z inną prędkością przełącza
+  się na 1×.
+- **Zakładka „Głos”**: wybór mikrofonu (z odświeżaniem listy), wskaźnik poziomu z ostrzeżeniem „Za głośno”, czułość
+  25–400 %, **Test mikrofonu** (sam wskaźnik), duży przycisk ● Nagraj / ■ Zatrzymaj z czasem i nazwą pliku.
+  Ostrzeżenie, gdy mikrofon nic nie słyszy (wyciszony albo zablokowany w ustawieniach prywatności Windows).
+- **Duble**: nagranie w miejscu, gdzie już jest głos, trafia na nową ścieżkę **„Głos 2”** (oba zostają – wybierzesz
+  lepszy); opcja **„Nadpisz fragment”** tnie stary głos w tym zakresie (bez rozsuwania osi i bez ruszania obrazu).
+  **„Nagrywaj tylko w zakresie I/O”** – odtwarzanie od 2 s przed In, nagranie od In do Out i automatyczny stop.
+- **Normalizacja po nagraniu** (domyślnie włączona): głośność mierzona w trakcie nagrywania, korekta do −14 LUFS w tym
+  samym kroku cofania. Każde nagranie to jeden krok **Ctrl+Z** („Nagraj głos”) – plik zostaje na dysku.
+- **Pliki**: WAV 48 kHz mono 16-bit (24-bit w Ustawieniach) obok projektu, w folderze **„<nazwa> – nagrania”**
+  („Głos 001.wav”…). Projekt jeszcze niezapisany nagrywa do folderu danych programu, a „Zapisz jako” proponuje
+  przeniesienie nagrań obok projektu. Nagranie trafia też do biblioteki (Dźwięk → Projekt).
+- **Ustawienia → Tryb Wideo → „Nagrywanie głosu”**: mikrofon, folder nagrań, format 16 / 24-bit, opóźnienie
+  mikrofonu (ms) i przypomnienie o słuchawkach.
+- **Voice to text – przygotowane**: opcja „Twórz napisy z nagrania” i „Generuj napisy z głosu…” w menu klipu głosu
+  są jeszcze wyszarzone („wkrótce”). Logika jest gotowa: rozpoznane zdania staną się napisami scenariusza w nowej
+  linii **„Napisy – Głos”** nad obrazem (styl „Narracja”, najwyżej 2 linijki), a ręcznie poprawione napisy przetrwają
+  ponowne generowanie.
+- Selftest sprawdza wejście dźwięku (lista mikrofonów i 0,5 s nagrania z domyślnego); brak mikrofonu nie jest błędem.
+
 ## 2.2.7 – 2026-12-02
 
 - **Kilka filmów w jednym projekcie – zakładki sekwencji** (Tryb Wideo): pod osią czasu jest pasek zakładek, jak

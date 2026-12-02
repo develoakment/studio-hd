@@ -34,7 +34,13 @@ def _defaults() -> dict:
         **{f"social/{p}/{k}": "" for p in ("default", *_social_platforms())     # profil do animacji CTA
            for k in ("name", "handle", "count", "avatar")},
         "social/lang": "",                                  # język animacji CTA ("" = jak interfejs)
+        **_rec_defaults(),                                  # etap 28: nagrywanie głosu
     }
+
+
+def _rec_defaults() -> dict:
+    from studio_hd.ui.video.voice_panel import DEFAULTS
+    return dict(DEFAULTS)
 
 
 def _social_platforms() -> tuple[str, ...]:
@@ -467,8 +473,50 @@ class VideoPage(SettingsPage):
         set_tip(self.limit, "Limit rozmiaru pliku wideo")
         f2.addRow(tr("Limit rozmiaru pliku"), self.limit)
         f2.addRow(_hint(tr("Domyślne wartości okna eksportu – można je zmienić przy każdym eksporcie.")))
+        from studio_hd.ui.video.voice_panel import BITS
+        from studio_hd.video import recorder as R
+        fr = self.group(tr("Nagrywanie głosu"))           # etap 28
+        self.rec_device = QComboBox()
+        self.rec_device.addItem(tr("Domyślny mikrofon systemu"), "")
+        for dev_id, name, _default in R.input_devices():
+            self.rec_device.addItem(name, dev_id)
+        set_tip(self.rec_device, "Mikrofon")
+        fr.addRow(tr("Mikrofon"), self.rec_device)
+        row = QHBoxLayout()
+        self.rec_dir = QLineEdit()
+        self.rec_dir.setPlaceholderText(tr("obok projektu („<nazwa> – nagrania”)"))
+        set_tip(self.rec_dir, "Folder nagrań")
+        row.addWidget(self.rec_dir, 1)
+        self.b_rec_dir = QPushButton(icon("folder_open"), "")
+        set_tip(self.b_rec_dir, "Wybierz folder nagrań")
+        self.b_rec_dir.clicked.connect(self._pick_rec_dir)
+        row.addWidget(self.b_rec_dir)
+        fr.addRow(tr("Folder nagrań"), row)
+        self.rec_bits = QComboBox()
+        for b, label in BITS.items():
+            self.rec_bits.addItem(tr(label), b)
+        set_tip(self.rec_bits, "Format nagrania")
+        fr.addRow(tr("Format nagrania"), self.rec_bits)
+        self.rec_latency = QSpinBox()
+        self.rec_latency.setRange(-500, 500)
+        self.rec_latency.setSingleStep(5)
+        self.rec_latency.setSuffix(" ms")
+        set_tip(self.rec_latency, "Opóźnienie mikrofonu")
+        fr.addRow(tr("Opóźnienie mikrofonu"), self.rec_latency)
+        self.rec_tip = QCheckBox(tr("Przypominaj o słuchawkach przed nagraniem"))
+        set_tip(self.rec_tip, "Przypominaj o słuchawkach przed nagraniem")
+        fr.addRow(self.rec_tip)
+        fr.addRow(_hint(tr("Puste pole folderu: nagrania trafiają obok pliku projektu. Opóźnienie przesuwa nagrania "
+                           "względem obrazu – dodatnie, gdy głos na osi jest za późno.")))
         self.watch(self.scheme, self.trans_dur, self.wave_style, self.wave_scale, self.normalize, self.limit,
-                   self.script_dur, *self.anim.values(), *self.anim_dur.values())
+                   self.script_dur, *self.anim.values(), *self.anim_dur.values(), self.rec_device, self.rec_dir,
+                   self.rec_bits, self.rec_latency, self.rec_tip)
+
+    def _pick_rec_dir(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        d = QFileDialog.getExistingDirectory(self, tr("Folder nagrań"), self.rec_dir.text())
+        if d:
+            self.rec_dir.setText(d)
 
     def load(self, s) -> None:
         from studio_hd.ui.video.keymap import DEFAULT_SCHEME
@@ -493,6 +541,15 @@ class VideoPage(SettingsPage):
                 sec = 0.0
             self.anim_dur[kind].setValue(sec)
             self.anim_dur[kind].setEnabled(bool(d))
+        from studio_hd.ui.video.voice_panel import rec_bits, rec_opt
+        dev = rec_opt(s, "video/rec_device")
+        if dev and self.rec_device.findData(dev) < 0:
+            self.rec_device.addItem(tr("(niepodłączony)") + " " + dev[:24], dev)
+        _combo_set(self.rec_device, dev)
+        self.rec_dir.setText(rec_opt(s, "video/rec_dir"))
+        _combo_set(self.rec_bits, rec_bits(s))
+        self.rec_latency.setValue(rec_opt(s, "video/rec_latency_ms"))
+        self.rec_tip.setChecked(rec_opt(s, "video/rec_tip"))
 
     def save(self, s) -> None:
         s.setValue("video/keymap", self.scheme.currentData())
@@ -505,6 +562,11 @@ class VideoPage(SettingsPage):
         from studio_hd.ui.video.visuals import set_default_anim
         for kind, combo in self.anim.items():
             set_default_anim(s, kind, combo.currentData(), self.anim_dur[kind].value())
+        s.setValue("video/rec_device", self.rec_device.currentData() or "")
+        s.setValue("video/rec_dir", self.rec_dir.text().strip())
+        s.setValue("video/rec_bits", int(self.rec_bits.currentData() or 16))
+        s.setValue("video/rec_latency_ms", self.rec_latency.value())
+        s.setValue("video/rec_tip", self.rec_tip.isChecked())
 
 
 # ---------------------------------------------------------------- Podgląd i sprzęt (etap 10)

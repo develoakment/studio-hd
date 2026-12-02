@@ -607,6 +607,33 @@ TIPS.update({
     "Kolor cienia": "Kolor cienia pod klipem.",
 })
 
+# etap 28 – nagrywanie głosu (zakładka „Głos”, ● w pasku transportu, Ustawienia → Wideo)
+TIPS.update({
+    "Biblioteka – Głos": "Nagrywanie komentarza z mikrofonu: wybór mikrofonu, wskaźnik poziomu, czułość, tryb dubli i duży przycisk ● Nagraj. Nagranie trafia na ścieżkę „Głos” w miejscu mowy.",
+    "Nagraj głos": "Nagrywa komentarz z mikrofonu. Przy lecącym filmie – od razu, w miejscu mowy; przy zatrzymanym – odliczanie 3 s i nagrywanie od głowicy. Ponowne ● albo Spacja kończy, Esc odrzuca nagranie.",
+    "Zatrzymaj nagrywanie": "Kończy komentarz – nagranie trafia na oś czasu jednym krokiem (Ctrl+Z je cofnie), film gra dalej. Spacja kończy i zatrzymuje film, Esc odrzuca nagranie.",
+    "Nie znaleziono mikrofonu": "Windows nie widzi żadnego mikrofonu. Podłącz go i kliknij „Odśwież listę mikrofonów” – sprawdź też Ustawienia → Prywatność i zabezpieczenia → Mikrofon.",
+    "Mikrofon": "Mikrofon, z którego nagrywasz głos. „Domyślny mikrofon systemu” – ten wybrany w Windows.",
+    "Odśwież listę mikrofonów": "Ponownie wyszukuje mikrofony – np. po podłączeniu słuchawek z mikrofonem.",
+    "Czułość mikrofonu": "Wzmocnienie nagrania (25–400 %). Ustaw tak, by wskaźnik przy normalnym mówieniu dochodził do żółtego pola, a nie do czerwonego.",
+    "Test mikrofonu": "Włącza sam wskaźnik poziomu bez nagrywania – powiedz kilka słów i sprawdź, czy nie jest za cicho ani za głośno.",
+    "Tryb dubli": "Co się dzieje, gdy nagrywasz w miejscu, gdzie już jest głos: nowa ścieżka „Głos 2” (oba duble zostają, wybierzesz lepszy) albo nadpisanie fragmentu na pierwszej ścieżce głosu.",
+    "Nagrywaj tylko w zakresie I/O": "Odtwarza od 2 s przed punktem In, nagrywa od In do Out i zatrzymuje się sama na Out – do poprawek konkretnego zdania.",
+    "Odliczanie przed nagraniem": "Przy zatrzymanym filmie odlicza 3-2-1 na podglądzie przed startem nagrywania. Przy lecącym filmie nagrywanie zawsze startuje od razu.",
+    "Wycisz ścieżki z głosem": "Podczas nagrywania nie słychać wcześniejszych nagrań głosu – nie mylą i nie nagrywają się ponownie. Reszta dźwięku filmu gra.",
+    "Wycisz cały dźwięk": "Podczas nagrywania podgląd jest zupełnie cichy – do nagrywania bez słuchawek, gdy dźwięk z głośników nagrałby się razem z głosem.",
+    "Normalizuj po nagraniu": "Mierzy głośność nagrania i od razu ustawia ją na −14 LUFS (jak YouTube) – w tym samym kroku cofania.",
+    "Voice to text": "Po nagraniu tworzy napisy z rozpoznanej mowy w nowej linii „Napisy – Głos” nad obrazem (styl „Narracja”).",
+    "Wkrótce: napisy rozpoznane z mowy pojawią się w nowej linii nad obrazem.": "Rozpoznawanie mowy (Whisper, lokalnie, bez klucza API) pojawi się w kolejnej wersji. Napisy z komentarza trafią wtedy do nowej linii „Napisy – Głos” nad obrazem.",
+    "Generuj napisy z głosu": "Rozpoznaje mowę w tym klipie głosu i tworzy napisy w linii „Napisy – Głos”. Ponowne użycie zastępuje napisy, których nie poprawiałeś ręcznie.",
+    "Panel nagrywania głosu": "Otwiera zakładkę „Głos” w bibliotece: mikrofon, poziom, czułość i opcje nagrywania.",
+    "Folder nagrań": "Gdzie zapisywać nagrania głosu. Puste pole – obok pliku projektu, w folderze „<nazwa projektu> – nagrania”.",
+    "Wybierz folder nagrań": "Wybiera folder na nagrania głosu.",
+    "Format nagrania": "WAV 48 kHz mono, 16-bit (wystarczy do komentarza) albo 24-bit (większy zapas przy cichym mikrofonie).",
+    "Opóźnienie mikrofonu": "Przesunięcie nagrań względem obrazu w milisekundach. Gdy głos na osi jest za późno względem tego, co widziałeś, wpisz wartość dodatnią.",
+    "Przypominaj o słuchawkach przed nagraniem": "Przy pierwszym nagraniu w sesji przypomina, by nagrywać w słuchawkach – inaczej dźwięk filmu nagra się razem z głosem.",
+})
+
 # stałe opisy kontrolek rozpoznawanych po typie / właściwości
 GENERIC = {
     "color": "Kliknij, aby wybrać kolor – zmiana widoczna od razu. Ostatnio używane kolory są w próbniku.",

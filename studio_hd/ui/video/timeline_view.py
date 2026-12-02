@@ -196,6 +196,11 @@ class TimelineCanvas(QWidget):
         self._missing: dict[str, bool] = {}
         self._marker_hits: list[tuple[QRectF, str, str]] = []   # (obszar, uid, część: point/start/end/body)
         self.hl_pending: int | None = None                      # początek highlightu po pierwszym H (etap 8)
+        # etap 28: nagrywanie głosu – (uid ścieżki | None = nowa, początek, teraz), poziomy do fali na żywo,
+        # ``rec_guard()`` -> bool przy kliknięciu na osi (False = klik zignorowany)
+        self.rec_pending: tuple | None = None
+        self.rec_levels: list[float] = []
+        self.rec_guard = None
         self.marker_sel: set[str] = set()                       # zaznaczone znaczniki (wspólne z listą Znaczniki)
         self._marker_anchor: str | None = None                  # ostatnio kliknięty znacznik (Shift + klik)
         self._kf_hits: list[tuple[QRectF, str, int]] = []       # (obszar, uid klipu, t względem klipu)
@@ -734,6 +739,11 @@ class TimelineCanvas(QWidget):
         self.update(0, 0, self.width(), RULER_H)
         return True
 
+    def set_rec_pending(self, rec: tuple | None, levels: list[float] | None = None) -> None:
+        self.rec_pending = rec
+        self.rec_levels = list(levels or [])[-2000:] if rec is not None else []
+        self.update()
+
     def set_hl_pending(self, t: int | None) -> None:
         self.hl_pending = t
         self.update(0, 0, self.width(), RULER_H)
@@ -752,6 +762,8 @@ class TimelineCanvas(QWidget):
     def mousePressEvent(self, e):
         if self.seq is None:
             return
+        if self.rec_pending is not None and self.rec_guard is not None and not self.rec_guard():
+            return                                       # etap 28: nagrywanie trwa – „Zatrzymać nagrywanie?” → nie
         pos = e.position()
         self.setFocus()
         left = e.button() == Qt.MouseButton.LeftButton
@@ -1622,6 +1634,8 @@ class TimelineCanvas(QWidget):
             if row.track.locked:
                 p.fillRect(HEADER_W, y, w - HEADER_W, row.h - 1, QColor(0, 0, 0, 70))
         self._paint_drop_hints(p, rows, w, accent)
+        if self.rec_pending is not None:
+            self._paint_rec(p, rows, w)
         if rows and self.seq.tracks_of("audio"):
             ay = self.row_y(next(r for r in rows if r.track.kind == "audio")) - GAP_H
             p.fillRect(HEADER_W, ay, w - HEADER_W, GAP_H, QColor(_th().timeline_bg))
@@ -1655,6 +1669,38 @@ class TimelineCanvas(QWidget):
             p.fillRect(box, QColor(0, 0, 0, 200))
             p.setPen(QColor("white"))
             p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _paint_rec(self, p: QPainter, rows: list[Row], w: int) -> None:
+        """Etap 28: rosnący czerwony klip „● Nagrywanie…” na ścieżce docelowej (albo w pasie nowej ścieżki)."""
+        uid, a, b = self.rec_pending
+        row = next((r for r in rows if r.track.uid == uid), None) if uid else None
+        if row is not None:
+            y, h = self.row_y(row) + 2, row.h - 5
+        else:
+            aud = [r for r in rows if r.track.kind == "audio"]
+            if not aud:
+                return
+            y, h = self.row_y(aud[-1]) + aud[-1].h + 2, BOTTOM_PAD - 6
+        x0, x1 = self.t_to_x(a), max(self.t_to_x(b), self.t_to_x(a) + 2)
+        r = QRectF(x0, y, x1 - x0, h)
+        fill = QColor("#ff4d4f")
+        fill.setAlpha(110)
+        p.fillRect(r, fill)
+        p.setPen(QPen(QColor("#ff4d4f"), 1))
+        p.drawRect(r)
+        lv = self.rec_levels
+        if lv and r.width() > 4 and h > 8:                   # fala na żywo z poziomów porcji
+            n = len(lv)
+            p.setPen(QPen(QColor(255, 255, 255, 170), 1))
+            step = max(1, int(n / max(1.0, r.width())))
+            for i in range(0, n, step):
+                x = x0 + r.width() * i / n
+                v = min(1.0, max(lv[i:i + step]) * 1.5)
+                p.drawLine(QPointF(x, y + h - 1), QPointF(x, y + h - 1 - (h - 3) * v))
+        p.setPen(QColor("white"))
+        p.setFont(self._small)
+        p.drawText(r.adjusted(6, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                   "● " + tr("Nagrywanie…"))
 
     def _paint_drop_hints(self, p: QPainter, rows: list[Row], w: int, accent: QColor) -> None:
         """Etap 14: wiersz docelowy przeciągania (czerwony – zablokowany), „duch” nowej ścieżki, pas nowej ścieżki."""
