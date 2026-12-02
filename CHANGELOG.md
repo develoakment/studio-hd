@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.2.8 – (w przygotowaniu)
+## 2.2.8 – 2026-12-02
 
 - **Nagrywanie komentarza z mikrofonu** (Tryb Wideo): przycisk **●** pod podglądem, **Ctrl+Shift+R** (oba schematy
   skrótów) albo zakładka **„Głos”** w bibliotece. **● przy lecącym filmie** zaczyna komentarz od razu – bez
