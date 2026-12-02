@@ -116,27 +116,39 @@ class ExportRunner(QObject):
 
 class ExportSettings(QWidget):
     """Wspólne ustawienia eksportu (okno jednego filmu i eksport seryjny): rozdzielczość, jakość, koder, limit
-    rozmiaru, normalizacja głośności i szacowany rozmiar."""
+    rozmiaru, normalizacja głośności i szacowany rozmiar.
+
+    ``size=None`` (etap 27 – eksport wielu sekwencji): rozdzielczość i kl/s każdego pliku z jego sekwencji,
+    do wyboru tylko „jak każda sekwencja” albo krótszy bok 1080 / 720 px."""
 
     changed = Signal()
 
-    def __init__(self, size: tuple[int, int], fps, settings: QSettings, parent=None):
+    def __init__(self, size: tuple[int, int] | None, fps, settings: QSettings, parent=None):
         super().__init__(parent)
-        self.size_wh, self.fps = (int(size[0]), int(size[1])), fps
+        self.mixed = size is None
+        self.size_wh = (1920, 1080) if size is None else (int(size[0]), int(size[1]))
+        self.fps = fps or 60
         form = QFormLayout(self)
         form.setContentsMargins(0, 0, 0, 0)
         self.form = form
         self.res = QComboBox()
         w0, h0 = self.size_wh
-        self.res.addItem(tr("Jak sekwencja") + f" – {w0}×{h0}", None)
-        for hh in (2160, 1440, 1080, 720):
-            if hh < min(w0, h0):
-                w, h = self._size_for(hh)
-                self.res.addItem(f"{w}×{h}", hh)
+        from studio_hd.video.formats import fps_label
+        if self.mixed:
+            self.res.addItem(tr("Jak każda sekwencja"), None)
+            for hh in (1080, 720):
+                self.res.addItem(tr("{h}p – krótszy bok {h} px").format(h=hh), hh)
+            fps_text = tr("jak każda sekwencja")
+        else:
+            self.res.addItem(tr("Jak sekwencja") + f" – {w0}×{h0}", None)
+            for hh in (2160, 1440, 1080, 720):
+                if hh < min(w0, h0):
+                    w, h = self._size_for(hh)
+                    self.res.addItem(f"{w}×{h}", hh)
+            fps_text = f"{fps_label(fps)} " + tr("(jak sekwencja)")
         set_tip(self.res, "Rozdzielczość pliku")
         form.addRow(tr("Rozdzielczość"), self.res)
-        from studio_hd.video.formats import fps_label
-        form.addRow(tr("Klatki na sekundę"), QLabel(f"{fps_label(fps)} " + tr("(jak sekwencja)")))
+        form.addRow(tr("Klatki na sekundę"), QLabel(fps_text))
 
         self.quality = QComboBox()
         for q in E.QUALITIES:
@@ -208,9 +220,22 @@ class ExportSettings(QWidget):
         if not self.names:
             return
         w, h = self.output_size()
+        self._show_estimate([(w, h, self.fps, seconds)] if files == 1 else
+                            [(w, h, self.fps, seconds / max(1, files))] * files)
+
+    def update_estimate_many(self, items) -> None:
+        """Szacowany rozmiar wielu plików ``[(szer., wys., kl/s, sekundy)]`` – każdy w rozmiarze swojej sekwencji."""
+        if not self.names:
+            return
+        hh = self.res.currentData()
+        self._show_estimate([(*E.output_size(Sequence("", "", int(w), int(h)), hh), fps, sec)
+                             for w, h, fps, sec in items])
+
+    def _show_estimate(self, items) -> None:
         lim = self.limit_mb()
-        est = int(lim * 1_000_000 * files) if lim else \
-            E.estimate_bytes(w, h, float(self.fps), seconds, self.quality.currentData())
+        seconds = sum(sec for *_x, sec in items)
+        est = int(lim * 1_000_000 * len(items)) if lim else \
+            sum(E.estimate_bytes(w, h, float(fps), sec, self.quality.currentData()) for w, h, fps, sec in items)
         txt = ("≤ " if lim else "≈ ") + _fmt_size(est) + f"  ·  {format_duration(seconds)}"
         if not lim:
             txt += "  ·  " + tr("przybliżony – zależy od treści")
@@ -234,6 +259,7 @@ class VideoExportDialog(QDialog):
         self.setMinimumWidth(560)
         self.seq, self.pool, self.settings = seq, pool, settings
         self.result_info: E.ExportResult | None = None
+        self.project = None                  # etap 27: udany eksport całej sekwencji → ``project.record_export``
         self.runner = ExportRunner(self)
         self.runner.progress.connect(self._on_progress)
         self.runner.finished.connect(self._on_finished)
@@ -401,6 +427,8 @@ class VideoExportDialog(QDialog):
 
     def _on_finished(self, res: E.ExportResult) -> None:
         self.result_info = res
+        if self.project is not None and self.span() == (0, self.seq.duration):
+            self.project.record_export(self.seq, res.path)
         self._finish_ui()
         self.bar.setValue(1000)
         speed = res.duration / res.seconds if res.seconds else 0

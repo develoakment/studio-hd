@@ -52,6 +52,7 @@ def ui_tables() -> dict[str, list[str]]:
     from studio_hd.video import clipboard as CB, script as SC, transitions as TR, vfx as VFX
     from studio_hd.video import cta as CTA
     from studio_hd.ui.video import cta_inspector as CI
+    from studio_hd.ui.video import batch_export_dialog as BED
     return {
         "TIPS (klucze)": list(T.TIPS),
         "TIPS (opisy)": list(T.TIPS.values()),
@@ -82,6 +83,7 @@ def ui_tables() -> dict[str, list[str]]:
         "settings pages": [p[1] for p in SD.PAGES],
         "paste attributes": [g[0] for g in CB.ATTR_GROUPS.values()],                   # etap 20
         "script": list(SC.POSITIONS.values()) + [SC.PLAIN],                           # etap 24
+        "batch export scopes": list(BED.SCOPES.values()),                            # etap 27
         "cta": [t.label for t in CTA.TEMPLATES.values()] + [c[1] for c in CTA.CATEGORIES]
                + list(CTA.TEXT_KEYS.values())
                + [v for _k, v in CI.TOGGLES] + list(CI.LIKE_ICONS.values()),
@@ -164,8 +166,19 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     ws.props_page.grab()
     ws.show_library()
     ws.timeline.grab()
+    ws.tab_menu(ws.seq.uid)                              # etap 25: menu zakładki i lista ▾ sekwencji
+    ws.seq_tabs.fill_list_menu(ws.seq_tabs.list_menu)
+    from studio_hd.video.timeline import TICKS_PER_SECOND
+    ws.create_shorts([ws.add_highlight(0, TICKS_PER_SECOND, "H")["uid"]], "titles")   # etap 27: Short i jego menu
+    ws.tab_menu(ws.seq.uid)
+    ws.set_current(0)
+    ws.markers.build_menu(ws.seq.markers[0]["uid"])
+    batch = ws.batch_export(run=False)                   # etap 27: „Eksportuj sekwencje…” – grupy i filtry
+    for i in range(batch.scope.count()):
+        batch.scope.setCurrentIndex(i)
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
-               SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, "camtasia", "video", w), AboutDialog("x", "y", w)]
+               SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, "camtasia", "video", w), AboutDialog("x", "y", w),
+               batch]
     settings_dlg = dialogs[2]                            # etap 17: każda strona okna Ustawień
     for key, *_r in PAGES:
         settings_dlg.show_page(key)

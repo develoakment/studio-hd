@@ -373,6 +373,51 @@ def test_ui_script_window_ctrl_s_and_keeps_scroll(qapp, tmp_path, clip4):
     ws.close()
 
 
+def test_ui_script_window_undo_survives_apply_and_reload(qapp, tmp_path, clip4):
+    """Historia tekstu przeżywa „Zastosuj” i odświeżenie z osi; Ctrl+Shift+Z ponawia, także poza polem;
+    cofnięty tekst trafia do napisów po mapie numerów z tamtej chwili."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtTest import QTest
+    C, SH = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+    w, ws = _vw(tmp_path, clip4)
+    a = ws.add_script_line(0, at=S)
+    b = ws.add_script_line(1, at=3 * S)
+    ws.show_script()
+    win = ws.script_window
+    win.follow.setChecked(False)
+    win.text.setFocus()
+    cur = win.text.textCursor()
+    cur.setPosition(win.text.toPlainText().rindex("…"))
+    cur.deleteChar()
+    win.text.setTextCursor(cur)
+    QTest.keyClicks(win.text, "Boss")
+    edited = win.text.toPlainText()
+    _key(win.text, Qt.Key.Key_S, C)                                   # Zastosuj
+    assert SC.text_of(b) == "Boss" and not win.dirty
+    _key(win.text, Qt.Key.Key_Z, C)
+    assert "Boss" not in win.text.toPlainText()                       # pole cofa mimo „Zastosuj”
+    _key(win.text, Qt.Key.Key_Z, C | SH)                              # Ctrl+Shift+Z
+    assert win.text.toPlainText() == edited
+    win.apply_btn.setFocus()                                          # fokus poza polem
+    QTest.keyClick(win, Qt.Key.Key_Z, C)
+    QGuiApplication.processEvents()
+    assert "Boss" not in win.text.toPlainText()
+    QTest.keyClick(win, Qt.Key.Key_Z, C | SH)
+    QGuiApplication.processEvents()
+    assert win.text.toPlainText() == edited
+    # napis wstawiony na osi przesuwa numery; cofnięcie tekstu wraca też do starej mapy
+    c = ws.add_script_line(0, at=2 * S)
+    assert win.mapping == [a.uid, c.uid, b.uid]
+    win.text.undo()
+    assert win.text.toPlainText() == edited and win.mapping == [a.uid, b.uid]
+    win.text.setPlainText(edited.replace("Boss", "Boss 2"))         # czyści historię – zostaje bieżąca mapa
+    assert win.mapping == [a.uid, b.uid]
+    assert win.apply(add_new=False) and SC.text_of(b) == "Boss 2" and SC.text_of(c) == "…"
+    assert win.mapping == [a.uid, c.uid, b.uid]
+    ws.close()
+
+
 def test_ui_script_window_follow_and_new_blocks(qapp, tmp_path, clip4):
     w, ws = _vw(tmp_path, clip4)
     ws.add_script_line(0, at=S)

@@ -260,6 +260,12 @@ QFrame#ThemeTile[selected="true"] {{ border-color: {accent}; background: {soft};
 QToolButton#RateBtn {{ font-weight: 600; padding: 2px 6px; min-width: 34px; }}
 QToolButton#RateBtnOn {{ font-weight: 700; color: {accent}; padding: 2px 6px; min-width: 34px; }}
 QFrame#Card[selected="true"] {{ border: 2px solid {accent}; background: {soft}; }}
+QWidget#SeqTabsRow {{ background: {bg}; }}
+QTabBar#SeqTabs::tab {{ background: {bg2}; border: 1px solid {border}; border-top: none; border-radius: 0;
+    border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; margin-right: 2px; padding: 5px 8px 5px 12px; }}
+QTabBar#SeqTabs::tab:selected {{ background: {bg3}; border-color: {accent}; color: {text}; }}
+QToolButton#SeqTabClose {{ border: none; background: transparent; padding: 0; }}
+QToolButton#SeqTabClose:hover {{ background: {border}; border-radius: 3px; }}
 """ + t.extra
 
 

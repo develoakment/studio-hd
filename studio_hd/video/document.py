@@ -75,7 +75,7 @@ class SequenceDocument(QObject):
             tracks.append(t)
         fresh = Sequence.from_dict(dict(state, tracks=[]))
         keys = ("name", "width", "height", "fps_num", "fps_den", "sample_rate", "markers", "origin",
-                "script_styles") if header \
+                "script_styles", "done") if header \
             else ("markers",)
         for k in keys:
             setattr(seq, k, getattr(fresh, k))

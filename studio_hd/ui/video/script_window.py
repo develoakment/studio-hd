@@ -10,7 +10,7 @@ import copy
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QGuiApplication, QKeySequence, QShortcut, QSyntaxHighlighter,
                            QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
@@ -65,12 +65,28 @@ class ScriptHighlighter(QSyntaxHighlighter):
             self.setFormat(0, len(text), f)
 
 
+class ScriptEdit(QPlainTextEdit):
+    """Pole scenariusza. ``setPlainText`` / ``clear`` czyszczą historię cofania – okno musi to wiedzieć (mapy);
+    sygnał idzie przed wyczyszczeniem, póki da się ustalić mapę bieżącego tekstu."""
+    history_reset = Signal()
+
+    def setPlainText(self, text: str) -> None:
+        self.history_reset.emit()
+        super().setPlainText(text)
+
+    def clear(self) -> None:
+        self.history_reset.emit()
+        super().clear()
+
+
 class ScriptWindow(QDialog):
     def __init__(self, ws, parent=None):
         super().__init__(parent if parent is not None else ws)
         self.ws = ws
         self.doc = None
-        self.mapping: list[str] = []
+        # Historia cofania tekstu przeżywa „Zastosuj” i odświeżenia z osi (każde to zwykły krok cofania).
+        # Mapa numer → uid zależy od miejsca w tej historii: (liczba kroków cofania, od której obowiązuje, mapa).
+        self._maps: list[tuple[int, list[str]]] = [(0, [])]
         self.loaded = ""
         self._last_seek: int | None = None
         self._applying = False
@@ -109,7 +125,7 @@ class ScriptWindow(QDialog):
         bl.addWidget(self.banner_btn)
         self.banner.setVisible(False)
         lay.addWidget(self.banner)
-        self.text = QPlainTextEdit()
+        self.text = ScriptEdit()
         f = QFont("Consolas")
         f.setStyleHint(QFont.StyleHint.Monospace)
         f.setPointSizeF(max(10.0, f.pointSizeF()))
@@ -120,6 +136,8 @@ class ScriptWindow(QDialog):
         self.highlighter = ScriptHighlighter(self.text.document(), self._color_of)
         self.text.textChanged.connect(self._text_changed)
         self.text.cursorPositionChanged.connect(self._cursor_moved)
+        self.text.document().undoCommandAdded.connect(self._undo_added)
+        self.text.history_reset.connect(lambda: self._reset_maps(self.mapping))
         lay.addWidget(self.text, 1)
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -153,6 +171,10 @@ class ScriptWindow(QDialog):
         for k in ("Ctrl+Return", "Ctrl+Enter", "Ctrl+S"):            # Ctrl+S w tym oknie = Zastosuj
             sc = QShortcut(QKeySequence(k), self)
             sc.activated.connect(lambda: self.apply())
+        # cofanie tekstu także, gdy fokus jest poza polem (np. po kliknięciu „Zastosuj”); w polu działa samo
+        for k, slot in (("Ctrl+Z", self.text.undo), ("Ctrl+Y", self.text.redo), ("Ctrl+Shift+Z", self.text.redo)):
+            sc = QShortcut(QKeySequence(k), self)
+            sc.activated.connect(slot)
         self.text.installEventFilter(self)          # Ctrl+Enter w polu tekstowym (pole zjada skrót okna)
         self._status_timer = QTimer(self)
         self._status_timer.setSingleShot(True)
@@ -177,6 +199,27 @@ class ScriptWindow(QDialog):
     def dirty(self) -> bool:
         return self.text.toPlainText() != self.loaded
 
+    @property
+    def mapping(self) -> list[str]:
+        """Mapa numer → uid dla tekstu w polu – także po cofnięciu do stanu sprzed odświeżenia z osi."""
+        u = self.text.document().availableUndoSteps()
+        for pos, m in reversed(self._maps):
+            if pos <= u:
+                return m
+        return self._maps[0][1]
+
+    def _undo_added(self) -> None:
+        """Nowy krok cofania ucina gałąź ponowień – ich mapy przepadają."""
+        u = self.text.document().availableUndoSteps()
+        self._maps = [x for x in self._maps if x[0] < u] or self._maps[:1]
+
+    def _reset_maps(self, m: list[str]) -> None:
+        self._maps = [(0, list(m))]
+
+    def _set_mapping(self, m: list[str]) -> None:
+        u = self.text.document().availableUndoSteps()
+        self._maps = [x for x in self._maps if x[0] < u] + [(u, list(m))]
+
     def set_document(self, doc) -> None:
         if doc is self.doc:
             return
@@ -193,7 +236,7 @@ class ScriptWindow(QDialog):
         if doc is not None:
             doc.changed.connect(self._doc_changed)
             self.setWindowTitle(tr("Scenariusz – {name}").format(name=doc.seq.name))
-        self.reload(force=True)
+        self.reload(force=True, fresh=True)          # inna sekwencja – historia tekstu od nowa
 
     def ask(self, title: str, text: str) -> bool:
         """Pytanie tak / nie (testy podmieniają)."""
@@ -220,31 +263,41 @@ class ScriptWindow(QDialog):
     def entries(self) -> list[SC.Entry]:
         return SC.entries(self.seq, self.plain.isChecked()) if self.seq is not None else []
 
-    def reload(self, force: bool = False, ask: bool = False) -> None:
-        """Tekst z osi (mapa numer → uid od nowa). Bez ``force`` – tylko gdy nie ma niezapisanych zmian."""
+    def reload(self, force: bool = False, ask: bool = False, fresh: bool = False) -> None:
+        """Tekst z osi (mapa numer → uid od nowa). Bez ``force`` – tylko gdy nie ma niezapisanych zmian.
+        Podmiana tekstu to krok cofania w polu (Ctrl+Z wraca do tekstu sprzed „Zastosuj” / odświeżenia);
+        ``fresh`` – historia od nowa (zmiana sekwencji)."""
         if not force and self.dirty:
             return
         if ask and self.dirty and not self.ask(tr("Scenariusz"), tr("Wczytać scenariusz od nowa? Niezapisane "
                                                                     "zmiany przepadną.")):
             return
         es = self.entries()
-        self.mapping = [e.uid for e in es]
         md = SC.to_markdown(self.seq, es, tr("Scenariusz"), plain_label()) if self.seq is not None else ""
         if not es and self.seq is not None:
             md += "\n" + tr("Brak napisów scenariusza. Na osi czasu wciśnij {a} (pierwszy styl) albo {b} (drugi "
                             "styl) – napis wstawi się w miejscu głowicy, także w trakcie odtwarzania.").format(
                 a=self._key("script_line1"), b=self._key("script_line2")) + "\n"
         self.loaded = md
-        self._set_text(md)
+        self._set_text(md, undoable=not fresh)
+        if fresh:
+            self._reset_maps([e.uid for e in es])
+        else:
+            self._set_mapping([e.uid for e in es])
         self.banner.setVisible(False)
         self.highlighter.rehighlight()
         self.update_status()
 
-    def _set_text(self, md: str) -> None:
+    def _set_text(self, md: str, undoable: bool = True) -> None:
         """Podmienia tylko zmieniony fragment tekstu. ``setPlainText`` układa dokument od nowa i przy zawijaniu
-        wierszy przesuwa widok – przy długim scenariuszu skakał po każdym odświeżeniu i „Zastosuj”."""
+        wierszy przesuwa widok – przy długim scenariuszu skakał po każdym odświeżeniu i „Zastosuj”.
+        ``undoable`` – jeden krok cofania; inaczej historia pola od nowa (wyłączenie cofania ją czyści)."""
+        doc = self.text.document()
         old = self.text.toPlainText()
         if md == old:
+            if not undoable:
+                doc.setUndoRedoEnabled(False)
+                doc.setUndoRedoEnabled(True)
             return
         n = min(len(old), len(md))
         p = 0
@@ -257,14 +310,16 @@ class ScriptWindow(QDialog):
         def u16(t: str) -> int:                     # pozycje w Qt liczone w jednostkach UTF-16
             return len(t.encode("utf-16-le")) // 2
 
-        doc = self.text.document()
         cur = QTextCursor(doc)                      # osobny kursor – bez przewijania do miejsca zmiany
         cur.setPosition(u16(old[:p]))
         cur.setPosition(u16(old[:len(old) - s]), QTextCursor.MoveMode.KeepAnchor)
         self.text.blockSignals(True)
-        doc.setUndoRedoEnabled(False)               # wczytanie z osi to nie krok cofania w polu tekstu
+        if not undoable:
+            doc.setUndoRedoEnabled(False)
         try:
+            cur.beginEditBlock()                    # osobny krok – nie skleja się z pisaniem użytkownika
             cur.insertText(md[p:len(md) - s])
+            cur.endEditBlock()
         finally:
             doc.setUndoRedoEnabled(True)
             self.text.blockSignals(False)

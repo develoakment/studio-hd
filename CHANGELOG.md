@@ -2,6 +2,54 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.2.7 – 2026-12-02
+
+- **Kilka filmów w jednym projekcie – zakładki sekwencji** (Tryb Wideo): pod osią czasu jest pasek zakładek, jak
+  plansze w Grafice. Film i jego Shortsy leżą w jednym pliku projektu i przełączasz je jednym kliknięciem albo
+  **Ctrl+Tab / Ctrl+Shift+Tab**. **×** (albo **Ctrl+W**, środkowy przycisk myszy) zamyka zakładkę – sekwencja zostaje
+  w projekcie. **▾** pokazuje wszystkie sekwencje w grupach Filmy / Shortsy / Zagnieżdżone (✓ – otwarte), klik
+  otwiera zamkniętą; „Otwórz wszystkie Shortsy”, „Zamknij wszystkie oprócz bieżącej”. **+** – nowa sekwencja,
+  nowa pionowa 9:16 albo kopia bieżącej. Zakładki przeciągniesz, żeby zmienić kolejność.
+- **Każda zakładka pamięta miejsce pracy**: głowicę, powiększenie, przewinięcie osi i zaznaczone klipy – także po
+  zapisie i ponownym otwarciu projektu (otwarte zakładki, ich kolejność i aktywna zapisują się w pliku). Samo
+  przełączanie zakładek nie oznacza projektu jako zmienionego.
+- **Zmień nazwę** (dwuklik na zakładce, Ctrl+Z ją przywraca) i **Duplikuj sekwencję** (pełna, niezależna kopia w
+  nowej zakładce za oryginałem) – też w menu zakładki (prawy przycisk) obok Ustawień sekwencji, Eksportu, Zamknij /
+  Zamknij inne i Usuń. „•” przy nazwie – sekwencja ma niezapisane zmiany.
+- **Shortsy zostają w projekcie filmu**: Short z highlightu otwiera się w nowej zakładce (kilka naraz – każdy w swojej,
+  aktywny pierwszy), a Ctrl+S zapisuje ten sam plik – nie ma już pytania o nowy projekt „… – Shorts.shd”.
+  Sekwencje zagnieżdżone nie dostają zakładki, dopóki nie otworzysz ich dwuklikiem na klipie.
+- **Kopiuj / Przenieś do sekwencji** (prawy przycisk na klipie, menu Edycja, menu Wideo → Sekwencje): zaznaczone
+  klipy – z dźwiękiem, efektami, animacjami, przejściami między nimi i highlightami z zakresu – lądują **na końcu**
+  wybranej sekwencji projektu albo **w miejscu jej głowicy** (zajęte miejsce → nowa ścieżka, jak przy Ctrl+V). Inne
+  kl/s – cięcia wyrównane do klatek celu; klip 16:9 trafia do Shorta 9:16 bez zmian kadru.
+- **Przeciągnij klip na zakładkę** innej sekwencji: bez klawisza – przeniesienie na jej koniec, z **Ctrl** – kopia;
+  zakładka-cel się podświetla, a ty zostajesz w bieżącej. Przeniesienie zostawia w źródle lukę (jak Ctrl+X); Ctrl+Z
+  cofa osobno w każdej zakładce („Wklej z …” w celu, „Przenieś do …” w źródle). Kafelek biblioteki albo plik
+  upuszczony na zakładkę – przejście na nią i wstawienie na końcu.
+- **Nowa sekwencja z zaznaczenia, z zakresu I/O albo z highlightu** (np. 20-minutowy film z 2-godzinnego nagrania) –
+  ten sam rozmiar i kl/s, zawartość od 0, otwiera się w nowej zakładce. Menu highlightu (linijka i panel
+  Znaczników): „Kopiuj highlight do sekwencji ▸”; prawy przycisk na pustej linijce – zakres I/O.
+- **Highlight ↔ Short w obie strony**: dwuklik w kolumnie „Short” panelu Znaczników (albo „Otwórz Shorta” w menu
+  highlightu) przechodzi do zakładki Shorta, a menu zakładki Shorta → **„Pokaż highlight w źródle”** wraca do filmu
+  z zaznaczonym highlightem i głowicą na jego początku. Lista ▾ grupuje Shortsy według filmu: „Shortsy z „…””.
+- **Short pamięta szablon** (układ, styl napisów, rozmyte tło, napisy): prawy przycisk na highlighcie → **„Dodaj do
+  Shorta ▸”** przerabia go tym samym szablonem i dokleja na końcu Shorta (napis u góry zostaje z pierwszego), a po
+  poprawce zakresu highlightu w filmie **„Utwórz ponownie z highlightów…”** składa Shorta od nowa – z ostrzeżeniem,
+  że ręczne zmiany w nim znikną, i jednym krokiem Ctrl+Z w jego zakładce. Usunięty highlight jest pomijany. Shortsy
+  z wcześniejszych wersji nie mają przepisu – te polecenia są dla nich wyszarzone.
+- **Status „opublikowany” ✓** na zakładce i w ▾: menu zakładki → „Oznacz jako opublikowany” (każda sekwencja, też
+  film poziomy). Jest spójny z „Gotowe (opublikowane)” highlightów w panelu Znaczników – zmiana w jednym miejscu
+  zmienia drugie. Usunięcie Shorta zdejmuje powiązanie z highlightów (Ctrl+Z w filmie je przywraca).
+- **„Eksportuj sekwencje…”** (dawniej „Eksportuj Shortsy…”, ta pozycja w menu Shorts otwiera to samo okno z filtrem
+  Shortsy): filtr Shortsy / Poziome / Wszystkie / Otwarte zakładki, lista w grupach jak ▾, kolumny rozmiar, długość,
+  ostatni eksport. Jedne ustawienia jakości, ale **każdy plik w rozdzielczości i kl/s swojej sekwencji** (Shorty
+  1080×1920 i film 1920×1080 w jednej kolejce) – albo krótszy bok 1080 / 720 px.
+- **Pamięć eksportu**: projekt zapisuje, kiedy i dokąd wyeksportowano każdą sekwencję (okno eksportu całej sekwencji
+  i eksport seryjny). Podpowiedź zakładki: „Wyeksportowano 12:31 – plik.mp4”; **↻** przy nazwie – sekwencja zmieniła
+  się od eksportu (zmiana nazwy i ✓ się nie liczą, Ctrl+Z do stanu z eksportu – ↻ znika). W oknie eksportu: **„Zaznacz
+  zmienione od eksportu”** i „Pokaż w folderze”.
+
 ## 2.2.6 – 2026-12-01
 
 - **14 nowych layoutów w Studiu graficznym** (panel Layouty, okno „Nowa grafika”), opartych na najczęściej

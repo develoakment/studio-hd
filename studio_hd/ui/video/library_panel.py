@@ -777,9 +777,7 @@ class VideoAssetView(AssetView):
     def _open_seq(self, uid: str) -> None:
         if self.project is None:
             return
-        i = next((n for n, s in enumerate(self.project.sequences) if s.uid == uid), -1)
-        if i >= 0:
-            self.ws.set_current(i)
+        self.ws.set_current(uid)                     # zamknięta sekwencja – otwiera zakładkę (etap 25)
 
 
 # ---------------------------------------------------------------- Układy (szablony pionowe)
