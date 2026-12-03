@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.2 – (w przygotowaniu)
+## 2.3.2 – 2026-12-04
 
 - **Szablony folderów odcinka**: w oknie nowego projektu (Grafika i Wideo) sekcja **„Folder odcinka”** – szablon,
   folder bazowy, numer (podpowiadany jako następny wolny) i tytuł, z podglądem drzewa. Studio-HD tworzy np.
