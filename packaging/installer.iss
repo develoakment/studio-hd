@@ -7,6 +7,11 @@
 ;   /MODELS=small,medium,cuda   – co pobrać (przy cichej instalacji domyślnie nic; „none” = nic)
 ;   /NVIDIA=0|1                 – wymusza wynik wykrywania karty NVIDIA (testy)
 ;   /MODELSROOT=folder          – inny folder modeli (testy; działa też w deinstalatorze)
+;
+; Aktualizacja (jest już zainstalowany Studio-HD o tym samym AppId): bez strony wyboru folderu, nic nie jest
+; zaznaczone do pobrania poza modelami, których poprzednia instalacja nie zdążyła pobrać (brak sieci, przerwanie).
+; Modele pobrane wcześniej (instalatorem albo w programie) zostają i nie pobierają się drugi raz; model usunięty
+; w Ustawieniach programu nie wraca. Dziennik (/LOG): „Aktualizacja: X → Y” albo „Nowa instalacja”.
 
 #ifndef AppName
   #define AppName "Studio-HD"
@@ -30,6 +35,8 @@ AppUpdatesURL=https://github.com/develoakment/studio-hd/releases
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
+; aktualizacja – do folderu poprzedniej instalacji, bez pytania o folder
+DisableDirPage=auto
 ; instalacja dla bieżącego użytkownika (bez uprawnień administratora) lub dla wszystkich – wybór w oknie
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -130,6 +137,10 @@ polish.SttFailed=Nie udało się pobrać: %1.%n%n%2%n%nSpróbować ponownie? (An
 english.SttFailed=Could not download: %1.%n%n%2%n%nTry again? (Cancel – the installation continues, download the model later in Settings → Speech and captions.)
 polish.SttLater=Nie pobrano: %1.%n%nPobierzesz to później w programie: Ustawienia → Mowa i napisy.
 english.SttLater=Not downloaded: %1.%n%nYou can download it later in the program: Settings → Speech and captions.
+polish.SttUpdateIntro=Aktualizacja: pobrane modele zostają i nie pobierają się drugi raz. Zaznacz model tylko wtedy, gdy chcesz dodać nowy – modele pobierzesz lub usuniesz też w programie: Ustawienia → Mowa i napisy.
+english.SttUpdateIntro=Update: downloaded models stay and are not downloaded again. Tick a model only if you want to add a new one – you can also download or remove models in the program: Settings → Speech and captions.
+polish.UpdateMemo=Aktualizacja Studio-HD %1 → %2 (projekty, ustawienia i pobrane modele mowy zostają).
+english.UpdateMemo=Studio-HD update %1 → %2 (projects, settings and downloaded speech models are kept).
 polish.SttUninstallAsk=Usunąć też pobrane modele rozpoznawania mowy (%1)?%n%n%2%n%nZostaw je, jeśli zainstalujesz Studio-HD ponownie – nie trzeba będzie pobierać ich drugi raz.
 english.SttUninstallAsk=Also remove the downloaded speech recognition models (%1)?%n%n%2%n%nKeep them if you will install Studio-HD again – they will not need to be downloaded a second time.
 
@@ -182,6 +193,29 @@ var
   SttCanDownload: Boolean;        // False: instalacja „dla wszystkich” z innego konta (inny %LOCALAPPDATA%)
   SttRoot: String;
   SttDownloadPage: TDownloadWizardPage;
+  IsUpdate: Boolean;              // jest już zainstalowany Studio-HD (ten sam AppId)
+  PrevVersion: String;
+
+// Poprzednia instalacja: klucz deinstalacji Inno „<AppId>_is1” – dla bieżącego użytkownika albo dla wszystkich
+// (64- i 32-bitowy widok rejestru). AppId to „{GUID” bez zamykającego nawiasu (AppId={{… w [Setup]), więc klucz
+// też go nie ma. DisplayVersion – wersja poprzedniej instalacji.
+function DetectPrevInstall: Boolean;
+var
+  Key: String;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{' + '{#AppGuid}' + '_is1';
+  PrevVersion := '';
+  Result := RegKeyExists(HKCU, Key) or (IsWin64 and RegKeyExists(HKLM64, Key)) or RegKeyExists(HKLM32, Key);
+  if Result then
+    if not RegQueryStringValue(HKCU, Key, 'DisplayVersion', PrevVersion) then
+      if not (IsWin64 and RegQueryStringValue(HKLM64, Key, 'DisplayVersion', PrevVersion)) then
+        RegQueryStringValue(HKLM32, Key, 'DisplayVersion', PrevVersion);
+  if PrevVersion = '' then PrevVersion := '?';
+  if Result then
+    Log('Aktualizacja: ' + PrevVersion + ' → {#AppVersion}')
+  else
+    Log('Nowa instalacja {#AppVersion}');
+end;
 
 function SttFormatSize(Bytes: Int64): String;
 var
@@ -404,6 +438,20 @@ begin
     end;
 end;
 
+// Zaznaczone, ale niepobrane (brak sieci, przerwanie) – następna aktualizacja zaproponuje je ponownie. Pobrane
+// tu nie trafiają: model usunięty potem w programie nie wraca przy aktualizacji.
+function SttPendingIds: String;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to SttItemCount - 1 do
+    if SttSelected[I] and not SttInstalled[I] then begin
+      if Result <> '' then Result := Result + ',';
+      Result := Result + SttItems[I].Id;
+    end;
+end;
+
 function SttSelectedBytes(Installed: Boolean): Int64;
 var
   I: Integer;
@@ -437,7 +485,7 @@ end;
 procedure SttInitSelection;
 var
   I: Integer;
-  Param, Prev: String;
+  Param: String;
   AnyModel: Boolean;
 begin
   SetArrayLength(SttSelected, SttItemCount);
@@ -451,15 +499,17 @@ begin
   if SttHasNvidia then SttRecommendedId := SttDefaultGpu else SttRecommendedId := SttDefaultCpu;
   if not SttCanDownload then exit;
   Param := ExpandConstant('{param:MODELS|*}');
-  Prev := GetPreviousData('SttModels', '*');
   if Param <> '*' then
     SttSelectList(Param)                        // /MODELS=… – zawsze wygrywa
   else if WizardSilent then
     exit                                        // cicha instalacja bez /MODELS – nic
-  else if Prev <> '*' then
-    SttSelectList(Prev)                         // aktualizacja: poprzedni wybór (bez zainstalowanych)
+  else if IsUpdate then
+    // aktualizacja: tylko to, czego poprzednia instalacja nie pobrała (2.3.0 zapisywała pełny wybór
+    // w „SttModels” – pomijany, bo zawiera też modele pobrane i potem usunięte w programie)
+    SttSelectList(GetPreviousData('SttPending', ''))
   else if not AnyModel then
     SttSelectList(SttRecommendedId);            // pierwsza instalacja: polecany wg karty graficznej
+  Log('Modele mowy do pobrania: ' + SttSelectedIds);
 end;
 
 procedure SttUpdateTotal;
@@ -533,7 +583,10 @@ begin
   Intro.WordWrap := True;
   Intro.AutoSize := True;
   Intro.Width := SttPage.SurfaceWidth;
-  Intro.Caption := CustomMessage('SttIntro');
+  if IsUpdate then
+    Intro.Caption := CustomMessage('SttUpdateIntro')
+  else
+    Intro.Caption := CustomMessage('SttIntro');
   Top := Intro.Top + Intro.Height + ScaleY(6);
 
   RecName := SttName(SttIndexOf(SttRecommendedId));
@@ -723,6 +776,7 @@ begin
   for I := 0 to SttFileCount - 1 do
     SttFiles[I].Url := 'https://127.0.0.1:9/' + SttFiles[I].Name;
 #endif
+  IsUpdate := DetectPrevInstall;
   SttRoot := SttModelsRoot;
   SttHasNvidia := SttDetectNvidia;
   SttCanDownload := SttSameUser;
@@ -753,7 +807,7 @@ end;
 procedure RegisterPreviousData(PreviousDataKey: Integer);
 begin
   if SttCanDownload then
-    SetPreviousData(PreviousDataKey, 'SttModels', SttSelectedIds);
+    SetPreviousData(PreviousDataKey, 'SttPending', SttPendingIds);
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo,
@@ -763,6 +817,8 @@ var
   S: String;
 begin
   Result := '';
+  if IsUpdate then
+    Result := Result + FmtMessage(CustomMessage('UpdateMemo'), [PrevVersion, '{#AppVersion}']) + NewLine + NewLine;
   if MemoUserInfoInfo <> '' then Result := Result + MemoUserInfoInfo + NewLine + NewLine;
   if MemoDirInfo <> '' then Result := Result + MemoDirInfo + NewLine + NewLine;
   if MemoTypeInfo <> '' then Result := Result + MemoTypeInfo + NewLine + NewLine;
