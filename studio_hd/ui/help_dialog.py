@@ -92,6 +92,11 @@ FIRST_STEPS = [
                        "„Napisy – Głos”. Najpierw pobierz model w Ustawieniach → „Mowa i napisy” – z kartą NVIDIA "
                        "także Pakiet przyspieszenia. Nazwy gier i postaci wpisz do słownika. Ponowne generowanie nie "
                        "rusza napisów poprawionych ręcznie, a całość cofniesz jednym Ctrl+Z."),
+    ("Mikrofon z nagrania OBS", "Nagranie z osobnymi ścieżkami dźwięku (np. „Mikro” i „Gra”) daje na osi osobny klip "
+                                "dla każdej ścieżki, przypięty do obrazu. Ścieżka nazwana jak mikrofon („Mikrofon”, "
+                                "„Mikro”, „Mic”, „Głos”) od razu trafia na ścieżkę z głosem – napisy z głosu biorą "
+                                "tylko ją, bez dźwięku gry. Inna nazwa: kliknij ikonę mikrofonu w nagłówku ścieżki albo "
+                                "prawy klik → „Ścieżka z głosem”. Wyłączysz to w Ustawieniach → „Mowa i napisy”."),
     ("Napisy w innym języku", "Dwa sposoby, oba bez klucza API. (1) Angielski od Whispera: w oknie „Generuj napisy z "
                               "głosu” wybierz „Język napisów: Angielski” albo „Oba” – powstanie ścieżka „Napisy – "
                               "Głos (EN)” z własnymi czasami (do tłumaczenia potrzebny model medium albo large-v3; "
