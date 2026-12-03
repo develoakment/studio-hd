@@ -9,12 +9,13 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, Qt, Signal
+from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QProgressBar, QPushButton, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
+from studio_hd.core import folder_templates as FT
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
@@ -185,6 +186,15 @@ class BatchExportDialog(QDialog):
         self.b_browse.clicked.connect(self._browse)
         row.addWidget(self.b_browse)
         form.addRow(tr("Folder"), row)
+        # folder odcinka: filmy → Film, Shortsy → Shorts (szablon folderów projektu)
+        self.by_role = QCheckBox(tr("Według folderów odcinka (filmy → {film}, Shortsy → {shorts})").format(
+            film=project.folders.get("film", "—"), shorts=project.folders.get("shorts", project.folders.get("film", "—"))))
+        set_tip(self.by_role, "Eksport do folderów odcinka")
+        has_roles = bool(FT.project_dir(project, "film", False))
+        self.by_role.setVisible(has_roles)
+        self.by_role.setChecked(has_roles)
+        self.by_role.toggled.connect(self._role_toggled)
+        form.addRow("", self.by_role)
         self.pattern = QLineEdit(str(settings.value("video/batch_pattern", DEFAULT_PATTERN) or DEFAULT_PATTERN))
         set_tip(self.pattern, "Wzorzec nazwy pliku")
         self.pattern.textChanged.connect(self._refresh)
@@ -242,11 +252,12 @@ class BatchExportDialog(QDialog):
         btns.addWidget(self.b_close)
         lay.addLayout(btns)
         self._form_widgets = [self.tree, self.folder, self.b_browse, self.pattern, self.b_all, self.b_none,
-                              self.b_changed, self.scope]
+                              self.b_changed, self.scope, self.by_role]
         self._t0 = 0.0
         self._n = 0
         self._filling = False
         self._fill()
+        self._role_toggled(self.use_roles())
 
     # ------------------------------------------------------------------ lista
     def _groups(self) -> list[tuple[str, list[Sequence]]]:
@@ -376,8 +387,22 @@ class BatchExportDialog(QDialog):
 
     def jobs(self) -> list[E.ExportJob]:
         folder = Path(self.folder.text().strip() or default_dir(self.settings))
-        return [self.opts.apply(E.ExportJob(s, self.pool, str(folder / batch_file_name(
+        return [self.opts.apply(E.ExportJob(s, self.pool, str(self._folder_of(s, folder) / batch_file_name(
             s, self.pattern.text(), self.project_name)))) for s in self.chosen()]
+
+    def use_roles(self) -> bool:
+        """Eksport do folderów odcinka (projekt z szablonem folderów i zaznaczone pole)."""
+        return self.by_role.isChecked() and bool(FT.project_dir(self.project, "film", False))
+
+    def _folder_of(self, seq: Sequence, folder: Path) -> Path:
+        d = FT.sequence_dir(self.project, seq) if self.use_roles() else None
+        return Path(d) if d else folder
+
+    def _role_toggled(self, on: bool) -> None:
+        if self.runner.running:
+            return
+        self.folder.setEnabled(not on)
+        self.b_browse.setEnabled(not on)
 
     def _browse(self) -> None:
         d = QFileDialog.getExistingDirectory(self, tr("Folder eksportu"), self.folder.text())
@@ -389,7 +414,8 @@ class BatchExportDialog(QDialog):
         jobs = self.jobs()
         if not jobs:
             return
-        self.settings.setValue("video/batch_dir", str(Path(jobs[0].path).parent))
+        if not self.use_roles():
+            self.settings.setValue("video/batch_dir", str(Path(jobs[0].path).parent))
         self.settings.setValue("video/batch_pattern", self.pattern.text().strip() or DEFAULT_PATTERN)
         self.opts.remember(self.settings)
         for w in self._form_widgets:
@@ -438,6 +464,7 @@ class BatchExportDialog(QDialog):
             w.setEnabled(True)
         self.opts.set_enabled(True)
         self.b_skip.setVisible(False)
+        QTimer.singleShot(0, lambda: self._role_toggled(self.use_roles()))   # po zakończeniu wątku eksportu
         self.b_close.setText(tr("Zamknij"))
         self._refresh()
         self.bar.setValue(1000 if ok else 0)

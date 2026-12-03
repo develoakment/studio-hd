@@ -8,7 +8,7 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSpinBox,
+                               QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSpinBox,
                                QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from studio_hd.core.formats import FORMATS, get_format
@@ -240,7 +240,7 @@ class StartDialog(QDialog):
     ``{"mode": "video", "seq": {"w", "h", "fps": "60/1", "name"} | None (= dopasuj do nagrania), "name"}``.
     """
 
-    SIZES = {"mode": (760, 500), "graphics": (1080, 720), "video": (600, 560)}
+    SIZES = {"mode": (760, 500), "graphics": (1080, 780), "video": (640, 720)}
     RECENT_COUNT = 5
 
     def __init__(self, recent: list[str], autosaves: list[dict], parent=None, settings=None,
@@ -259,6 +259,13 @@ class StartDialog(QDialog):
                       "video": self._video_page()}
         for pg in self.pages.values():
             self.stack.addWidget(pg)
+        # folder odcinka (szablon folderów) – wspólny dla Grafiki i Wideo, widoczny w kroku 2
+        from studio_hd.ui.episode_box import EpisodeBox
+        self.episode = EpisodeBox(self.settings)
+        self.episode.setVisible(False)
+        lay.addWidget(self.episode)
+        self.confirm_open = self._ask_open_existing   # testy podmieniają (QMessageBox w testach wisi)
+        self.warn = lambda text: QMessageBox.warning(self, tr("Folder odcinka"), text)
         self.step = "mode"
         self._fit_pages("mode")
         self.resize(*self.SIZES["mode"])
@@ -466,6 +473,7 @@ class StartDialog(QDialog):
     def _go(self, step: str) -> None:
         self.step = step
         self.stack.setCurrentWidget(self.pages[step])
+        self.episode.setVisible(step != "mode")
         self._fit_pages(step)
         self.resize(*self.SIZES[step])
         self._recenter()
@@ -531,7 +539,28 @@ class StartDialog(QDialog):
         if f:
             self._done("open", f)
 
+    def _ask_open_existing(self, path: Path) -> bool:
+        return QMessageBox.question(
+            self, tr("Folder odcinka"),
+            tr("W tym folderze jest już projekt „{name}”. Otworzyć go zamiast tworzyć nowy?").format(name=path.name)
+        ) == QMessageBox.StandardButton.Yes
+
     def _done(self, action, payload):
+        if action in ("new", "layout") and self.step != "mode":
+            ep = self.episode.value()
+            if ep is not None:
+                bad = self.episode.problem()
+                if bad:
+                    self.warn(bad)
+                    return
+                plan = self.episode.plan()
+                if plan is not None and plan.project.exists():
+                    if self.confirm_open(plan.project):
+                        self.episode.remember()
+                        self._done("open", str(plan.project))
+                    return
+                payload = dict(payload, episode=ep)
+            self.episode.remember()
         self.action = action
         self.payload = payload
         self.accept()

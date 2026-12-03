@@ -80,7 +80,12 @@ def rec_mode(settings) -> str:
 
 
 def recordings_dir(settings, project) -> Path:
-    """Folder nagrań: z Ustawień, inaczej obok projektu „<nazwa> – nagrania”, a niezapisany projekt – dane programu."""
+    """Folder nagrań: „Głos” odcinka (szablon folderów), z Ustawień, inaczej obok projektu „<nazwa> – nagrania”,
+    a niezapisany projekt – dane programu."""
+    from studio_hd.core.folder_templates import project_dir
+    voice = project_dir(project, "voice")
+    if voice:
+        return Path(voice)
     custom = rec_opt(settings, "video/rec_dir")
     if custom:
         return Path(custom)
@@ -770,14 +775,16 @@ class VoiceRecording(QObject):
     def move_recordings(self, project_path: str, ask: bool = True) -> int:
         """Nagrania z folderu tymczasowego (projekt bez pliku) przeniesione obok projektu. Zwraca liczbę plików."""
         ws = self.ws
-        if ws.project is None or rec_opt(self.settings, "video/rec_dir"):
+        from studio_hd.core.folder_templates import project_dir
+        voice = project_dir(ws.project, "voice") if ws.project is not None else None
+        if ws.project is None or (rec_opt(self.settings, "video/rec_dir") and not voice):
             return 0
         tmp = temp_recordings_dir().resolve()
         refs = [r for r in ws.project.media if not r.missing and _inside(r.path, tmp)]
         if not refs:
             return 0
         p = Path(project_path)
-        dest = p.parent / f"{p.stem} – nagrania"
+        dest = Path(voice) if voice else p.parent / f"{p.stem} – nagrania"
         if ask:
             txt = tr("Przenieść nagrania głosu ({n}) do folderu obok projektu?\n{folder}").format(n=len(refs),
                                                                                                  folder=dest)

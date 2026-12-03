@@ -507,7 +507,7 @@ class ScriptWindow(QDialog):
                 return out[0] if out else None
         if path is None:
             from studio_hd.ui.video.export_dialog import default_dir
-            d = Path(default_dir(self.ws.settings) or Path.home())
+            d = Path(self.ws.episode_dir("captions") or default_dir(self.ws.settings) or Path.home())
             if kind == "srt":
                 t = self.ws.doc.track(self.track_uid()) if self.track_uid() and self.ws.doc is not None else None
                 code = SC.track_lang(t) if t is not None else ""
@@ -536,7 +536,7 @@ class ScriptWindow(QDialog):
             return []
         if base is None:
             from studio_hd.ui.video.export_dialog import default_dir
-            d = Path(default_dir(self.ws.settings) or Path.home())
+            d = Path(self.ws.episode_dir("captions") or default_dir(self.ws.settings) or Path.home())
             path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz wszystkie języki"), str(d / f"{self.seq.name}.srt"),
                                                   tr("Napisy SubRip (*.srt)"))
             if not path:

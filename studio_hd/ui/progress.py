@@ -70,6 +70,15 @@ class Progress:
         self._pump()
         return not self._cancelled
 
+    def set_value(self, value: int, label: str = "") -> bool:
+        """Postęp ciągły (np. bajty kopiowania przeskalowane do ``total``). Zwraca False po anulowaniu."""
+        if self.total:
+            self.dlg.setValue(max(0, min(int(value), self.total)))
+        if label:
+            self.dlg.setLabelText(label)
+        self._pump()
+        return not self._cancelled
+
     def set_label(self, label: str) -> None:
         self.dlg.setLabelText(label)
         self._pump()

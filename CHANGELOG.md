@@ -4,6 +4,17 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 
 ## 2.3.2 – (w przygotowaniu)
 
+- **Szablony folderów odcinka**: w oknie nowego projektu (Grafika i Wideo) sekcja **„Folder odcinka”** – szablon,
+  folder bazowy, numer (podpowiadany jako następny wolny) i tytuł, z podglądem drzewa. Studio-HD tworzy np.
+  „Odcinek 013 – Boss fight/” z podfolderami **Nagrania, Film, Shorts, Miniatury, Napisy, Głos** i od razu zapisuje
+  w nim projekt (gdy projekt o tej nazwie już tam jest – proponuje jego otwarcie). Projekt pamięta role podfolderów:
+  eksport sekwencji trafia do **Film**, sekwencje pionowe do **Shorts** (także w „Eksportuj sekwencje…” – pole
+  „Według folderów odcinka”), eksport grafik i klatki PNG do **Miniatury**, napisy .srt, scenariusz i rozdziały do
+  **Napisy**, nagrania komentarza i eksport głosu do **Głos**, a okno importu startuje w **Nagrania**. Import nagrania
+  spoza folderu odcinka pyta: zostaw na miejscu / kopiuj / przenieś do Nagrania (z „Zapamiętaj wybór”). Własne
+  szablony (wzór nazwy ze zmiennymi `{nr}`, `{tytuł}`, `{data}`, podfoldery z rolami, także zagnieżdżone) – nowa
+  strona **Ustawienia → Szablony folderów**. Projekty bez szablonu działają jak dotąd.
+
 - **Zaznacz klipy od głowicy w prawo / w lewo** (Tryb Wideo): **Ctrl+Alt+Shift+→** / **Ctrl+Alt+Shift+←** zaznacza
   klipy wszystkich ścieżek od głowicy do końca / od początku sekwencji, razem z klipem pod głowicą. W obu schematach
   skrótów; polecenia są też w menu Klip, Edycja i w menu prawego przycisku osi czasu.

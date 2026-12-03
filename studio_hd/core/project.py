@@ -72,6 +72,8 @@ class Project:
         self.before_save = None             # tryb Wideo dopisuje tu bieżący widok przed zapisem / autozapisem
         # etap 27: ostatni eksport każdej sekwencji {uid: {"path", "time", "sig"}} – poza historią cofania
         self.exports: dict[str, dict] = {}
+        # szablon folderów odcinka: {rola: ścieżka względna do folderu pliku .shd} – pusty = projekt bez odcinka
+        self.folders: dict[str, str] = {}
         self.scenes: list[ArtboardScene] = []
         for d in artboards or [new_artboard_data("yt_thumb", master=True)]:
             self.scenes.append(ArtboardScene(d))
@@ -189,6 +191,19 @@ class Project:
         e = self.export_info(seq)
         return e is not None and e.get("sig") != self.sequence_sig(seq)
 
+    def folder(self, role: str, create: bool = True) -> Path | None:
+        """Folder roli odcinka (Film, Shorts, Miniatury…) – bezwzględny; None bez szablonu albo przed zapisem."""
+        rel = self.folders.get(role)
+        if not rel or not self.path:
+            return None
+        p = Path(self.path).parent / rel
+        if create:
+            try:
+                p.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                return None
+        return p
+
     def mark_saved(self) -> None:
         for s in self.scenes:
             s.undo_stack.setClean()
@@ -210,7 +225,8 @@ class Project:
                 "media": self.media.to_list(), "sequences": [q.to_dict() for q in self.sequences],
                 "video_tabs": self.tabs_dict(),
                 "video_exports": {u: dict(e) for u, e in self.exports.items()
-                                  if any(q.uid == u for q in self.sequences)}}
+                                  if any(q.uid == u for q in self.sequences)},
+                "folders": dict(self.folders)}
 
     # ------------------------------------------------------------ save / load
     def save(self, path: str | None = None, autosave: bool = False, progress=None) -> str:
@@ -307,6 +323,8 @@ class Project:
         p.set_tabs_dict(data.get("video_tabs"))        # brak (stary projekt) – wszystkie niezagnieżdżone
         ex = data.get("video_exports")
         p.exports = {str(u): dict(e) for u, e in ex.items() if isinstance(e, dict)} if isinstance(ex, dict) else {}
+        fo = data.get("folders")
+        p.folders = {str(k): str(v) for k, v in fo.items() if v} if isinstance(fo, dict) else {}
         return p
 
     # ------------------------------------------------------------ autosave

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QF
                                QWidget)
 
 from studio_hd import diagnostics as diag
+from studio_hd.core import folder_templates as FT
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
@@ -253,13 +254,16 @@ class ExportSettings(QWidget):
 
 
 class VideoExportDialog(QDialog):
-    def __init__(self, seq: Sequence, pool: MediaPool, project_name: str, settings: QSettings, parent=None):
+    def __init__(self, seq: Sequence, pool: MediaPool, project_name: str, settings: QSettings, parent=None,
+                 project=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Eksport wideo"))
         self.setMinimumWidth(560)
         self.seq, self.pool, self.settings = seq, pool, settings
         self.result_info: E.ExportResult | None = None
-        self.project = None                  # etap 27: udany eksport całej sekwencji → ``project.record_export``
+        self.project = project               # etap 27: udany eksport całej sekwencji → ``project.record_export``
+        # folder odcinka (Film / Shorts) ma pierwszeństwo przed ostatnim folderem eksportu
+        self.episode_dir = FT.sequence_dir(project, seq)
         self.runner = ExportRunner(self)
         self.runner.progress.connect(self._on_progress)
         self.runner.finished.connect(self._on_finished)
@@ -274,7 +278,7 @@ class VideoExportDialog(QDialog):
         form = QFormLayout()
         row = QHBoxLayout()
         name = safe_name(f"{project_name} - {seq.name}" if project_name else seq.name)
-        self.path = QLineEdit(str(Path(default_dir(settings)) / f"{name}.mp4"))
+        self.path = QLineEdit(str(Path(self.episode_dir or default_dir(settings)) / f"{name}.mp4"))
         row.addWidget(self.path, 1)
         self.b_browse = QToolButton()
         self.b_browse.setIcon(icon("open"))
@@ -383,7 +387,8 @@ class VideoExportDialog(QDialog):
         if Path(path).exists() and QMessageBox.question(
                 self, tr("Eksport wideo"), tr("Plik już istnieje. Zastąpić go?")) != QMessageBox.StandardButton.Yes:
             return
-        self.settings.setValue("video/export_dir", str(Path(path).parent))
+        if not (self.episode_dir and FT.is_inside(path, Path(self.project.path).parent)):
+            self.settings.setValue("video/export_dir", str(Path(path).parent))
         self.opts.remember(self.settings)
         if self.seq.markers:
             self.settings.setValue("video/chapters_txt", "1" if self.chapters.isChecked() else "0")

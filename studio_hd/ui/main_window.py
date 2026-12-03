@@ -656,11 +656,15 @@ class MainWindow(QMainWindow):
                 self.set_project(Project(tr("Bez tytułu"), [d]))
                 self.set_mode("graphics")
             self._welcome()
+            if payload.get("episode"):
+                self.setup_episode(payload["episode"])
             return True
         if action == "layout":
             self.set_project(Project(tr(payload["name"]), [layout_to_artboard(payload)]))
             self.set_mode("graphics")
             self._welcome()
+            if payload.get("episode"):
+                self.setup_episode(payload["episode"])
             return True
         if action == "open":
             return self.open_path(payload)
@@ -676,6 +680,32 @@ class MainWindow(QMainWindow):
             Path(payload["meta"]).unlink(missing_ok=True)
             return action == "recover"
         return False
+
+    def setup_episode(self, ep: dict) -> bool:
+        """Nowy projekt w folderze odcinka: tworzy foldery z szablonu, zapisuje .shd w środku i zapamiętuje role
+        (Film, Shorts, Miniatury…) w projekcie. Błąd – komunikat, projekt zostaje bez folderu."""
+        from studio_hd.core import folder_templates as F
+        from studio_hd.ui.episode_box import episode_plan
+        plan = episode_plan(ep)
+        if plan is None or not self.project:
+            return False
+        try:
+            F.create(plan)
+        except OSError as e:
+            log.exception("Nie udało się utworzyć folderu odcinka %s", plan.root)
+            QMessageBox.warning(self, tr("Folder odcinka"),
+                                tr("Nie udało się utworzyć folderu odcinka") + f":\n{plan.root}\n\n{e}")
+            return False
+        path = F.unique_file(plan.project)
+        self.project.path = str(path)
+        self.project.name = path.stem
+        self.project.folders = dict(plan.roles)
+        self.settings.setValue("last_dir", str(plan.root))
+        if not self.save():
+            return False
+        log.info("Utworzono folder odcinka %s", plan.root)
+        self.statusBar().showMessage(tr("Utworzono folder odcinka") + f": {plan.root}", 6000)
+        return True
 
     def _new_video_project(self, payload: dict) -> None:
         """Nowy projekt Trybu Wideo: plansza miniatury (jak każdy projekt) + sekwencja w wybranym formacie albo
@@ -2054,16 +2084,24 @@ class MainWindow(QMainWindow):
         self._on_tab(0)
 
     # ================================================================ export & preview
+    def _thumbs_dir(self) -> str | None:
+        """Folder „Miniatury” odcinka (szablon folderów) albo None."""
+        from studio_hd.core.folder_templates import project_dir
+        return project_dir(self.project, "thumbs")
+
     def export_dialog(self):
         if not self.project:
             return
         self.props.flush()
         self.filters.flush()
-        dlg = ExportDialog(self.project.scenes, self.scene, self.project.name, self.settings.value("export_dir", ""), self)
+        thumbs = self._thumbs_dir()
+        dlg = ExportDialog(self.project.scenes, self.scene, self.project.name,
+                           thumbs or self.settings.value("export_dir", ""), self)
         if not dlg.exec():
             return
         o = dlg.options()
-        self.settings.setValue("export_dir", o["dir"])
+        if not thumbs:                      # folder odcinka nie zastępuje ostatniego folderu innych projektów
+            self.settings.setValue("export_dir", o["dir"])
         results = []
         with Progress(self, tr("Eksport"), len(o["scenes"]), show_now=True) as pr:
             for n, sc in enumerate(o["scenes"], start=1):
@@ -2091,7 +2129,8 @@ class MainWindow(QMainWindow):
     def quick_export(self):
         if not self.scene:
             return
-        f, _ = QFileDialog.getSaveFileName(self, tr("Eksport PNG"), str(Path(self.settings.value("export_dir", str(Path.home()))) /
+        start = self._thumbs_dir() or self.settings.value("export_dir", str(Path.home()))
+        f, _ = QFileDialog.getSaveFileName(self, tr("Eksport PNG"), str(Path(start) /
                                                                      f"{self.project.name}_{self.scene.name}.png"), "PNG (*.png)")
         if f:
             r = export_scene(self.scene, f, "png")

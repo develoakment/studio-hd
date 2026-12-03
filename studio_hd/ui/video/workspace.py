@@ -1415,7 +1415,7 @@ class VideoWorkspace(QWidget):
         self._pause()
         from studio_hd.ui.video.chapters_dialog import ChaptersDialog
         from studio_hd.ui.video.export_dialog import default_dir
-        ChaptersDialog(self.seq, self, default_dir(self.settings)).exec()
+        ChaptersDialog(self.seq, self, self.episode_dir("captions") or default_dir(self.settings)).exec()
 
     # ================================================================ wstawianie
     def insert_asset(self, aid: int, at: int | None = None, track_uid: str | None = None, show: bool = True) -> list:
@@ -3518,6 +3518,11 @@ class VideoWorkspace(QWidget):
             self.status.emit(tr("Nie można przesunąć – klip nachodziłby na inny."))
 
     # ================================================================ eksport
+    def episode_dir(self, role: str, create: bool = True) -> str | None:
+        """Folder roli odcinka (Film, Shorts, Miniatury, Napisy, Głos, Nagrania) albo None – projekt bez szablonu."""
+        from studio_hd.core.folder_templates import project_dir
+        return project_dir(self.project, role, create)
+
     def _pause(self) -> None:
         if self.player is not None:
             self.player.pause()
@@ -3532,10 +3537,10 @@ class VideoWorkspace(QWidget):
         from studio_hd.ui.video.export_dialog import VideoExportDialog
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            dlg = VideoExportDialog(self.seq, self.project.media, self.project.name, self.settings, self)
+            dlg = VideoExportDialog(self.seq, self.project.media, self.project.name, self.settings, self,
+                                    project=self.project)       # pamięć eksportu (etap 27), folder odcinka
         finally:
             QApplication.restoreOverrideCursor()
-        dlg.project = self.project                   # etap 27: pamięć eksportu całej sekwencji
         dlg.exec()
         if dlg.result_info is not None:
             self.status.emit(tr("Wyeksportowano: {path}").format(path=dlg.result_info.path))
@@ -3573,7 +3578,7 @@ class VideoWorkspace(QWidget):
         if self._past_end("Zapisz klatkę jako PNG"):
             return
         from studio_hd.ui.video.export_dialog import default_dir
-        d = self.settings.value("video/frame_dir", "") or default_dir(self.settings)
+        d = self.episode_dir("thumbs") or self.settings.value("video/frame_dir", "") or default_dir(self.settings)
         path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz klatkę jako PNG"),
                                               str(Path(d) / f"{self._frame_name()}.png"), "PNG (*.png)")
         if path:
@@ -3583,7 +3588,8 @@ class VideoWorkspace(QWidget):
         if not path.lower().endswith(".png"):
             path += ".png"
         if self.render_frame().save(path, "PNG"):
-            self.settings.setValue("video/frame_dir", str(Path(path).parent))
+            if not self.episode_dir("thumbs", False):
+                self.settings.setValue("video/frame_dir", str(Path(path).parent))
             self.status.emit(tr("Zapisano klatkę: {path}").format(path=path))
             return True
         QMessageBox.warning(self, tr("Zapisz klatkę jako PNG"), tr("Nie udało się zapisać pliku."))
@@ -3882,8 +3888,8 @@ class VideoWorkspace(QWidget):
             from studio_hd.ui.video.export_dialog import default_dir
             code = SC.track_lang(t)
             name = f"{self.seq.name}.{code}.srt" if code else f"{self.seq.name}.srt"
-            path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz napisy"),
-                                                  str(Path(default_dir(self.settings) or Path.home()) / name),
+            d = self.episode_dir("captions") or default_dir(self.settings) or Path.home()
+            path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz napisy"), str(Path(d) / name),
                                                   tr("Napisy SubRip (*.srt)"))
             if not path:
                 return None
@@ -3902,7 +3908,8 @@ class VideoWorkspace(QWidget):
         if path is None:
             from studio_hd.ui.video.export_dialog import default_dir
             path, _ = QFileDialog.getOpenFileName(self, tr("Importuj napisy .srt"),
-                                                  str(default_dir(self.settings) or Path.home()),
+                                                  str(self.episode_dir("captions") or default_dir(self.settings)
+                                                      or Path.home()),
                                                   tr("Napisy SubRip (*.srt);;Wszystkie pliki (*)"))
             if not path:
                 return None
@@ -3969,7 +3976,8 @@ class VideoWorkspace(QWidget):
         if fmt == "mp3":
             filters.reverse()
         path, chosen = QFileDialog.getSaveFileName(self, tr("Eksportuj głos"),
-                                                   str(Path(default_dir(self.settings)) / f"{name}.{fmt}"),
+                                                   str(Path(self.episode_dir("voice") or default_dir(self.settings))
+                                                       / f"{name}.{fmt}"),
                                                    ";;".join(filters))
         if path:
             if not path.lower().endswith((".wav", ".mp3")):
