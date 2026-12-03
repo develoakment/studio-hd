@@ -290,6 +290,10 @@ TIPS: dict[str, str] = {
     "Odłącz dźwięk od obrazu": "Rozdziela zaznaczone klipy – dźwięk i obraz można potem przesuwać osobno.",
     "Włącz / wyłącz klip": "Wyłączony klip zostaje na osi, ale nie jest widoczny ani słyszalny.",
     "Zaznacz wszystkie klipy": "Zaznacza wszystkie klipy w sekwencji.",
+    "Zaznacz klipy w prawo od głowicy": "Zaznacza klipy od głowicy do końca sekwencji na wszystkich ścieżkach "
+                                        "(także klip pod głowicą).",
+    "Zaznacz klipy w lewo od głowicy": "Zaznacza klipy od początku sekwencji do głowicy na wszystkich ścieżkach "
+                                       "(także klip pod głowicą).",
     "Pełny ekran": "Podgląd na cały ekran (Esc – powrót). Skróty odtwarzania działają dalej.",
     "Jakość podglądu": "Niższa jakość podglądu odciąża komputer. Eksport zawsze jest w pełnej jakości.",
     "Usuń znacznik": "Usuwa zaznaczone znaczniki.",

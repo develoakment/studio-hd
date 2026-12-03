@@ -555,6 +555,8 @@ class VideoWorkspace(QWidget):
         V("normalize_clip", self.normalize_clips, "volume")
         V("toggle_clip", self.toggle_clips, "eye")
         V("select_all", self.select_all)
+        V("select_right", lambda: self.select_beside(True))
+        V("select_left", lambda: self.select_beside(False))
         V("copy", self.copy_clips, "copy")
         V("cut", self.cut_clips, "cut")
         V("paste", lambda: self.paste(), "paste")
@@ -671,7 +673,8 @@ class VideoWorkspace(QWidget):
         self._add_script_menu(m)
         m.addSeparator()
         sub(m, "Klip", "scissors", ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "nudge_left",
-                                    "nudge_right", "toggle_clip", "select_all", None, "properties"))
+                                    "nudge_right", "toggle_clip", "select_all", "select_left", "select_right", None,
+                                    "properties"))
         sub(m, "Efekty", "freeze", ("freeze", "reverse", "zoom_region", "add_transition", "blur_bg"))
         snd = sub(m, "Dźwięk", "volume_off", ("record_voice", None, "mute_clip", "normalize_clip", "sync_audio", None,
                                               "unlink", "link"))
@@ -764,7 +767,7 @@ class VideoWorkspace(QWidget):
         self._add_sequence_actions(m)
         m.addSeparator()
         for aid in ("play", "shuttle_back", "shuttle_stop", "shuttle_fwd", "play_slower", "play_faster", None, "split", "delete", "ripple_delete",
-                    "trim_start", "trim_end", "toggle_clip", "select_all", None, "marker", "highlight",
+                    "trim_start", "trim_end", "toggle_clip", "select_all", "select_left", "select_right", None, "marker", "highlight",
                     "save_highlight", "next_marker", "prev_marker", "mark_in", "mark_out", "clear_in", "clear_out", "clear_range", None,
                     "prev_edit", "next_edit",
                     None, "zoom_in", "zoom_out", "zoom_fit", "snapping", "linking", None, "fullscreen"):
@@ -778,7 +781,8 @@ class VideoWorkspace(QWidget):
         tylko w Trybie Wideo (akcje Grafiki z tymi samymi skrótami są wtedy schowane)."""
         A = self.actions_by_id
         out = [m.addSeparator()]
-        for aid in ("cut", "copy", "paste", "paste_insert", "paste_attrs", "duplicate", "delete", None, "select_all"):
+        for aid in ("cut", "copy", "paste", "paste_insert", "paste_attrs", "duplicate", "delete", None, "select_all", "select_left",
+                    "select_right"):
             if aid is None:
                 out.append(m.addSeparator())
             else:
@@ -2115,6 +2119,11 @@ class VideoWorkspace(QWidget):
     def select_all(self) -> None:
         if self.seq:
             self.timeline.select([c.uid for _t, c in edit.all_clips(self.seq)])
+
+    def select_beside(self, forward: bool) -> None:
+        """Ctrl+Alt+Shift+→ / ←: klipy wszystkich ścieżek od głowicy w prawo / w lewo (także ten pod głowicą)."""
+        if self.seq:
+            self.timeline.select(edit.clips_beside(self.seq, self._t(), forward))
 
     # ================================================================ schowek klipów (etap 20)
     @staticmethod

@@ -2,6 +2,12 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.2 – (w przygotowaniu)
+
+- **Zaznacz klipy od głowicy w prawo / w lewo** (Tryb Wideo): **Ctrl+Alt+Shift+→** / **Ctrl+Alt+Shift+←** zaznacza
+  klipy wszystkich ścieżek od głowicy do końca / od początku sekwencji, razem z klipem pod głowicą. W obu schematach
+  skrótów; polecenia są też w menu Klip, Edycja i w menu prawego przycisku osi czasu.
+
 ## 2.3.1 – 2026-12-03
 
 - **Ścieżka mikrofonu z nagrania OBS** (Tryb Wideo): nagranie z kilkoma ścieżkami dźwięku, w którym ścieżka nazywa

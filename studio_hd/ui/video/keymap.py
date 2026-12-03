@@ -47,6 +47,8 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "normalize_clip": ("Normalizuj głośność klipu", "", ""),
     "toggle_clip": ("Włącz / wyłącz klip", "Shift+E", "Shift+E"),
     "select_all": ("Zaznacz wszystkie klipy", "Ctrl+A", "Ctrl+A"),
+    "select_right": ("Zaznacz klipy w prawo od głowicy", "Ctrl+Alt+Shift+Right", "Ctrl+Alt+Shift+Right"),
+    "select_left": ("Zaznacz klipy w lewo od głowicy", "Ctrl+Alt+Shift+Left", "Ctrl+Alt+Shift+Left"),
     # etap 20: schowek klipów – w obu schematach te same skróty
     "copy": ("Kopiuj", "Ctrl+C", "Ctrl+C"),
     "cut": ("Wytnij", "Ctrl+X", "Ctrl+X"),

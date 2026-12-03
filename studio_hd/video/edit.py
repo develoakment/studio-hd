@@ -40,6 +40,11 @@ def all_clips(seq: Sequence):
             yield t, c
 
 
+def clips_beside(seq: Sequence, t: int, forward: bool) -> list[str]:
+    """Klipy wszystkich ścieżek w prawo (``forward``) albo w lewo od ``t`` – razem z klipem przeciętym głowicą."""
+    return [c.uid for _t, c in all_clips(seq) if (c.end > t if forward else c.start < t)]
+
+
 def with_linked(seq: Sequence, uids, linked: bool = True) -> set[str]:
     """Zaznaczenie rozszerzone o klipy połączone (obraz ↔ dźwięk)."""
     uids = set(uids)
