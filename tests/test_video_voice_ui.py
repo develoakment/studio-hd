@@ -31,6 +31,9 @@ def mic(monkeypatch):
 
 def _vw(tmp_path, clip, countdown=False):
     w, ws, aid = _video_window(tmp_path, clip)
+    # nagranie gry bez oznaczania jego ścieżki „Mikrofon” jako głosu – te testy liczą tylko nagrane komentarze
+    # (ścieżka mikrofonu z OBS: test_video_voice_tracks.py)
+    ws.settings.setValue("stt/auto_voice", False)
     ws.insert_asset(aid, at=0)
     ws.settings.setValue("video/rec_countdown", countdown)
     ws.settings.setValue("video/rec_tip", False)

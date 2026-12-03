@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-from studio_hd.video.media import MediaInfo, file_signature, probe
+from studio_hd.video.media import MediaInfo, file_signature, probe, voice_positions
 from studio_hd.video.timemap import clip_duration
 
 TICKS_PER_SECOND = 705_600_000
@@ -370,6 +370,15 @@ class TrackIndex:
         return self.overlapping(t, t + 1)
 
 
+def _voice_slot(t: Track) -> bool:
+    """Miejsce na ścieżkę mikrofonu: ścieżka z głosem albo pusta (nie muzyki) – nie ścieżka z dźwiękiem gry."""
+    return t.voice or (not t.clips and not t.music)
+
+
+def _not_voice(t: Track) -> bool:
+    return not t.voice
+
+
 @dataclass
 class Sequence:
     """Jeden film (np. „Odcinek 12” 16:9 albo „Short – boss” 9:16)."""
@@ -491,21 +500,30 @@ class Sequence:
         track.clips.append(c)
         return c
 
-    def _free_track(self, kind: str, start: int, end: int, after: Track | None = None) -> Track:
+    def _find_free(self, kind: str, start: int, end: int, after: Track | None = None, accept=None) -> Track | None:
+        """Pierwsza odblokowana ścieżka wolna w [start, end) (``accept(track)`` – dodatkowy warunek) albo None."""
         tracks = self.tracks_of(kind)
         if after is not None and after in tracks:     # tylko ścieżki poniżej ``after`` (kolejne ścieżki audio)
             tracks = tracks[tracks.index(after) + 1:]
         for t in tracks:
-            if not t.locked and not t.overlaps(start, end):
+            if not t.locked and not t.overlaps(start, end) and (accept is None or accept(t)):
                 return t
-        return self.add_track(kind)
+        return None
+
+    def _free_track(self, kind: str, start: int, end: int, after: Track | None = None, accept=None) -> Track:
+        """Jak ``_find_free``, a bez wolnej – nowa ścieżka."""
+        return self._find_free(kind, start, end, after, accept) or self.add_track(kind)
 
     def insert_media(self, ref: MediaRef, at: int | None = None, src_in: int = 0, src_out: int | None = None,
-                     audio: bool = True) -> list[Clip]:
+                     audio: bool = True, voice: bool = False) -> list[Clip]:
         """Wstawia medium: klip obrazu na wolną ścieżkę wideo i każdą ścieżkę audio pliku na osobną ścieżkę audio.
 
         Plik z OBS z 3 ścieżkami (gra, mikrofon, Discord) daje 1 klip wideo + 3 klipy audio ze wspólnym ``link``.
         Czasy są wyrównywane do klatek sekwencji.
+
+        ``voice`` – ścieżka mikrofonu (po nazwie z OBS – ``media.voice_positions``) trafia na ścieżkę z głosem albo
+        na pustą ścieżkę, która zostaje ścieżką z głosem (napisy z głosu, ściszanie muzyki); pozostałe ścieżki tego
+        pliku omijają ścieżki z głosem.
         """
         info = ref.info
         full = s_to_ticks(info.duration)
@@ -523,9 +541,21 @@ class Sequence:
             t.clips.append(c)
             clips.append(c)
         if audio:
+            mics = set(voice_positions(info.audio)) if voice else set()
             prev: Track | None = None
             for a in info.audio:
-                t = self._free_track("audio", start, start + dur, after=prev)
+                mic = a.position in mics
+                if mic:
+                    accept = _voice_slot
+                else:
+                    accept = _not_voice if mics else None
+                if mics:            # kolejność ścieżek pliku ustępuje podziałowi głos / reszta (bez zbędnych ścieżek)
+                    t = (self._find_free("audio", start, start + dur, after=prev, accept=accept)
+                         or self._free_track("audio", start, start + dur, accept=accept))
+                else:
+                    t = self._free_track("audio", start, start + dur, after=prev)
+                if mic:
+                    t.voice, t.music = True, False
                 c = Clip(new_uid(), ref.uid, start, src_in, src_out, f"audio:{a.position}", link,
                          a.title or ref.display_name)
                 t.clips.append(c)

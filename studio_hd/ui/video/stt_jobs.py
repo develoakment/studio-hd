@@ -26,6 +26,7 @@ from studio_hd.video import stt_worker as SW
 
 DEFAULTS = {"stt/model": "", "stt/language": "pl", "stt/device": "auto", "stt/models_dir": "",
             "stt/glossary": "", "stt/words": True,
+            "stt/auto_voice": True,      # ścieżka mikrofonu z OBS (po nazwie) → ścieżka z głosem przy wstawianiu
             # etap 30: tłumaczenie przez czat z AI (czat do otwarcia, polecenie – "" = domyślne, ostatni język)
             "translate/chat": "claude", "translate/prompt": "", "translate/lang": "en"}
 DEVICES = {"auto": "Automatycznie", "cpu": "Procesor", "cuda": "Karta NVIDIA"}

@@ -84,8 +84,10 @@ class ScriptEdit(QPlainTextEdit):
 
 
 class ScriptWindow(QDialog):
-    def __init__(self, ws, parent=None):
-        super().__init__(parent if parent is not None else ws)
+    def __init__(self, ws):
+        # Bez rodzica: samodzielne okno z własnym przyciskiem na pasku zadań i miejscem w Alt+Tab (okno z rodzicem
+        # Windows traktuje jak „posiadane” – bez Alt+Tab, zawsze nad głównym). Zamyka je ``VideoWorkspace.close``.
+        super().__init__(None)
         self.ws = ws
         self.doc = None
         # Historia cofania tekstu przeżywa „Zastosuj” i odświeżenia z osi (każde to zwykły krok cofania).

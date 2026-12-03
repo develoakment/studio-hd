@@ -1292,8 +1292,14 @@ class SpeechPage(SettingsPage):
         self.after_rec = QCheckBox(tr("Twórz napisy po nagraniu komentarza"))
         set_tip(self.after_rec, "Voice to text")
         fr.addRow(self.after_rec)
+        self.auto_voice = QCheckBox(tr("Rozpoznawaj ścieżkę mikrofonu w nagraniach z OBS"))
+        set_tip(self.auto_voice, "Rozpoznawaj ścieżkę mikrofonu")
+        fr.addRow(self.auto_voice)
         fr.addRow(_hint(tr("Słownik: nazwy gier, postaci i nicki po przecinku – model zapisze je poprawnie. Napisy "
                            "trafiają na ścieżkę „Napisy – Głos” nad obrazem (styl „Narracja”).")))
+        fr.addRow(_hint(tr("Ścieżka mikrofonu: nagranie z kilkoma ścieżkami dźwięku, w którym ścieżka nazywa się np. "
+                           "„Mikrofon”, „Mikro”, „Mic” albo „Głos”, trafia na ścieżkę z głosem (ikona mikrofonu). "
+                           "Ręcznie: ikona mikrofonu w nagłówku ścieżki albo prawy klik → „Ścieżka z głosem”.")))
         # tłumaczenie przez czat z AI (etap 30)
         from studio_hd.video import translate as TL
         self.TL = TL
@@ -1457,6 +1463,7 @@ class SpeechPage(SettingsPage):
         _combo_set(self.language, J.stt_opt(s, "stt/language"))
         self.glossary.setText(J.stt_opt(s, "stt/glossary"))
         self.words.setChecked(J.stt_opt(s, "stt/words"))
+        self.auto_voice.setChecked(J.stt_opt(s, "stt/auto_voice"))
         from studio_hd.ui.video.voice_panel import rec_opt
         self.after_rec.setChecked(rec_opt(s, "video/rec_stt"))
         _combo_set(self.chat, J.stt_opt(s, "translate/chat"))
@@ -1468,6 +1475,7 @@ class SpeechPage(SettingsPage):
         s.setValue("stt/language", self.language.currentData() or "")
         s.setValue("stt/glossary", self.glossary.text().strip())
         s.setValue("stt/words", self.words.isChecked())
+        s.setValue("stt/auto_voice", self.auto_voice.isChecked())
         s.setValue("video/rec_stt", self.after_rec.isChecked())
         s.setValue("translate/chat", self.chat.currentData() or self.TL.DEFAULT_CHAT)
         p = self.prompt.toPlainText().strip()

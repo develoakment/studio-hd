@@ -1254,6 +1254,8 @@ class VideoWorkspace(QWidget):
         self.meter_timer.stop()
         if self._fullscreen is not None:
             self._fullscreen.close()
+        if self.script_window is not None:            # samodzielne okno – bez tego trzymałoby program przy życiu
+            self.script_window.close()
         if self.player is not None:
             self.player.close()
             self.player = None
@@ -1659,12 +1661,18 @@ class VideoWorkspace(QWidget):
         seq = self.seq
         match = self._should_match(ref)
         t = self.player.position if at is None and self.player else (at or 0)
+        from studio_hd.ui.video import stt_jobs as STJ
+        from studio_hd.video.media import voice_positions
+        mics = voice_positions(ref.info.audio) if STJ.stt_opt(self.settings, "stt/auto_voice") else []
 
         def fn():
             if match:
                 edit.match_media(seq, ref)
-            clips = seq.insert_media(ref, at=t)
+            before = {x.uid for x in seq.tracks if x.voice}
+            clips = seq.insert_media(ref, at=t, voice=bool(mics))    # ścieżka mikrofonu → ścieżka z głosem
             self._prefer_track(clips, track_uid)
+            if mics:
+                edit.settle_voice(seq, clips, mics, before)
             if music:                                    # kategoria „Muzyka”: ścieżka ściszana pod głosem
                 for c in clips:
                     tr_, _c = edit.find_clip(seq, c.uid)
@@ -2746,10 +2754,12 @@ class VideoWorkspace(QWidget):
                     m.addAction(icon("film"), tr("Plik podglądowy: tworzenie…")).setEnabled(False)
                 else:
                     m.addAction(icon("film"), tr("Utwórz plik podglądowy"), lambda: self.make_proxy(ref))
-            if c is not None and _tr is not None and _tr.voice and c.audio_track is not None:
+            if c is not None and _tr is not None and _tr.kind == "audio" and c.audio_track is not None:
                 m.addSeparator()                         # etap 28 / 29: Voice to text (Whisper offline)
-                a = m.addAction(icon("text"), tr("Generuj napisy z głosu…"), lambda u=c.uid: self.voice_to_text(u))
-                set_tip(a, "Generuj napisy z głosu")
+                self._add_voice_toggle(m, _tr)
+                if _tr.voice:
+                    a = m.addAction(icon("text"), tr("Generuj napisy z głosu…"), lambda u=c.uid: self.voice_to_text(u))
+                    set_tip(a, "Generuj napisy z głosu")
                 m.setToolTipsVisible(True)
             if ref is not None and not ref.missing:
                 from studio_hd.ui.asset_browser import reveal_in_explorer
@@ -2758,6 +2768,8 @@ class VideoWorkspace(QWidget):
         elif track_uid and t is None:
             track = self.doc.track(track_uid)
             m.addAction(tr("Zmień nazwę ścieżki…"), lambda: self._rename_track(track_uid))
+            if track is not None and track.kind == "audio":
+                self._add_voice_toggle(m, track)
             if track is not None and track.voice and track.clips:       # etap 29: napisy z całej ścieżki głosu
                 first = min(track.clips, key=lambda x: x.start)
                 a = m.addAction(icon("text"), tr("Generuj napisy z głosu…"),
@@ -2797,6 +2809,15 @@ class VideoWorkspace(QWidget):
             im = m.addMenu(icon("film"), tr("Wstaw sekwencję"))
             self._fill_insert_menu(im, t)
         return m
+
+    def _add_voice_toggle(self, m: QMenu, track) -> None:
+        """„Ścieżka z głosem” (zaznaczana) – ręczne oznaczenie ścieżki mikrofonu (to samo co ikona mikrofonu
+        w nagłówku ścieżki): napisy z głosu, ściszanie muzyki, eksport głosu."""
+        a = m.addAction(icon("mic"), tr("Ścieżka z głosem"), lambda u=track.uid: self.timeline._toggle_track(u, "voice"))
+        a.setCheckable(True)
+        a.setChecked(bool(track.voice))
+        a.setEnabled(not track.locked)
+        set_tip(a, "Ścieżka z głosem")
 
     def _add_track_actions(self, m: QMenu, track) -> None:
         """„Dodaj ścieżkę obrazu / dźwięku powyżej / poniżej” bieżącej ścieżki (etap 14)."""

@@ -1059,6 +1059,24 @@ def _new_voice_track(seq: Sequence) -> Track:
     return t
 
 
+def settle_voice(seq: Sequence, clips: list[Clip], mics, before: set[str]) -> None:
+    """Po wstawieniu nagrania z mikrofonem i przeniesieniu klipu na upuszczoną ścieżkę (``_prefer_track``):
+    ścieżka, na którą trafił klip mikrofonu i która ma tylko klipy tego wstawienia, zostaje ścieżką z głosem;
+    ścieżka oznaczona przy wstawianiu, a teraz pusta, wraca do zwykłej. ``mics`` – numery ścieżek audio pliku
+    z mikrofonem, ``before`` – uid ścieżek z głosem sprzed wstawienia."""
+    mics = set(mics)
+    mine = {c.uid for c in clips}
+    for c in clips:
+        if c.audio_track not in mics or c.nested:
+            continue
+        t, _c = find_clip(seq, c.uid)
+        if t is not None and not t.voice and all(x.uid in mine for x in t.clips):
+            t.voice, t.music = True, False
+    for t in seq.tracks_of("audio"):
+        if t.voice and t.uid not in before and not t.clips:
+            t.voice = False
+
+
 def voice_track(seq: Sequence, start: int, end: int, mode: str = "new") -> Track:
     """Ścieżka na nagranie głosu w [start, end).
 

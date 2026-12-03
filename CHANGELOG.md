@@ -2,6 +2,23 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.1 – 2026-12-03
+
+- **Ścieżka mikrofonu z nagrania OBS** (Tryb Wideo): nagranie z kilkoma ścieżkami dźwięku, w którym ścieżka nazywa
+  się jak mikrofon („Mikrofon”, „Mikro”, „Mic/Aux”, „Głos”, „Komentarz”…), przy wstawianiu trafia od razu na
+  **ścieżkę z głosem** – działa „Generuj napisy z głosu” (rozpoznawana jest tylko ta ścieżka, bez dźwięku gry)
+  i ściszanie muzyki pod głosem. Dźwięk gry i Discord omijają ścieżkę z głosem; kolejne nagrania trafiają na te
+  same ścieżki. Wszystkie ścieżki nadal są przypięte do obrazu.
+- Ręcznie: nowa pozycja **„Ścieżka z głosem”** (zaznaczana) w menu prawego przycisku klipu dźwięku i nagłówka
+  ścieżki (obok ikony mikrofonu w nagłówku i pola we Właściwościach). Wyłącznik automatu: Ustawienia → Mowa
+  i napisy → „Rozpoznawaj ścieżkę mikrofonu w nagraniach z OBS”.
+- **Instalator rozpoznaje aktualizację**: nie pyta o folder, na stronie „Gotowy do instalacji” pokazuje
+  „Aktualizacja Studio-HD X → Y” i **nie zaznacza żadnego modelu mowy** – poza tymi, których poprzednia instalacja
+  nie zdążyła pobrać (brak sieci, przerwanie). Model usunięty w Ustawieniach programu nie wraca przy aktualizacji,
+  a aktualizacja ze starszej wersji nie proponuje już polecanego modelu (do 1,6 GB) jak przy pierwszej instalacji.
+  Pobrane modele, jak dotąd, nie pobierają się drugi raz.
+- **Okno Scenariusza** jest samodzielnym oknem – ma przycisk na pasku zadań i miejsce w Alt+Tab.
+
 ## 2.3.0 – 2026-12-02
 
 - **Modele mowy w instalatorze**: nowa strona **„Rozpoznawanie mowy (napisy z głosu)”** opisuje każdy model po

@@ -637,6 +637,7 @@ TIPS.update({
 # etap 29 – rozpoznawanie mowy (Ustawienia → Mowa i napisy, okno „Generuj napisy z głosu”)
 TIPS.update({
     "Anuluj rozpoznawanie mowy": "Przerywa rozpoznawanie mowy (także zadania w kolejce). Napisy już na osi zostają.",
+    "Rozpoznawaj ścieżkę mikrofonu": "Nagranie z OBS z kilkoma ścieżkami dźwięku: ścieżka nazwana np. „Mikrofon”, „Mikro”, „Mic” albo „Głos” trafia przy wstawianiu na ścieżkę z głosem – od razu działa „Generuj napisy z głosu” i ściszanie muzyki. Dźwięk gry i Discord omijają tę ścieżkę.",
     "Zakres napisów z głosu": "Ten klip – tylko kliknięty klip głosu. Cała ścieżka głosu – wszystkie klipy tej ścieżki po kolei. Zakres I/O – klipy ścieżki między punktami In i Out.",
     "Model rozpoznawania mowy": "Zainstalowany model Whisper. Większy model to lepsza jakość polskiego, ale dłuższe rozpoznawanie.",
     "Pobierz modele…": "Otwiera Ustawienia → Mowa i napisy, gdzie pobierzesz albo usuniesz modele rozpoznawania mowy.",

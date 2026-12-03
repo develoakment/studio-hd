@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import threading
 from dataclasses import asdict, dataclass, field
 from fractions import Fraction
@@ -54,6 +55,34 @@ class AudioTrack:
     def label(self) -> str:
         name = self.title or f"{tr('Ścieżka')} {self.position + 1}"
         return f"{name} ({self.channels} ch, {self.sample_rate // 1000} kHz)"
+
+    @property
+    def is_voice(self) -> bool:
+        """Ścieżka mikrofonu – po nazwie nadanej w OBS („Mikrofon”, „Mikro”, „Mic/Aux”, „Głos”, „Komentarz”…)."""
+        return is_voice_title(self.title)
+
+
+# nazwy ścieżek audio z mikrofonem (słowa po małych literach, bez cyfr: „Mic1” → „mic”)
+VOICE_WORDS = {"mic", "mics", "mik", "mikro", "micro", "mikrofon", "mikrofonu", "mikrofony", "microphone",
+               "microphones", "voice", "voices", "vo", "voiceover", "głos", "glos", "głosu", "glosu", "głosy", "glosy",
+               "komentarz", "komentarza", "commentary", "narracja", "narration", "narrator", "lektor", "mowa",
+               "speech", "headset", "mikrofonowa"}
+# słowa, które wykluczają ścieżkę głosu autora (Discord to głosy innych osób, dźwięk gry / pulpitu)
+NOT_VOICE_WORDS = {"discord", "teamspeak", "desktop", "pulpit", "pulpitu", "gra", "gry", "game", "games", "gameplay",
+                   "muzyka", "music", "system", "systemowy", "mix", "miks"}
+
+
+def is_voice_title(title: str) -> bool:
+    words = set(re.findall(r"[^\W\d_]+", (title or "").lower()))
+    return bool(words & VOICE_WORDS) and not words & NOT_VOICE_WORDS
+
+
+def voice_positions(tracks: list[AudioTrack]) -> list[int]:
+    """Numery ścieżek audio pliku z mikrofonem (po nazwach). Plik z jedną ścieżką – nigdy (nie wiadomo, co w niej
+    jest, a nazwy plików z jedną ścieżką bywają przypadkowe)."""
+    if len(tracks) < 2:
+        return []
+    return [a.position for a in tracks if a.is_voice]
 
 
 @dataclass
