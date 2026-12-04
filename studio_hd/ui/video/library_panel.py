@@ -10,14 +10,17 @@ kształtami i odznaką ✓ „użyte w projekcie”. Tytuły / Przejścia / Efek
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QBuffer, QByteArray, QObject, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidgetItem, QMenu,
+                               QMessageBox,
                                QPushButton, QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
+from studio_hd.core import folder_templates as FT
 from studio_hd.core.assets_db import IMAGE_EXT, KINDS, Asset
 from studio_hd.i18n import tr
 from studio_hd.ui.asset_browser import AssetGrid, AssetView, reveal_folder, reveal_in_explorer
@@ -692,7 +695,12 @@ class VideoAssetView(AssetView):
         return ws.insert_asset(a.id, show=False)
 
     def import_paths(self, paths: list[str], tags=(), collection: str = "", report: bool = True) -> list[int]:
-        """Import z panelu Wideo: do biblioteki i (wideo / audio) od razu do mediów projektu – kategoria „Projekt”."""
+        """Import z panelu Wideo: do biblioteki i (wideo / audio) od razu do mediów projektu – kategoria „Projekt”.
+        Projekt odcinka (szablon folderów): nagrania spoza odcinka można skopiować / przenieść do „Nagrania”."""
+        if report:                                  # jawny import (okno, upuszczenie) – nie synchronizacja folderu
+            paths = self.to_episode(list(paths))
+            if paths is None:
+                return []
         ids = super().import_paths(paths, tags, collection, report)
         added = 0
         for aid in ids:
@@ -700,6 +708,63 @@ class VideoAssetView(AssetView):
         if added:
             self.ws.library.schedule_refresh()
         return ids
+
+    # ------------------------------------------------------------ nagrania do folderu odcinka
+    def _outside_episode(self, paths: list[str]) -> list[str]:
+        """Pliki wideo / audio spoza folderu odcinka, których projekt jeszcze nie używa (przeniesienie zerwałoby link)."""
+        ws = self.ws
+        proj = ws.project
+        if proj is None or not proj.path or not ws.episode_dir("recordings", False):
+            return []
+        root = Path(proj.path).parent
+        used = {str(Path(r.path)).lower() for r in proj.media if getattr(r, "path", "")}
+        return [p for p in paths if Path(p).is_file() and Path(p).suffix.lower() in FT.MEDIA_EXT
+                and not FT.is_inside(p, root) and str(Path(p)).lower() not in used]
+
+    def ask_import_mode(self, files: list[str], dest: str) -> str | None:
+        """Okno wyboru (testy podmieniają). None – anulowano import."""
+        from studio_hd.ui.episode_box import ImportToEpisodeDialog
+        dlg = ImportToEpisodeDialog(files, dest, self)
+        if not dlg.exec():
+            return None
+        mode = dlg.mode()
+        if dlg.remember.isChecked():
+            self.ws.settings.setValue("video/import_to_episode", mode)
+        return mode
+
+    def to_episode(self, paths: list[str]) -> list[str] | None:
+        """Ścieżki do importu po ewentualnym skopiowaniu / przeniesieniu do „Nagrania” odcinka; None – anulowano."""
+        files = self._outside_episode(paths)
+        if not files:
+            return paths
+        dest = self.ws.episode_dir("recordings")
+        mode = str(self.ws.settings.value("video/import_to_episode", "ask") or "ask")
+        if mode not in FT.IMPORT_MODES:
+            mode = "ask"
+        if mode == "ask":
+            mode = self.ask_import_mode(files, dest)
+            if mode is None:
+                return None
+        if mode not in ("copy", "move"):
+            return paths
+        from studio_hd.ui.progress import Progress
+        title = tr("Kopiowanie nagrań") if mode == "copy" else tr("Przenoszenie nagrań")
+        done: list[str] = []
+        with Progress(self, title, 1000, show_now=False, delay_ms=200) as pr:
+            def cb(n, total, name):
+                return pr.set_value(n * 1000 // max(1, total),
+                                    f"{name}\n{n / 2 ** 20:,.0f} / {total / 2 ** 20:,.0f} MB".replace(",", " "))
+            try:
+                done = FT.relocate(files, dest, mode, cb)
+            except FT.Cancelled as e:
+                done = list(e.args[0]) if e.args else []
+                self.ws.status.emit(tr("Przerwano – zaimportowano pozostałe pliki z dotychczasowego miejsca."))
+            except OSError as e:
+                QMessageBox.warning(self, title, tr("Nie udało się skopiować pliku") + f":\n{e}")
+        mapping = dict(zip(files, done))
+        if mapping:
+            self.ws.status.emit(tr("Nagrania w folderze odcinka: {n}").format(n=len(mapping)))
+        return [mapping.get(p, p) for p in paths]
 
     def import_files_dialog(self) -> None:
         if self.tab == "audio":
@@ -712,7 +777,8 @@ class VideoAssetView(AssetView):
         else:
             img = " ".join("*" + e for e in sorted(IMAGE_EXT))
             filt = f"{tr('Obrazy')} ({img})"
-        files, _ = QFileDialog.getOpenFileNames(self, tr("Importuj do projektu"), "", filt)
+        start = (self.ws.episode_dir("recordings") or "") if self.tab in ("media", "audio") else ""
+        files, _ = QFileDialog.getOpenFileNames(self, tr("Importuj do projektu"), start, filt)
         if files:
             self.import_paths(files)
 

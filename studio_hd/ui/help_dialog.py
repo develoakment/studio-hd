@@ -80,6 +80,12 @@ FIRST_STEPS = [
                                   "(Ctrl+Z cofa). „Oznacz jako opublikowany” dodaje ✓ na zakładce, a „Eksportuj "
                                   "sekwencje…” eksportuje Shortsy i filmy naraz – ↻ przy nazwie oznacza zmiany od "
                                   "ostatniego eksportu."),
+    ("Folder odcinka", "W oknie nowego projektu, pod formatem, wybierz szablon „Folder odcinka” (np. „Odcinek YouTube”), "
+                       "folder bazowy i tytuł – numer podpowiada się sam. Studio-HD tworzy folder „Odcinek 013 – "
+                       "tytuł” z podfolderami Nagrania, Film, Shorts, Miniatury, Napisy i Głos i od razu zapisuje w "
+                       "nim projekt. Eksport filmu trafia do Film, Shortsy do Shorts, miniatury do Miniatury; import "
+                       "nagrania spoza odcinka pyta, czy je skopiować albo przenieść. Własne szablony: Ustawienia → "
+                       "Szablony folderów."),
     ("Nagrywanie komentarza", "{record_voice} albo ● pod podglądem nagrywa głos z mikrofonu. Przy lecącym filmie "
                              "komentarz startuje od razu i trafia na oś dokładnie tam, gdzie mówiłeś; drugie ● "
                              "kończy go, a film gra dalej (Spacja kończy i zatrzymuje, Esc odrzuca). Przy "

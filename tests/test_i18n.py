@@ -195,7 +195,18 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     for step in ("mode", "graphics", "video"):
         start._go(step)
         start.grab()
+    start.episode.template.setCurrentIndex(1)                   # folder odcinka – szablon wbudowany, podgląd
+    start.episode.base.setText(str(tmp_path))
+    start.grab()
     dialogs.append(start)
+    from studio_hd.ui.episode_box import ImportToEpisodeDialog
+    rec = tmp_path / "nagranie.mp4"
+    rec.write_bytes(b"x")
+    dialogs.append(ImportToEpisodeDialog([str(rec)], str(tmp_path / "Nagrania"), w))   # nagrania spoza odcinka
+    fp = settings_dlg.page("folders")                                                 # edytor szablonów folderów
+    fp.duplicate_template()
+    fp.add_subfolder("Gotowe/Film", "film")
+    settings_dlg.grab()
     from studio_hd.ui.video.workspace import PasteAttributesDialog
     from studio_hd.video import clipboard as CB
     dialogs.append(PasteAttributesDialog({k: True for k in CB.ATTR_GROUPS}, ws))   # etap 20

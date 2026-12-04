@@ -25,7 +25,7 @@ def _defaults() -> dict:
     return {
         "language": "pl", "autosave_min": 2, "start/show_dialog": True,
         "theme": T.DEFAULT_THEME, "accent": T.DEFAULT_ACCENT, "ui/font_px": T.DEFAULT_FONT_PX,
-        "snap": True, "rulers": True,
+        "snap": True, "rulers": True, "video/import_to_episode": "ask",
         "video/keymap": DEFAULT_SCHEME, "video/trans_dur": 0.5, "video/normalize": "1", "video/limit_mb": 0,
         "video/wave_style": "bottom", "video/wave_scale": "linear",          # etap 19
         "video/play_rate": 1.0,                                              # etap 18
@@ -890,6 +890,301 @@ class LibraryPage(SettingsPage):
         open_folder(self._path())
 
 
+# ---------------------------------------------------------------- Szablony folderów (odcinki)
+class FolderTemplatesPage(SettingsPage):
+    """Szablony folderów odcinka: lista (wbudowany tylko do odczytu) + edytor wzorów i podfolderów z rolami."""
+    key = "folders"
+
+    def build(self) -> None:
+        from studio_hd.core import folder_templates as F
+        self.F = F
+        self.templates: list = []
+        self._deleted: set[str] = set()
+        self._loaded = False
+        self._loading = False
+        f = self.group(tr("Szablony folderów"))
+        f.addRow(_hint(tr("Szablon wybierasz w oknie nowego projektu (sekcja „Folder odcinka”). Studio-HD tworzy folder "
+                          "odcinka z podfolderami i zapisuje w nim projekt; eksport filmu, Shortsów, miniatur, napisów "
+                          "i głosu od razu proponuje właściwy podfolder.")))
+        body = QHBoxLayout()
+        left = QVBoxLayout()
+        self.list = QListWidget()
+        self.list.setMinimumWidth(190)
+        self.list.setMaximumWidth(240)
+        set_tip(self.list, "Lista szablonów folderów")
+        self.list.currentRowChanged.connect(self._select)
+        left.addWidget(self.list, 1)
+        lb = QHBoxLayout()
+        self.b_new = QToolButton()
+        self.b_new.setIcon(icon("plus"))
+        set_tip(self.b_new, "Nowy szablon folderów")
+        self.b_new.clicked.connect(lambda: self.new_template())
+        self.b_dup = QToolButton()
+        self.b_dup.setIcon(icon("duplicate"))
+        set_tip(self.b_dup, "Duplikuj szablon folderów")
+        self.b_dup.clicked.connect(lambda: self.duplicate_template())
+        self.b_del = QToolButton()
+        self.b_del.setIcon(icon("trash"))
+        set_tip(self.b_del, "Usuń szablon folderów")
+        self.b_del.clicked.connect(lambda: self.delete_template())
+        for b in (self.b_new, self.b_dup, self.b_del):
+            lb.addWidget(b)
+        lb.addStretch(1)
+        left.addLayout(lb)
+        body.addLayout(left)
+
+        ed = QVBoxLayout()
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.ro_hint = _hint(tr("Szablon wbudowany – kliknij „Duplikuj”, aby zrobić własną wersję."))
+        ed.addWidget(self.ro_hint)
+        self.name = QLineEdit()
+        set_tip(self.name, "Nazwa szablonu folderów")
+        form.addRow(tr("Nazwa"), self.name)
+        self.pattern = QLineEdit()
+        set_tip(self.pattern, "Wzór nazwy folderu odcinka")
+        form.addRow(tr("Folder odcinka"), self.pattern)
+        self.digits = QSpinBox()
+        self.digits.setRange(1, 6)
+        self.digits.setMaximumWidth(90)
+        set_tip(self.digits, "Cyfry numeru odcinka")
+        form.addRow(tr("Cyfry numeru"), self.digits)
+        self.proj = QLineEdit()
+        set_tip(self.proj, "Wzór nazwy pliku projektu")
+        form.addRow(tr("Plik projektu"), self.proj)
+        ed.addLayout(form)
+        ed.addWidget(_hint(tr("Zmienne: {nr} – numer odcinka (następny wolny), {tytuł}, {data} (RRRR-MM-DD), w nazwie "
+                              "pliku także {folder}. Pusta zmienna znika razem z separatorem przed nią.")))
+        self.sub = QTreeWidget()
+        self.sub.setRootIsDecorated(False)
+        self.sub.setHeaderLabels([tr("Podfolder"), tr("Rola")])
+        self.sub.setMinimumHeight(170)
+        head = self.sub.header()
+        head.setStretchLastSection(False)
+        head.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        head.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        set_tip(self.sub, "Podfoldery szablonu")
+        self.sub.itemChanged.connect(lambda *_a: self._edited())
+        ed.addWidget(self.sub)
+        sb = QHBoxLayout()
+        self.b_sub_add = QToolButton()
+        self.b_sub_add.setIcon(icon("folder_plus"))
+        set_tip(self.b_sub_add, "Dodaj podfolder")
+        self.b_sub_add.clicked.connect(lambda: self.add_subfolder())
+        self.b_sub_del = QToolButton()
+        self.b_sub_del.setIcon(icon("trash"))
+        set_tip(self.b_sub_del, "Usuń podfolder")
+        self.b_sub_del.clicked.connect(lambda: self.remove_subfolder())
+        self.b_sub_up = QToolButton()
+        self.b_sub_up.setIcon(icon("chevron_up"))
+        set_tip(self.b_sub_up, "Podfolder wyżej")
+        self.b_sub_up.clicked.connect(lambda: self.move_subfolder(-1))
+        self.b_sub_down = QToolButton()
+        self.b_sub_down.setIcon(icon("chevron_down"))
+        set_tip(self.b_sub_down, "Podfolder niżej")
+        self.b_sub_down.clicked.connect(lambda: self.move_subfolder(1))
+        for b in (self.b_sub_add, self.b_sub_del, self.b_sub_up, self.b_sub_down):
+            sb.addWidget(b)
+        sb.addStretch(1)
+        ed.addLayout(sb)
+        ed.addWidget(_hint(tr("Podfolder może być zagnieżdżony („Gotowe/Film”). Rola mówi, co Studio-HD tam zapisuje; "
+                              "każda rola raz.")))
+        self.preview = QLabel()
+        self.preview.setObjectName("Hint")
+        self.preview.setWordWrap(True)
+        ed.addWidget(self.preview)
+        body.addLayout(ed, 1)
+        f.addRow(body)
+        for w in (self.name, self.pattern, self.proj):
+            w.textChanged.connect(lambda *_a: self._edited())
+        self.digits.valueChanged.connect(lambda *_a: self._edited())
+
+        f2 = self.group(tr("Nagrania w odcinku"))
+        self.import_mode = QComboBox()
+        for k, label in (("ask", "Pytaj przy imporcie"), ("link", "Zostaw na miejscu (tylko link)"),
+                         ("copy", "Kopiuj do folderu Nagrania"), ("move", "Przenieś do folderu Nagrania")):
+            self.import_mode.addItem(tr(label), k)
+        set_tip(self.import_mode, "Import nagrań spoza odcinka")
+        self.watch(self.import_mode)
+        f2.addRow(tr("Plik spoza folderu odcinka"), self.import_mode)
+
+    # ------------------------------------------------------------ lista
+    def _fill(self, select: str | None = None) -> None:
+        self._loading = True
+        self.list.clear()
+        for t in self.templates:
+            it = QListWidgetItem(icon("folder_open"), t.name + ("  🔒" if t.builtin else ""))
+            it.setData(Qt.ItemDataRole.UserRole, t.uid)
+            self.list.addItem(it)
+        uids = [t.uid for t in self.templates]
+        self._loading = False
+        self.list.setCurrentRow(uids.index(select) if select in uids else 0)
+
+    def current(self):
+        r = self.list.currentRow()
+        return self.templates[r] if 0 <= r < len(self.templates) else None
+
+    def new_template(self) -> None:
+        F = self.F
+        t = F.FolderTemplate.from_dict({"name": tr("Nowy szablon"), "folders": [{"path": tr("Film"), "role": "film"}]})
+        self.templates.append(t)
+        self._fill(t.uid)
+        self.changed.emit()
+
+    def duplicate_template(self) -> None:
+        cur = self.current()
+        if cur is None:
+            return
+        t = cur.copy(cur.name + " " + tr("(kopia)"))
+        self.templates.append(t)
+        self._fill(t.uid)
+        self.changed.emit()
+
+    def delete_template(self) -> None:
+        cur = self.current()
+        if cur is None or cur.builtin:
+            return
+        self._deleted.add(cur.uid)
+        self.templates.remove(cur)
+        self._fill()
+        self.changed.emit()
+
+    # ------------------------------------------------------------ edytor
+    def _select(self, *_a) -> None:
+        if self._loading:
+            return
+        t = self.current()
+        self._loading = True
+        ro = t is None or t.builtin
+        self.ro_hint.setVisible(t is not None and t.builtin)
+        for w in (self.name, self.pattern, self.digits, self.proj, self.sub, self.b_sub_add, self.b_sub_del,
+                  self.b_sub_up, self.b_sub_down):
+            w.setEnabled(not ro)
+        self.b_del.setEnabled(not ro)
+        self.b_dup.setEnabled(t is not None)
+        self.name.setText(t.name if t else "")
+        self.pattern.setText(t.folder_pattern if t else "")
+        self.digits.setValue(t.nr_digits if t else 3)
+        self.proj.setText(t.project_pattern if t else "")
+        self.sub.clear()
+        for fo in (t.folders if t else []):
+            self._add_row(fo.get("path", ""), fo.get("role"), not ro)
+        self._loading = False
+        self._preview()
+
+    def _add_row(self, path: str, role, editable: bool = True) -> QTreeWidgetItem:
+        it = QTreeWidgetItem([path, ""])
+        if editable:
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsEditable)
+        self.sub.addTopLevelItem(it)
+        cb = QComboBox()
+        cb.addItem(tr("— bez roli"), "")
+        for r in self.F.ROLES:
+            cb.addItem(self.F.role_label(r), r)
+        _combo_set(cb, role or "")
+        cb.setEnabled(editable)
+        set_tip(cb, "Rola podfolderu")
+        cb.currentIndexChanged.connect(lambda *_a, c=cb: self._role_changed(c))
+        self.sub.setItemWidget(it, 1, cb)
+        return it
+
+    def _role_of(self, it: QTreeWidgetItem) -> str:
+        cb = self.sub.itemWidget(it, 1)
+        return (cb.currentData() or "") if cb is not None else ""
+
+    def _role_changed(self, cb: QComboBox) -> None:
+        role = cb.currentData()
+        if role and not self._loading:          # każda rola raz – ta sama w innym wierszu znika
+            self._loading = True
+            for i in range(self.sub.topLevelItemCount()):
+                other = self.sub.itemWidget(self.sub.topLevelItem(i), 1)
+                if other is not None and other is not cb and other.currentData() == role:
+                    other.setCurrentIndex(0)
+            self._loading = False
+        self._edited()
+
+    def _rows(self) -> list[dict]:
+        out = []
+        for i in range(self.sub.topLevelItemCount()):
+            it = self.sub.topLevelItem(i)
+            out.append({"path": it.text(0).strip(), "role": self._role_of(it) or None})
+        return out
+
+    def add_subfolder(self, path: str | None = None, role: str | None = None) -> None:
+        it = self._add_row(path or tr("Nowy folder"), role)
+        self.sub.setCurrentItem(it)
+        if role:
+            self._role_changed(self.sub.itemWidget(it, 1))      # rola zabrana innemu wierszowi
+        self._edited()
+        if path is None:
+            self.sub.editItem(it, 0)
+
+    def remove_subfolder(self) -> None:
+        it = self.sub.currentItem()
+        if it is None:
+            return
+        self.sub.takeTopLevelItem(self.sub.indexOfTopLevelItem(it))
+        self._edited()
+
+    def move_subfolder(self, step: int) -> None:
+        it = self.sub.currentItem()
+        t = self.current()
+        if it is None or t is None or t.builtin:
+            return
+        rows = self._rows()
+        i = self.sub.indexOfTopLevelItem(it)
+        j = i + step
+        if not 0 <= j < len(rows):
+            return
+        rows[i], rows[j] = rows[j], rows[i]
+        t.folders = [r for r in rows if r["path"]]
+        self._select()
+        self.sub.setCurrentItem(self.sub.topLevelItem(j))
+        self.changed.emit()
+
+    def _edited(self) -> None:
+        if self._loading:
+            return
+        t = self.current()
+        if t is None or t.builtin:
+            return
+        t.name = self.name.text().strip() or tr("Szablon")
+        t.folder_pattern = self.pattern.text().strip() or self.F.DEFAULT_FOLDER_PATTERN
+        t.nr_digits = self.digits.value()
+        t.project_pattern = self.proj.text().strip() or self.F.DEFAULT_PROJECT_PATTERN
+        t.folders = [r for r in self._rows() if r["path"]]
+        it = self.list.currentItem()
+        if it is not None:
+            it.setText(t.name)
+        self._preview()
+        self.changed.emit()
+
+    def _preview(self) -> None:
+        t = self.current()
+        if t is None:
+            self.preview.setText("")
+            return
+        p = self.F.plan(t, "…", self.F.values_for(13 if t.uses_number() else None, "Boss fight", t))
+        self.preview.setText(tr("Przykład:") + "\n" + "\n".join(p.tree_lines()))
+
+    # ------------------------------------------------------------ zapis
+    def load(self, s) -> None:
+        if not self._loaded:                     # szablony z dysku – „Przywróć domyślne” ich nie rusza
+            self._loaded = True
+            self.templates = self.F.all_templates()
+            self._fill()
+        _combo_set(self.import_mode, str(s.value("video/import_to_episode", "ask") or "ask"))
+
+    def save(self, s) -> None:
+        s.setValue("video/import_to_episode", self.import_mode.currentData() or "ask")
+        for uid in self._deleted:
+            self.F.delete_template(uid)
+        self._deleted.clear()
+        for t in self.templates:
+            if not t.builtin:
+                self.F.save_template(t)
+
+
 # ---------------------------------------------------------------- Zaawansowane
 class AdvancedPage(SettingsPage):
     key = "advanced"
@@ -1486,6 +1781,7 @@ class SpeechPage(SettingsPage):
 # ---------------------------------------------------------------- rejestr stron
 PAGES: list[tuple[str, str, str, type]] = [
     ("general", "Ogólne", "settings", GeneralPage),
+    ("folders", "Szablony folderów", "folder_open", FolderTemplatesPage),
     ("appearance", "Wygląd", "palette", AppearancePage),
     ("graphics", "Grafika", "image", GraphicsPage),
     ("video", "Tryb Wideo", "film", VideoPage),

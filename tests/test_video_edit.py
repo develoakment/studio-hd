@@ -108,6 +108,16 @@ def test_trim_to_playhead():
     assert all(c.end == 6 * S for _t, c in edit.all_clips(seq))  # dźwięk przycięty razem z obrazem
 
 
+def test_clips_beside_playhead():
+    seq, _p, [c1, c2, c3] = _seq(((0, 5), (5, 10), (10, 15)))
+    uids = lambda *groups: {c.uid for g in groups for c in g}
+    assert set(edit.clips_beside(seq, 7 * S, True)) == uids(c2, c3)     # klip pod głowicą też, na każdej ścieżce
+    assert set(edit.clips_beside(seq, 7 * S, False)) == uids(c1, c2)
+    assert set(edit.clips_beside(seq, 5 * S, True)) == uids(c2, c3)     # głowica na styku – bez klipu obok
+    assert set(edit.clips_beside(seq, 5 * S, False)) == uids(c1)
+    assert edit.clips_beside(seq, 0, False) == []
+
+
 def test_snap_and_edit_points():
     seq, _p, _g = _seq(((0, 5), (5, 10)))
     edit.add_marker(seq, s_to_ticks(7.5))
