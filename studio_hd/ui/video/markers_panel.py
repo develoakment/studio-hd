@@ -26,7 +26,7 @@ def _dot(color: str) -> QIcon:
 
 class MarkersPanel(QWidget):
     seek_requested = Signal(object)
-    range_activated = Signal(str)            # dwuklik: skok głowicy + zakres I/O
+    range_activated = Signal(str)            # dwuklik (poza nazwą i notatką): skok głowicy + zakres I/O
     short_requested = Signal(list)           # uid znaczników → „Utwórz Shorta”
     export_requested = Signal(str)           # eksport zakresu
     io_requested = Signal(str)               # „Ustaw I/O z zakresu”
@@ -191,6 +191,9 @@ class MarkersPanel(QWidget):
         short = it.data(C_SHORT, Qt.ItemDataRole.UserRole)
         if col == C_SHORT and short:                 # etap 27: przejście do Shorta
             self.short_open_requested.emit(short)
+            return
+        if col in EDITABLE and self._marker(uid):    # dwuklik na nazwie / notatce – edycja w miejscu
+            self.tree.editItem(it, col)
             return
         if self._marker(uid):
             self.range_activated.emit(uid)

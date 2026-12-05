@@ -9,8 +9,8 @@ from pathlib import Path
 from PySide6.QtCore import QMimeData, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal, QObject
 from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QImage, QKeySequence, QUndoGroup
 from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow,
-                               QMenu, QMessageBox, QProgressDialog, QStackedWidget, QTabBar, QTabWidget, QToolBar,
-                               QToolButton, QVBoxLayout, QWidget, QWidgetAction)
+                               QMenu, QMenuBar, QMessageBox, QProgressDialog, QStackedWidget, QTabBar, QTabWidget,
+                               QToolBar, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from studio_hd import APP_NAME, __version__
 from studio_hd.canvas.elements import build_element, instantiate_element
@@ -42,6 +42,7 @@ from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.layers_panel import LayersPanel
 from studio_hd.ui.layouts_gallery import LayoutsGallery
+from studio_hd.ui import title_bar as TB
 from studio_hd.ui.new_artboard_dialog import NewArtboardDialog
 from studio_hd.ui.properties_panel import PropertiesPanel
 from studio_hd.ui.widgets import ColorButton, SliderSpin, push_recent_color
@@ -104,6 +105,8 @@ class MainWindow(QMainWindow):
         self._build_docks()
         self._build_actions()
         self._build_menus()
+        # własny pasek tytułu w kolorach motywu (Windows) – nad menu; wyłączony w Ustawieniach / w testach: menu
+        self.title_bar = TB.install(self, self._menu_bar, self.settings)
         self._build_toolbars()
         self._build_status()
         # etap 22: foldery synchronizowane – jeden obiekt na bibliotekę, skan po pokazaniu okna
@@ -333,8 +336,27 @@ class MainWindow(QMainWindow):
             self.tool_actions[tool] = a
         self.tool_actions["select"].setChecked(True)
 
+    def menuBar(self) -> QMenuBar:  # noqa: N802 - API Qt
+        """Pasek menu – także gdy leży pod własnym paskiem tytułu (``setMenuWidget``: QMainWindow.menuBar
+        utworzyłby wtedy nowy, pusty pasek)."""
+        mb = getattr(self, "_menu_bar", None)
+        return mb if mb is not None else super().menuBar()
+
+    def nativeEvent(self, event_type, message):  # noqa: N802 - API Qt
+        """Komunikaty Windows dla własnego paska tytułu (ramka, przeciąganie, krawędzie, maksymalizacja)."""
+        frame = getattr(self, "title_frame", None)
+        if frame is not None:
+            try:
+                r = frame.native_event(message)
+            except Exception:                      # błąd w obsłudze ramki nie może zatrzymać okna
+                log.exception("Pasek tytułu: błąd obsługi komunikatu Windows")
+                r = None
+            if r is not None:
+                return r
+        return False, 0
+
     def _build_menus(self):
-        mb = self.menuBar()
+        mb = self._menu_bar = QMenuBar(self)
         m = mb.addMenu(tr("Plik"))
         for a in (self.a_new, self.a_open):
             m.addAction(a)
@@ -926,7 +948,7 @@ class MainWindow(QMainWindow):
             return
         dirty = "• " if self.project.is_dirty() else ""
         name = Path(self.project.path).stem if self.project.path else self.project.name
-        self.setWindowTitle(f"{dirty}{name} — {APP_NAME}")
+        self.setWindowTitle(f"{dirty}{name} – {APP_NAME}")
 
     def _recent(self) -> list[str]:
         try:

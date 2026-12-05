@@ -1019,3 +1019,14 @@ TIPS.update({
                              "słownik nazw.",
     "Przywróć domyślne polecenie": "Wpisuje z powrotem polecenie wbudowane w program.",
 })
+
+# własny pasek tytułu okna (Windows)
+TIPS.update({
+    "Minimalizuj": "Chowa okno na pasek zadań.",
+    "Maksymalizuj": "Okno na cały ekran (pasek zadań zostaje). Najechanie pokazuje układy przyciągania Windows 11, "
+                    "dwuklik na pasku tytułu robi to samo.",
+    "Przywróć okno": "Przywraca poprzedni rozmiar okna.",
+    "Własny pasek tytułu okna": "Ciemny, niższy pasek tytułu w kolorach motywu zamiast paska Windows. "
+                                "Przeciąganie, przyciąganie do krawędzi i układy Windows 11 działają jak zwykle. "
+                                "Zmiana po ponownym uruchomieniu programu.",
+})

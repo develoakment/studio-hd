@@ -3017,5 +3017,16 @@
   "Kopiuje pełny raport błędu do schowka – do wklejenia w zgłoszeniu.": "Copies the full error report to the clipboard – to paste into a report.",
   "Uruchamia program jeszcze raz.": "Starts the program again.",
   "Uruchamia program jeszcze raz. Ostatni autozapis projektu będzie do odzyskania na ekranie startowym.": "Starts the program again. The last project autosave can be recovered from the start screen.",
-  "Zamyka okno błędu i wraca do pracy. Zalecamy zapisać projekt.": "Closes the error window and returns to your work. We recommend saving the project."
+  "Zamyka okno błędu i wraca do pracy. Zalecamy zapisać projekt.": "Closes the error window and returns to your work. We recommend saving the project.",
+  "Minimalizuj": "Minimize",
+  "Maksymalizuj": "Maximize",
+  "Przywróć okno": "Restore window",
+  "Chowa okno na pasek zadań.": "Hides the window to the taskbar.",
+  "Okno na cały ekran (pasek zadań zostaje). Najechanie pokazuje układy przyciągania Windows 11, dwuklik na pasku tytułu robi to samo.": "Fills the screen with the window (taskbar stays visible). Hovering shows Windows 11 snap layouts; double-clicking the title bar does the same.",
+  "Przywraca poprzedni rozmiar okna.": "Restores the previous window size.",
+  "Własny pasek tytułu okna": "Custom window title bar",
+  "Ciemny, niższy pasek tytułu w kolorach motywu zamiast paska Windows. Przeciąganie, przyciąganie do krawędzi i układy Windows 11 działają jak zwykle. Zmiana po ponownym uruchomieniu programu.": "A dark, slimmer title bar in the theme colours instead of the Windows one. Dragging, edge snapping and Windows 11 snap layouts work as usual. Takes effect after restarting the program.",
+  "Okno": "Window",
+  "Własny pasek tytułu okna (ciemny, w kolorach motywu)": "Custom window title bar (dark, in the theme colours)",
+  "Zmiana paska tytułu działa po ponownym uruchomieniu programu.": "The title bar change takes effect after restarting the program."
 }

@@ -811,6 +811,7 @@ class TimelineCanvas(QWidget):
         if ah is not None:
             kind, track, clip, kt = ah
             ctrl = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            solo = self._solo_on_release(clip.uid, e.modifiers())
             if clip.uid not in self.selection:
                 self.select([clip.uid])
             else:
@@ -827,13 +828,15 @@ class TimelineCanvas(QWidget):
             self.kf_sel = (clip.uid, kt) if kind == "env" else None
             self.doc.begin()
             self._drag = {"mode": "audio", "kind": kind, "uid": clip.uid, "track": track.uid, "t0": kt,
-                          "x0": pos.x(), "y0": pos.y(), "moved": False, "start": clip.start, "dur": clip.duration,
-                          "fades": AFX.fade_ticks(clip), "vol0": self._env_value(clip, max(0, kt or 0))}
+                          "solo": solo, "x0": pos.x(), "y0": pos.y(), "moved": False, "start": clip.start,
+                          "dur": clip.duration, "fades": AFX.fade_ticks(clip),
+                          "vol0": self._env_value(clip, max(0, kt or 0))}
             self.update()
             return
         anh = self.anim_hit(pos) if left else None
         if anh is not None:                              # etap 19: uchwyt długości animacji wejścia / wyjścia
             kind, track, clip = anh
+            solo = self._solo_on_release(clip.uid, e.modifiers())
             if clip.uid not in self.selection:
                 self.select([clip.uid])
             else:
@@ -841,7 +844,8 @@ class TimelineCanvas(QWidget):
             self.kf_sel = None
             self.doc.begin()
             self._drag = {"mode": "anim", "kind": kind, "uid": clip.uid, "track": track.uid, "x0": pos.x(),
-                          "moved": False, "start": clip.start, "dur": clip.duration, "spans": P.anim_spans(clip)}
+                          "solo": solo, "moved": False, "start": clip.start, "dur": clip.duration,
+                          "spans": P.anim_spans(clip)}
             self.setCursor(Qt.CursorShape.SizeHorCursor)
             self.update()
             return
@@ -893,6 +897,7 @@ class TimelineCanvas(QWidget):
                 self.clear_selection()
             self._drag = {"mode": "rubber", "p0": pos, "p1": pos, "base": set(self.selection)}
             return
+        solo = self._solo_on_release(clip.uid, mods)
         if ctrl:
             group = edit.with_linked(self.seq, [clip.uid], self.linked)
             if clip.uid in self.selection:
@@ -908,18 +913,27 @@ class TimelineCanvas(QWidget):
         else:
             self._set_anchor(clip.uid)
         if track.locked:
+            if solo:
+                self.select([clip.uid])
             return
         if zone in ("start", "end"):
             self.doc.begin()
             self._drag = {"mode": "trim", "uid": clip.uid, "edge": zone, "x0": pos.x(), "sx0": self.scroll_x,
-                          "t0": clip.start if zone == "start" else clip.end, "ripple": shift,
+                          "t0": clip.start if zone == "start" else clip.end, "ripple": shift, "solo": solo,
                           "exclude": edit.with_linked(self.seq, [clip.uid], self.linked)}
         else:
             self.doc.begin()
             self._drag = {"mode": "move", "uid": clip.uid, "x0": pos.x(), "sx0": self.scroll_x, "track": track.uid,
                           "kind": track.kind, "start0": clip.start, "end0": clip.end, "uids": set(self.selection),
-                          "moved": False, "ghost_uid": new_uid(),
+                          "moved": False, "ghost_uid": new_uid(), "solo": solo,
                           "exclude": edit.with_linked(self.seq, self.selection, self.linked)}
+
+    def _solo_on_release(self, uid: str, mods) -> bool:
+        """Klik bez modyfikatora w jeden z kilku zaznaczonych klipów: zaznaczenie zostaje (można przeciągnąć całą
+        grupę), a puszczenie bez ruchu zostawia zaznaczony tylko ten klip (z połączonymi) – jak w Filmorze."""
+        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+            return False
+        return uid in self.selection and bool(self.selection - edit.with_linked(self.seq, [uid], self.linked))
 
     def _drag_track_vol(self, pos: QPointF) -> None:
         d = self._drag
@@ -1253,6 +1267,8 @@ class TimelineCanvas(QWidget):
         elif mode == "audio":
             if not d["moved"]:
                 self.doc.cancel()
+                if d.get("solo"):
+                    self.select([d["uid"]])
                 if d["kind"] == "env":
                     self.seek_requested.emit(d["start"] + int(d["t0"]))
             else:
@@ -1264,6 +1280,8 @@ class TimelineCanvas(QWidget):
                 self.doc.commit(tr("Długość animacji"))
             else:
                 self.doc.cancel()
+                if d.get("solo"):
+                    self.select([d["uid"]])
         elif mode == "marker":
             if d["moved"]:
                 self.doc.commit(tr("Zmień zakres highlightu") if d["part"] in ("start", "end") else
@@ -1287,8 +1305,11 @@ class TimelineCanvas(QWidget):
                 self.doc.commit(tr("Przesuń klip"))
             else:
                 self.doc.cancel()
+                if d.get("solo"):
+                    self.select([d["uid"]])
         elif mode == "trim":
-            self.doc.commit(tr("Przytnij klip"))
+            if not self.doc.commit(tr("Przytnij klip")) and d.get("solo"):
+                self.select([d["uid"]])
             self.peek_requested.emit(None)
         elif mode == "kf":
             if d["moved"]:

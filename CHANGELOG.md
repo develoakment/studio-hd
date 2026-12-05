@@ -2,6 +2,23 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.4 – 2026-12-06
+
+- **Własny pasek tytułu okna**: zamiast białego/szarego paska Windows okno główne ma ciemny, niższy pasek w kolorach
+  motywu (ikona, nazwa projektu, minimalizuj / maksymalizuj / zamknij). Przeciąganie okna, dwuklik (maksymalizacja),
+  przyciąganie do krawędzi ekranu, zmiana rozmiaru za krawędzie i menu systemowe (Alt+Spacja, klik w ikonę) działają
+  jak dotąd. W tytule zamiast długiej pauzy jest półpauza: „Odcinek 5 – Studio-HD”. Okna dialogowe mają systemowy
+  pasek, ale w kolorach motywu (Windows 11). Powrót do paska Windows: **Ustawienia → Wygląd → Okno** (po ponownym
+  uruchomieniu).
+- **Zakładki sekwencji znikały po wczytaniu projektu**: projekt zapisany w Trybie Grafika, a potem przełączony na
+  Tryb Wideo, pokazywał pod osią czasu tylko „+” i „▾” – zakładki filmów i Shortsów były, ale miały 0 px wysokości.
+  Teraz są widoczne od razu.
+- **Klik w jeden z kilku zaznaczonych elementów zaznacza tylko jego** – na osi czasu (klipy) i na płótnie Grafiki.
+  Wciśnięcie i przeciągnięcie nadal przesuwa całe zaznaczenie; Ctrl/Shift+klik działa jak dotąd, a klik w element
+  grupy w Grafice nadal zaznacza całą grupę. Nie trzeba już klikać w puste miejsce, żeby odznaczyć resztę.
+- **Znaczniki**: dwuklik na nazwie (albo notatce) na liście Znaczniki zmienia ją w miejscu. Dwuklik w pozostałych
+  kolumnach – jak dotąd – przenosi głowicę i ustawia zakres I/O highlightu.
+
 ## 2.3.3 – 2026-12-05
 
 - **Bloczek „Zadania w tle”** (Tryb Wideo): w prawym dolnym rogu osi czasu pojawia się mała karta z tym, co program
