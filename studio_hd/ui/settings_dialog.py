@@ -322,8 +322,13 @@ class AppearancePage(SettingsPage):
         set_tip(self.font, "Wielkość czcionki interfejsu")
         self.font.currentIndexChanged.connect(lambda *_a: self._live())
         f3.addRow(tr("Wielkość czcionki interfejsu"), self.font)
+        f4 = self.group(tr("Okno"))
+        self.title_bar = QCheckBox(tr("Własny pasek tytułu okna (ciemny, w kolorach motywu)"))
+        set_tip(self.title_bar, "Własny pasek tytułu okna")
+        f4.addRow(self.title_bar)
+        f4.addRow(_hint(tr("Zmiana paska tytułu działa po ponownym uruchomieniu programu.")))
         self._lay.addWidget(_hint(tr("Zmiany widać od razu. „Anuluj” przywraca wygląd sprzed otwarcia okna.")))
-        self.watch(self.font)
+        self.watch(self.font, self.title_bar)
         self._loading = False
 
     def accent(self) -> str:
@@ -369,6 +374,8 @@ class AppearancePage(SettingsPage):
             for tile in self.tiles.values():
                 tile.set_accent(self.accent())
             _combo_set(self.font, T.font_px(s))
+            from studio_hd.ui.title_bar import enabled
+            self.title_bar.setChecked(enabled(s))
         finally:
             self._loading = False
 
@@ -376,6 +383,8 @@ class AppearancePage(SettingsPage):
         s.setValue("theme", self.theme_key)
         s.setValue("accent", self.accent())
         s.setValue("ui/font_px", int(self.font.currentData()))
+        from studio_hd.ui.title_bar import SETTING
+        s.setValue(SETTING, self.title_bar.isChecked())
 
 
 # ---------------------------------------------------------------- Grafika

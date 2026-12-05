@@ -66,6 +66,7 @@ class CanvasView(QGraphicsView):
         self._state: str | None = None
         self._press_scene = QPointF()
         self._press_view = QPointF()
+        self._solo: list = []            # klik w jeden z kilku zaznaczonych: puszczenie bez ruchu zaznacza tylko go
         self._start_states: dict[str, dict] = {}
         self._handle: str | None = None
         self._multi_rect: QRectF | None = None
@@ -272,6 +273,7 @@ class CanvasView(QGraphicsView):
         sp = self.mapToScene(e.position().toPoint())
         self._press_scene = sp
         self._press_view = e.position()
+        self._solo = []
         if e.button() == Qt.MouseButton.MiddleButton or (e.button() == Qt.MouseButton.LeftButton and
                                                           (self._space or self.tool == "hand")):
             self._state = "pan"
@@ -330,6 +332,8 @@ class CanvasView(QGraphicsView):
                     sc.clearSelection()
                     for g in group:
                         g.setSelected(True)
+                elif any(i not in group for i in sc.selected()):
+                    self._solo = group       # zostaje do przeciągania; puszczenie bez ruchu – tylko on
                 movable = [i for i in sc.selected() if not i.props.get("locked")]
                 self._begin_states(movable)
                 self._state = "move" if movable else None
@@ -580,6 +584,11 @@ class CanvasView(QGraphicsView):
             label = {"move": "Przesuń", "resize": "Zmień rozmiar", "rotate": "Obróć", "multi_scale": "Skaluj"}[st]
             if sc.commit(label):
                 self.committed.emit()
+            elif st == "move" and self._solo and (e.position() - self._press_view).manhattanLength() < 4:
+                sc.clearSelection()
+                for g in self._solo:
+                    g.setSelected(True)
+            self._solo = []
             self.viewport().update()
             return
         if st == "rubber":

@@ -221,6 +221,7 @@ class SequenceTabs(QWidget):
         if current_uid in self._open:
             self.bar.setCurrentIndex(self._open.index(current_uid))
         self.bar.blockSignals(False)
+        self.bar.updateGeometry()
 
     def _add_close(self, i: int) -> None:
         b = QToolButton(self.bar)
@@ -253,6 +254,9 @@ class SequenceTabs(QWidget):
             if self._kinds.get(seq.uid) != kind:
                 self.bar.setTabIcon(i, icon(KIND_ICON[kind]))
                 self._kinds[seq.uid] = kind
+        # QTabBar zmieniony w ukrytym oknie (projekt wczytany w Trybie Grafika, Tryb Wideo jeszcze niewidoczny) nie
+        # zgłasza nowego rozmiaru – układ zostawał przy starym (0 px wysokości) i zakładki znikały po wczytaniu
+        self.bar.updateGeometry()
 
     def label_of(self, seq) -> str:
         ex = self.export_of(seq)

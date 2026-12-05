@@ -43,6 +43,7 @@ class Theme:
     scroll: str = "#3e3e4a"           # uchwyt paska przewijania
     handle: str = "white"             # uchwyt suwaka
     canvas_bg: str = "#17171c"        # tło wokół planszy Grafiki
+    title_bar: str = "#141419"        # własny pasek tytułu okna (ciemniejszy niż menu) i pasek dialogów Windows 11
     canvas_ruler: str = "#1f1f25"     # linijki płótna
     canvas_ruler_text: str = "#5a5a66"
     checker: tuple = ("#3a3a40", "#2c2c31")    # szachownica przezroczystej planszy
@@ -70,6 +71,7 @@ def _build_themes() -> dict[str, Theme]:
         "graphite": Theme(
             "graphite", "Grafitowy", "#262626", "#2e2e2e", "#3a3a3a", "#474747", "#e8e8e8", "#a3a3a3",
             disabled="#707070", menu_disabled="#6a6a6a", scroll="#555555", canvas_bg="#1e1e1e",
+            title_bar="#1d1d1d",
             canvas_ruler="#2a2a2a", canvas_ruler_text="#6e6e6e", checker=("#444444", "#363636"),
             timeline_bg="#262626", lane="#2e2e2e", lane_alt="#2a2a2a", ruler_bg="#2e2e2e", track_header="#3a3a3a",
             track_header_audio="#2e2e2e", grid="#474747", preview_bg="#141414", tile="#3a3a3a", tile2="#333333",
@@ -77,6 +79,7 @@ def _build_themes() -> dict[str, Theme]:
         "light": Theme(
             "light", "Jasny", "#f1f1f5", "#fbfbfd", "#e3e3ea", "#c9c9d4", "#1d1d26", "#5c5c6e",
             disabled="#a3a3ae", menu_disabled="#a8a8b4", scroll="#bdbdc9", handle="#ffffff", canvas_bg="#d9d9e0",
+            title_bar="#e4e4eb",
             canvas_ruler="#e9e9ef", canvas_ruler_text="#7a7a88", checker=("#ffffff", "#e3e3e8"),
             timeline_bg="#f1f1f5", lane="#fbfbfd", lane_alt="#f4f4f8", ruler_bg="#fbfbfd", track_header="#e3e3ea",
             track_header_audio="#ececf1", grid="#d4d4dd", preview_bg="#1c1c22", tile="#e3e3ea", tile2="#ececf1",
@@ -85,6 +88,7 @@ def _build_themes() -> dict[str, Theme]:
         "contrast": Theme(
             "contrast", "Wysoki kontrast", "#000000", "#0b0b0b", "#1c1c1c", "#bdbdbd", "#ffffff", "#f0f0f0",
             disabled="#8c8c8c", menu_disabled="#8c8c8c", scroll="#a0a0a0", canvas_bg="#000000",
+            title_bar="#000000",
             canvas_ruler="#0b0b0b", canvas_ruler_text="#d0d0d0", checker=("#4a4a4a", "#2a2a2a"),
             timeline_bg="#000000", lane="#0b0b0b", lane_alt="#141414", ruler_bg="#0b0b0b",
             track_header="#1c1c1c", track_header_audio="#121212", grid="#7a7a7a", preview_bg="#000000",
@@ -272,6 +276,9 @@ QLabel#TaskTrayTitle {{ font-weight: 700; }}
 QLabel#TaskTitle {{ font-weight: 600; }}
 QProgressBar#TaskBar {{ background: {bg3}; border: none; border-radius: 3px; }}
 QProgressBar#TaskBar::chunk {{ background: {accent}; border-radius: 3px; }}
+QWidget#TitleBar {{ background: {t.title_bar}; }}
+QLabel#TitleBarText {{ color: {text}; }}
+QLabel#TitleBarText[active="false"] {{ color: {dim}; }}
 """ + t.extra
 
 
