@@ -8,7 +8,9 @@ Zadanie (JSON): ``root`` (folder modeli), ``model``, ``device`` (auto / cpu / cu
 end_s}`` (``stt.clip_item``), ``out`` – plik wyników, ``fake`` / ``fake_delay`` (testy).
 
 Wyniki – linie JSON dopisywane do ``out`` (zamknięty program okienkowy nie ma konsoli, więc nie stdout):
-``{"status": "loading", "device": "cuda", …}``, ``{"progress": 0.42}``, ``{"item": id, "offset": s, "segments":
+``{"status": "loading", "device": "cuda", …}``, ``{"progress": 0.42}``, etap 33: ``{"stage": "audio" | "recognize",
+"clip": i, "clips": n, "pass": p, "passes": m, "task": …}`` i ``{"block": k, "blocks": n, "text": …}`` (fragment mowy
+k z n, ostatnio rozpoznane zdanie), ``{"item": id, "offset": s, "segments":
 [[start, end, tekst, słowa], …]}`` (czasy pliku), ``{"warning": …}``, ``{"done": true, "seconds": t, "device": …}``,
 ``{"error": …, "kind": …}``. Kod wyjścia: 0 – gotowe, 1 – błąd, 2 – anulowane.
 """
@@ -74,20 +76,24 @@ def run(job: dict, emit: Callable[[dict], None], cancel: threading.Event | None 
         stats: list[dict] = []
         cache: dict[str, object] = {}
         keep = len(ps) > 1 and audio_total <= 1800      # dwa przebiegi – bez ponownego dekodowania (≤ 115 MB)
-        for p in ps:
+        for pi, p in enumerate(ps, 1):
             t1 = time.perf_counter()
             pj = dict(job, task=p["task"], model=p["model"])
             eng = None                                    # poprzedni model zwalnia pamięć przed następnym
             eng = make_engine(pj)
-            for it, ln in zip(items, lens):
+            for ci, (it, ln) in enumerate(zip(items, lens), 1):
                 if cancel is not None and cancel.is_set():
                     raise SM.Cancelled()
+                # etap 33: bieżący etap dla bloczka „Zadania w tle” (klucze inne niż wyniki: bez "item")
+                where = {"clip": ci, "clips": len(items), "pass": pi, "passes": len(ps), "task": p["task"]}
                 audio = cache.get(it["id"])
                 if audio is None:
+                    emit({"stage": "audio", **where})
                     audio = stt.load_audio(it["path"], int(it.get("stream", 0)), float(it["start_s"]),
                                            float(it["end_s"]), cancel)
                     if keep:
                         cache[it["id"]] = audio
+                emit({"stage": "recognize", **where})
 
                 def prog(d, n, base=done, ln=ln):
                     frac = (float(d) / float(n)) if n else 1.0

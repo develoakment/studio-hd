@@ -247,6 +247,13 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     ws._fill_script_menu(QMenu())
     w.set_mode("graphics")
     report_text(SyncReport("x", added=[1], changed=[2], removed=[3], failed=[("a", "b")]), "x")
+    from studio_hd.report_link import help_report_text
+    from studio_hd.ui.crash_dialog import CRASH, ERROR, PREVIOUS, STARTUP, CrashDialog
+    for mode in (CRASH, ERROR, PREVIOUS, STARTUP):                                          # okno błędu
+        cd = CrashDialog(mode, "SHD-E-1A2B3C", "x", "raport", str(tmp_path))
+        cd._toggle_details()
+        dialogs.append(cd)
+    help_report_text()
     for d in dialogs:
         if d is not None:
             d.grab()

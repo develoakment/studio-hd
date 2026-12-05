@@ -162,6 +162,17 @@ TIPS: dict[str, str] = {
     "Folder danych programu": "Folder z biblioteką, layoutami, autozapisem, cache i logami programu.",
     "Otwórz folder danych programu": "Otwiera folder danych programu w Eksploratorze.",
     "Otwórz folder z logami": "Otwiera folder z logami i raportami błędów – przydatne przy zgłaszaniu problemu.",
+    "Zgłoś problem": "Otwiera w przeglądarce formularz zgłoszeń na stronie Studio-HD wypełniony raportem: wersja "
+                     "i system, a przy błędzie także kod, opis i końcówka logu – bez nazwy użytkownika, komputera "
+                     "i ścieżki katalogu domowego. Przed wysłaniem zobaczysz całą treść; wysyłasz ją sam.",
+    # --- okno błędu
+    "Pokaż szczegóły": "Pokazuje pełny raport błędu: system, stos wywołań i ostatnie linie logu.",
+    "Ukryj szczegóły": "Chowa pełny raport błędu.",
+    "Kopiuj raport": "Kopiuje pełny raport błędu do schowka – do wklejenia w zgłoszeniu.",
+    "Spróbuj ponownie": "Uruchamia program jeszcze raz.",
+    "Uruchom ponownie": "Uruchamia program jeszcze raz. Ostatni autozapis projektu będzie do odzyskania "
+                        "na ekranie startowym.",
+    "Kontynuuj": "Zamyka okno błędu i wraca do pracy. Zalecamy zapisać projekt.",
     "Kopiuj informacje o systemie": "Kopiuje do schowka wersję programu, system, biblioteki i stan koderów wideo – "
                                     "do wklejenia w zgłoszeniu błędu.",
     "Przywróć ustawienia domyślne": "Wraca do domyślnych wartości ustawień z tego okna. Lista ostatnich projektów, "
@@ -668,6 +679,11 @@ TIPS.update({
 # etap 29 – rozpoznawanie mowy (Ustawienia → Mowa i napisy, okno „Generuj napisy z głosu”)
 TIPS.update({
     "Anuluj rozpoznawanie mowy": "Przerywa rozpoznawanie mowy (także zadania w kolejce). Napisy już na osi zostają.",
+    # --- etap 33: bloczek „Zadania w tle”
+    "Anuluj zadanie": "Przerywa to zadanie w tle (np. rozpoznawanie mowy albo pobieranie modelu). To, co już "
+                      "powstało na osi, zostaje.",
+    "Zwiń / rozwiń zadania w tle": "Zwija bloczek „Zadania w tle” do jednej linii ze wspólnym postępem albo "
+                                   "rozwija listę zadań z etapem i czasem do końca.",
     "Rozpoznawaj ścieżkę mikrofonu": "Nagranie z OBS z kilkoma ścieżkami dźwięku: ścieżka nazwana np. „Mikrofon”, „Mikro”, „Mic” albo „Głos” trafia przy wstawianiu na ścieżkę z głosem – od razu działa „Generuj napisy z głosu” i ściszanie muzyki. Dźwięk gry i Discord omijają tę ścieżkę.",
     "Zakres napisów z głosu": "Ten klip – tylko kliknięty klip głosu. Cała ścieżka głosu – wszystkie klipy tej ścieżki po kolei. Zakres I/O – klipy ścieżki między punktami In i Out.",
     "Model rozpoznawania mowy": "Zainstalowany model Whisper. Większy model to lepsza jakość polskiego, ale dłuższe rozpoznawanie.",

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPu
 from studio_hd import APP_NAME
 from studio_hd.diagnostics import open_folder
 from studio_hd.i18n import tr
+from studio_hd.ui.tips import set_tip
 
 # rodzaje okna
 STARTUP = "startup"    # program nie mógł się uruchomić
@@ -19,11 +20,13 @@ ERROR = "error"        # błąd, po którym można pracować dalej
 
 
 class CrashDialog(QDialog):
-    def __init__(self, mode: str, code: str, message: str, report: str, folder: str, parent=None):
+    def __init__(self, mode: str, code: str, message: str, report: str, folder: str, parent=None,
+                 crash: dict | None = None):
         super().__init__(parent)
         self.choice = "close"
         self._report = report
         self._folder = folder
+        self._crash = crash or {"code": code, "message": message, "details": "", "dir": folder}
         titles = {
             STARTUP: tr("Nie można uruchomić programu"),
             CRASH: tr("Program uległ awarii"),
@@ -62,10 +65,15 @@ class CrashDialog(QDialog):
         logs.setToolTip(tr("Otwórz folder z logami"))
         logs.linkActivated.connect(lambda _l: open_folder(self._folder))
         lay.addWidget(logs)
-        hint = QLabel(tr("Zgłaszając problem, dołącz kod błędu i raport (przycisk „Kopiuj raport”)."))
+        hint = QLabel(tr("„Zgłoś problem” otwiera formularz na stronie Studio-HD z kodem błędu i raportem – "
+                         "przed wysłaniem zobaczysz całą treść i możesz ją poprawić."))
         hint.setWordWrap(True)
         hint.setObjectName("Dim")
         lay.addWidget(hint)
+        self.report_info = QLabel()
+        self.report_info.setWordWrap(True)
+        self.report_info.setVisible(False)
+        lay.addWidget(self.report_info)
 
         self.details = QPlainTextEdit(report)
         self.details.setReadOnly(True)
@@ -76,13 +84,19 @@ class CrashDialog(QDialog):
         lay.addWidget(self.details, 1)
 
         row = QHBoxLayout()
-        self.b_details = QPushButton(tr("Pokaż szczegóły"))
+        self.b_report = QPushButton(tr("Zgłoś problem"))
+        set_tip(self.b_report, "Zgłoś problem")
+        self.b_report.clicked.connect(self.report_problem)
+        row.addWidget(self.b_report)
+        self.b_details = QPushButton(tr("Pokaż szczegóły"))   # podpowiedź po etykiecie (zmienia się na „Ukryj…”)
         self.b_details.clicked.connect(self._toggle_details)
         row.addWidget(self.b_details)
         b_copy = QPushButton(tr("Kopiuj raport"))
+        set_tip(b_copy, "Kopiuj raport")
         b_copy.clicked.connect(lambda: self._copy(b_copy))
         row.addWidget(b_copy)
         b_folder = QPushButton(tr("Otwórz folder z logami"))
+        set_tip(b_folder, "Otwórz folder z logami")
         b_folder.clicked.connect(lambda: open_folder(self._folder))
         row.addWidget(b_folder)
         row.addStretch(1)
@@ -92,11 +106,13 @@ class CrashDialog(QDialog):
         if mode in (STARTUP, CRASH):
             b_restart = QPushButton(tr("Spróbuj ponownie") if mode == STARTUP else tr("Uruchom ponownie"))
             b_restart.setObjectName("Primary")
+            set_tip(b_restart, "Spróbuj ponownie" if mode == STARTUP else "Uruchom ponownie")
             b_restart.clicked.connect(lambda: self._done("restart"))
             row.addWidget(b_restart)
         b_close = QPushButton(tr("Kontynuuj") if mode in (ERROR, PREVIOUS) else tr("Zamknij"))
         if mode in (ERROR, PREVIOUS):
             b_close.setObjectName("Primary")
+        set_tip(b_close, "Kontynuuj" if mode in (ERROR, PREVIOUS) else "Zamknij okno")
         b_close.clicked.connect(lambda: self._done("close"))
         row.addWidget(b_close)
         b_close.setDefault(True)
@@ -109,6 +125,20 @@ class CrashDialog(QDialog):
         self.details.setVisible(on)
         self.b_details.setText(tr("Ukryj szczegóły") if on else tr("Pokaż szczegóły"))
         self.adjustSize()
+
+    def report_problem(self):
+        """Otwiera formularz zgłoszenia na stronie z raportem w linku. Okno zostaje otwarte – można jeszcze
+        zapisać pracę."""
+        from studio_hd.report_link import open_report
+        opened, cut = open_report(self._crash, self._report)
+        if not opened:
+            text = tr("Nie udało się otworzyć przeglądarki – link do formularza zgłoszenia skopiowano do schowka.")
+        elif cut:
+            text = tr("Pełny raport skopiowano do schowka – możesz go wkleić w opis zgłoszenia.")
+        else:
+            text = ""
+        self.report_info.setText(text)
+        self.report_info.setVisible(bool(text))
 
     def _copy(self, btn: QPushButton):
         QGuiApplication.clipboard().setText(self._report)
@@ -125,7 +155,7 @@ def _esc(s: str) -> str:
 
 
 def show_crash_dialog(mode: str, crash: dict, report: str, parent=None) -> str:
-    dlg = CrashDialog(mode, crash["code"], crash["message"], report, str(Path(crash["dir"])), parent)
+    dlg = CrashDialog(mode, crash["code"], crash["message"], report, str(Path(crash["dir"])), parent, crash=crash)
     dlg.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, parent is None)
     dlg.raise_()
     dlg.activateWindow()

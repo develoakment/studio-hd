@@ -201,9 +201,19 @@ def test_engine_transcribe_maps_segments_words_and_filters(fw, speech):
     clips = kw["clip_timestamps"]                               # tylko fragmenty z mową (cisza pominięta)
     assert len(clips) == 4 and clips[0] == pytest.approx(0.6, abs=0.06) and clips[3] == pytest.approx(7.4, abs=0.06)
     assert fw.made[0][:3] == ("small", "cpu", "int8") and fw.made[0][3]["cpu_threads"] >= 1
-    assert prog[-1][0] == prog[-1][1] and [d.get("status") for d in info] == ["loading", "running"]
+    assert prog[-1][0] == prog[-1][1] and [d["status"] for d in info if "status" in d] == ["loading", "running"]
+    # etap 33: fragmenty mowy dla bloczka „Zadania w tle” – numer fragmentu i tekst (halucynacja bez tekstu)
+    blocks = [d for d in info if "blocks" in d]
+    assert blocks[0] == {"block": 0, "blocks": 2} and {d["blocks"] for d in blocks} == {2}
+    assert [d["block"] for d in blocks[1:]] == sorted(d["block"] for d in blocks[1:])
+    assert [d["text"] for d in blocks[1:] if d["text"]] == ["Cześć, gramy dalej.", "Uwaga, pułapka."]
     silent = stt.Audio(np.zeros(16000 * 2, np.float32))
     assert W.WhisperEngine().transcribe(silent) == [] and len(fw.calls) == 1        # cisza – bez modelu
+    eng = W.WhisperEngine()
+    eng.transcribe(audio)
+    info.clear()
+    eng.transcribe(audio, on_info=info.append)                   # model już w pamięci – bez „wczytywania”
+    assert [d["status"] for d in info if "status" in d] == ["running"]
 
 
 def test_engine_cancel_translate_and_devices(fw, speech, monkeypatch):

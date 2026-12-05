@@ -2,6 +2,26 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.3 – 2026-12-05
+
+- **Bloczek „Zadania w tle”** (Tryb Wideo): w prawym dolnym rogu osi czasu pojawia się mała karta z tym, co program
+  robi w tle – **na jakim jest etapie**, pasek postępu, procent i **ile jeszcze zostało**. Przy **napisach z głosu**
+  widać kolejne kroki: w kolejce → wczytywanie dźwięku → wczytywanie modelu (karta NVIDIA / procesor) →
+  „Rozpoznawanie mowy · klip 2 z 5 · fragment 14 z 37” z **ostatnio rozpoznanym zdaniem** („Zdanie 52: „…””),
+  przy dwóch językach także „Tłumaczenie na angielski (2/2)”, a na końcu „Gotowe – napisy: N”. Karta pokazuje też
+  **wczytywanie mediów** (miniatury i fala dźwięku nowego nagrania), tworzenie plików podglądowych (proxy),
+  odszumianie, pobieranie modeli mowy i ocenę sprzętu. Przycisk ✕ anuluje zadanie (napisy, pobieranie), strzałka
+  zwija kartę do jednej linii ze wspólnym postępem (program to zapamiętuje). Krótkie zadania (np. miniatury już
+  policzone wcześniej) nie migają kartą, a zakończone znikają po kilku sekundach. Eksport ma – jak dotąd – własne
+  okno z postępem.
+
+- **„Zgłoś problem”**: okno błędu (także okno awarii przy starcie) ma przycisk, który otwiera w przeglądarce
+  formularz na stronie **studio-hd.hdabek.com** wypełniony raportem – kod błędu, wersja, system, opis błędu
+  i końcówka logu. Przed wysłaniem widzisz całą treść, możesz ją poprawić albo usunąć i dopisać, co robiłeś;
+  zgłoszenie wysyłasz sam. Z raportu znikają nazwa użytkownika, nazwa komputera, ścieżka katalogu domowego
+  i adresy e-mail. Raport jedzie w części adresu, której przeglądarka nie wysyła do serwera; gdy nie zmieści się
+  w linku, pełny raport trafia do schowka. To samo bez kodu błędu: **Pomoc → „Zgłoś problem…”**.
+
 ## 2.3.2 – 2026-12-04
 
 - **Szablony folderów odcinka**: w oknie nowego projektu (Grafika i Wideo) sekcja **„Folder odcinka”** – szablon,

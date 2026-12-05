@@ -421,6 +421,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_shortcuts)
         m.addAction(icon("film"), tr("Pierwsze kroki w Trybie Wideo"), lambda: self.show_shortcuts("start"))
         m.addAction(icon("folder_plus"), tr("Otwórz folder z logami"), self.open_logs_folder)
+        m.addAction(icon("flag"), tr("Zgłoś problem…"), self.report_problem)
         m.addAction(self.a_about)
 
     def _build_toolbars(self):
@@ -2258,6 +2259,17 @@ class MainWindow(QMainWindow):
     def open_logs_folder(self):
         from studio_hd.diagnostics import logs_dir, open_folder
         open_folder(logs_dir())
+
+    def report_problem(self):
+        """Pomoc → „Zgłoś problem…”: formularz na stronie z wersją, systemem i końcówką logu (bez kodu błędu)."""
+        from studio_hd.report_link import open_report
+        opened, cut = open_report(None)
+        if not opened:
+            self.statusBar().showMessage(tr("Nie udało się otworzyć przeglądarki – link do formularza zgłoszenia "
+                                            "skopiowano do schowka."), 8000)
+        elif cut:
+            self.statusBar().showMessage(tr("Pełny raport skopiowano do schowka – możesz go wkleić w opis "
+                                            "zgłoszenia."), 8000)
 
     def about(self):
         from studio_hd.ui.help_dialog import AboutDialog
