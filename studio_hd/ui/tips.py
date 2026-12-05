@@ -162,6 +162,17 @@ TIPS: dict[str, str] = {
     "Folder danych programu": "Folder z biblioteką, layoutami, autozapisem, cache i logami programu.",
     "Otwórz folder danych programu": "Otwiera folder danych programu w Eksploratorze.",
     "Otwórz folder z logami": "Otwiera folder z logami i raportami błędów – przydatne przy zgłaszaniu problemu.",
+    "Zgłoś problem": "Otwiera w przeglądarce formularz zgłoszeń na stronie Studio-HD wypełniony raportem: wersja "
+                     "i system, a przy błędzie także kod, opis i końcówka logu – bez nazwy użytkownika, komputera "
+                     "i ścieżki katalogu domowego. Przed wysłaniem zobaczysz całą treść; wysyłasz ją sam.",
+    # --- okno błędu
+    "Pokaż szczegóły": "Pokazuje pełny raport błędu: system, stos wywołań i ostatnie linie logu.",
+    "Ukryj szczegóły": "Chowa pełny raport błędu.",
+    "Kopiuj raport": "Kopiuje pełny raport błędu do schowka – do wklejenia w zgłoszeniu.",
+    "Spróbuj ponownie": "Uruchamia program jeszcze raz.",
+    "Uruchom ponownie": "Uruchamia program jeszcze raz. Ostatni autozapis projektu będzie do odzyskania "
+                        "na ekranie startowym.",
+    "Kontynuuj": "Zamyka okno błędu i wraca do pracy. Zalecamy zapisać projekt.",
     "Kopiuj informacje o systemie": "Kopiuje do schowka wersję programu, system, biblioteki i stan koderów wideo – "
                                     "do wklejenia w zgłoszeniu błędu.",
     "Przywróć ustawienia domyślne": "Wraca do domyślnych wartości ustawień z tego okna. Lista ostatnich projektów, "

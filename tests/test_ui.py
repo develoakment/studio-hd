@@ -141,6 +141,7 @@ def test_every_button_has_description(qapp, tmp_path, sample_images):
     from studio_hd.canvas.items import SectionItem
     from studio_hd.ui import dialogs as D
     from studio_hd.ui.asset_browser import CollectionsDialog
+    from studio_hd.ui.crash_dialog import CRASH, ERROR, PREVIOUS, STARTUP, CrashDialog
     w = _window(tmp_path)
     bad = _all_buttons_without_tip(w)
     for maker in (lambda: ShapeItem({}), lambda: TextItem({"text": "Hej"}),
@@ -158,7 +159,9 @@ def test_every_button_has_description(qapp, tmp_path, sample_images):
     for mk in (lambda: D.StartDialog([], [{"name": "x"}], w), lambda: D.VariantsDialog([], w), lambda: w.new_artboard(run=False),
                lambda: D.ExportDialog(w.project.scenes, w.scene, "T", "", w), lambda: D.FeedPreviewDialog(img, "yt_thumb", w),
                lambda: D.SettingsDialog(w.settings, w), lambda: D.BatchToolsDialog(w), lambda: D.EmojiDialog(w),
-               lambda: CollectionsDialog(w.assets), lambda: D.SaveElementDialog("x", ["A"], "", 3, True, w)):
+               lambda: CollectionsDialog(w.assets), lambda: D.SaveElementDialog("x", ["A"], "", 3, True, w),
+               *(lambda m=m: CrashDialog(m, "SHD-E-1A2B3C", "x", "raport", str(tmp_path))   # okno błędu, każdy rodzaj
+                 for m in (CRASH, ERROR, PREVIOUS, STARTUP))):
         d = mk()
         bad += _all_buttons_without_tip(d)
         d.deleteLater()

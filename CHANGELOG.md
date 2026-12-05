@@ -15,6 +15,13 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   policzone wcześniej) nie migają kartą, a zakończone znikają po kilku sekundach. Eksport ma – jak dotąd – własne
   okno z postępem.
 
+- **„Zgłoś problem”**: okno błędu (także okno awarii przy starcie) ma przycisk, który otwiera w przeglądarce
+  formularz na stronie **studio-hd.hdabek.com** wypełniony raportem – kod błędu, wersja, system, opis błędu
+  i końcówka logu. Przed wysłaniem widzisz całą treść, możesz ją poprawić albo usunąć i dopisać, co robiłeś;
+  zgłoszenie wysyłasz sam. Z raportu znikają nazwa użytkownika, nazwa komputera, ścieżka katalogu domowego
+  i adresy e-mail. Raport jedzie w części adresu, której przeglądarka nie wysyła do serwera; gdy nie zmieści się
+  w linku, pełny raport trafia do schowka. To samo bez kodu błędu: **Pomoc → „Zgłoś problem…”**.
+
 ## 2.3.2 – 2026-12-04
 
 - **Szablony folderów odcinka**: w oknie nowego projektu (Grafika i Wideo) sekcja **„Folder odcinka”** – szablon,
