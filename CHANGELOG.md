@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.4 – (w przygotowaniu)
+## 2.3.4 – 2026-12-06
 
 - **Własny pasek tytułu okna**: zamiast białego/szarego paska Windows okno główne ma ciemny, niższy pasek w kolorach
   motywu (ikona, nazwa projektu, minimalizuj / maksymalizuj / zamknij). Przeciąganie okna, dwuklik (maksymalizacja),
