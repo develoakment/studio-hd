@@ -102,7 +102,8 @@ class SttJobs(QObject):
     "warnings": [...]}`` (``items`` – przebieg „transcribe”, etap 30)."""
 
     progress = Signal(str, float)
-    info = Signal(str, dict)                 # status (loading / running, urządzenie), ostrzeżenia
+    info = Signal(str, dict)                 # status (loading / running), etap (audio / recognize), fragment, ostrzeżenia
+    queued = Signal(str)                     # etap 33: zadanie w kolejce (bloczek „Zadania w tle”)
     started = Signal(str)
     finished = Signal(str, dict)
 
@@ -127,6 +128,7 @@ class SttJobs(QObject):
         key = uuid.uuid4().hex[:10]
         self.labels[key] = label
         self.queue.append((key, dict(job)))
+        self.queued.emit(key)
         if self.running is None:
             self._next()
         return key
@@ -249,7 +251,10 @@ class SttJobs(QObject):
         return False
 
     def stop(self) -> None:
+        queued = [k for k, _j in self.queue]
         self.queue.clear()
+        for k in queued:                     # etap 33: zadania z kolejki też się kończą (bloczek „Zadania w tle”)
+            self.finished.emit(k, {"ok": False, "cancelled": True, "items": {}})
         self.cancel()
 
 

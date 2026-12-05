@@ -282,6 +282,8 @@ class VideoWorkspace(QWidget):
         self.hwjob = HwCheckJob(self.settings, self)
         self.hwjob.finished.connect(self._hw_done)
         self.hw_box: QMessageBox | None = None
+        from studio_hd.ui.video import task_tray as TT     # etap 33: bloczek „Zadania w tle”
+        self.tasks = TT.TaskCenter(self)
         self._note_diagnostics()
         self.meter_timer = QTimer(self)
         self.meter_timer.setInterval(33)
@@ -292,6 +294,7 @@ class VideoWorkspace(QWidget):
         self.timeline.proxy_jobs = self.proxies
         self._apply_hw_defaults(hw_result(self.settings))
         self.sequences_changed.connect(self.library.schedule_refresh)
+        self.task_tray = TT.wire(self)
 
     # ================================================================ budowa
     def _build_ui(self) -> None:
@@ -3840,6 +3843,7 @@ class VideoWorkspace(QWidget):
         out = doc.edit(tr("Napisy z głosu"), fn) or []
         self.dirty_changed.emit()
         self.status.emit(tr("Napisy z głosu: {n}").format(n=len(out)))
+        self.tasks.finish("stt:" + key, tr("Gotowe – napisy: {n}").format(n=len(out)))
 
     # ================================================================ tłumaczenie napisów i .srt (etap 30)
     def translate_captions(self, track_uid: str | None = None, run: bool = True):

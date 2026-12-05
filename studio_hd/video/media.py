@@ -463,11 +463,13 @@ class MediaCache:
                 out.save(f, "JPEG", quality=85)
         return f
 
-    def thumbs(self, path: str | Path, info: MediaInfo | None = None) -> tuple[np.ndarray, Path, int, int]:
+    def thumbs(self, path: str | Path, info: MediaInfo | None = None,
+               progress=None) -> tuple[np.ndarray, Path, int, int]:
         """Miniatury do osi czasu: klatki kluczowe (OBS: co ~4 s) w jednym atlasie JPEG.
 
         Jeden przebieg po pliku bez dekodowania klatek pośrednich – ok. 7 s dla 47 min 1080p60.
         Zwraca (czasy klatek w sekundach, ścieżka atlasu, szerokość i wysokość miniatury).
+        ``progress(ułamek)`` – opcjonalnie, co 16 miniatur (etap 33: bloczek „Zadania w tle”).
         """
         f, ft = self.dir / "thumbs.jpg", self.dir / "thumbs.npy"
         with _lock(str(f)):
@@ -493,6 +495,8 @@ class MediaCache:
                     for fr in c.decode(vs):
                         tiles.append(_to_image(fr, info.color_space, tw, th, info.rotation).resize((tw, th)))
                         times.append(max(0.0, (fr.time or 0.0) - start))
+                        if progress is not None and info.duration and len(tiles) % 16 == 0:
+                            progress(min(1.0, times[-1] / info.duration))
                 except Exception:  # noqa: BLE001 – uszkodzony koniec nagrania: zostaje to, co się udało
                     pass
             if not tiles:

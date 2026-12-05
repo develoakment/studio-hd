@@ -87,19 +87,27 @@ def wave_heights(vals: np.ndarray, scale: str) -> np.ndarray:
 
 class _Signals(QObject):
     done = Signal(str, object)
+    progress = Signal(str, float)
 
 
 class _Job(QRunnable):
+    """``fn(progress)`` w puli wątków; ``progress(ułamek)`` → sygnał (etap 33: bloczek „Zadania w tle”)."""
+
     def __init__(self, key: str, fn, signals: _Signals):
         super().__init__()
         self.key, self.fn, self.signals = key, fn, signals
 
     def run(self) -> None:
         try:
-            result = self.fn()
+            result = self.fn(lambda f: self.signals.progress.emit(self.key, float(f)))
         except (MediaError, OSError, ValueError, StopIteration):
             result = None
         self.signals.done.emit(self.key, result)
+
+
+def _label(kind: str, ref: MediaRef, track: int = 0) -> str:
+    from studio_hd.ui.video.task_tray import media_label
+    return media_label(kind, ref.display_name, track)
 
 
 class Thumbs:
@@ -121,6 +129,10 @@ class MediaVisuals(QObject):
     """Wspólny magazyn wizualizacji dla wszystkich widoków osi czasu."""
 
     updated = Signal()
+    # etap 33: zadania wczytywania dla bloczka „Zadania w tle” – klucz, opis („Miniatury – plik.mp4”) / ułamek
+    job_added = Signal(str, str)
+    job_progress = Signal(str, float)
+    job_done = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -128,14 +140,16 @@ class MediaVisuals(QObject):
         self._pool.setMaxThreadCount(2)
         self._signals = _Signals()
         self._signals.done.connect(self._done)
+        self._signals.progress.connect(self.job_progress)
         self._data: dict[str, object] = {}
         self._pending: set[str] = set()
 
-    def _get(self, key: str, fn):
+    def _get(self, key: str, fn, label: str = ""):
         if key in self._data:
             return self._data[key]
         if key not in self._pending:
             self._pending.add(key)
+            self.job_added.emit(key, label)
             self._pool.start(_Job(key, fn, self._signals))
         return None
 
@@ -144,25 +158,26 @@ class MediaVisuals(QObject):
             return None
         from studio_hd.video.media import THUMB_COLS
 
-        def job():
-            times, path, tw, th = MediaCache(ref.signature).thumbs(ref.path, ref.info)
+        def job(progress):
+            times, path, tw, th = MediaCache(ref.signature).thumbs(ref.path, ref.info, progress=progress)
             img = QImage(str(path))
             return Thumbs(np.asarray(times), img, tw, th, THUMB_COLS) if not img.isNull() else None
-        return self._get("t:" + ref.signature, job)
+        return self._get("t:" + ref.signature, job, _label("thumbs", ref))
 
     def wave(self, ref: MediaRef, track: int) -> np.ndarray | None:
         if ref.missing or not ref.info.has_audio:
             return None
 
-        def job():
-            peaks = np.asarray(MediaCache(ref.signature).wave(ref.path, track), dtype=np.float32)
+        def job(progress):
+            peaks = np.asarray(MediaCache(ref.signature).wave(ref.path, track, progress=progress), dtype=np.float32)
             top = float(np.percentile(peaks, 99.5)) if len(peaks) else 0.0
             return np.clip(peaks / max(top, 1e-3), 0.0, 1.0)
-        return self._get(f"w:{ref.signature}:{track}", job)
+        return self._get(f"w:{ref.signature}:{track}", job, _label("wave", ref, track))
 
     def _done(self, key: str, result) -> None:
         self._pending.discard(key)
         self._data[key] = result
+        self.job_done.emit(key)
         self.updated.emit()
 
     def wait(self, ms: int = 30000) -> bool:

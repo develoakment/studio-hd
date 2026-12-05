@@ -13,6 +13,7 @@ Uruchamiany w **procesie roboczym** (``stt_worker``) – awaria CTranslate2 nie 
 """
 from __future__ import annotations
 
+import bisect
 from pathlib import Path
 from typing import Callable
 
@@ -155,11 +156,14 @@ class WhisperEngine:
 
     def _run(self, samples, rate, regions, language, task, words, prompt, device, compute, progress, cancel,
              on_info) -> list[stt.Segment]:
-        if on_info:
+        loaded = self._loaded is not None and self._loaded[:3] == (self.model_id(), device, compute)
+        if on_info and not loaded:                       # model w pamięci procesu – bez „wczytywania” przy klipie 2+
             on_info({"status": "loading", "device": device, "compute": compute, "model": self.model_id()})
         model = self._load(device, compute)
         if on_info:
             on_info({"status": "running", "device": device, "compute": compute, "model": self.model_id()})
+            on_info({"block": 0, "blocks": len(regions)})    # etap 33: fragmenty mowy do bloczka zadań
+        starts = [float(r[0]) for r in regions]
         total = len(samples) / rate
         clips = [round(x, 3) for r in regions for x in r]
         segs, _info = model.transcribe(
@@ -174,8 +178,12 @@ class WhisperEngine:
             if progress:
                 progress(min(total, float(s.end)), total)
             wp = (sum(x.probability for x in s.words) / len(s.words)) if s.words else None
-            if stt.is_hallucination(s.text, s.start, s.end, regions, s.no_speech_prob, s.avg_logprob,
-                                    s.compression_ratio, wp):
+            bad = stt.is_hallucination(s.text, s.start, s.end, regions, s.no_speech_prob, s.avg_logprob,
+                                       s.compression_ratio, wp)
+            if on_info:
+                on_info({"block": max(1, bisect.bisect_right(starts, float(s.start) + 1e-3)),
+                         "blocks": len(regions), "text": "" if bad else s.text.strip()[:160]})
+            if bad:
                 continue
             w = [(float(x.start), float(x.end), x.word) for x in (s.words or [])] or None
             out.append((stt.Segment(float(s.start), float(s.end), s.text.strip(), w), wp))
@@ -205,12 +213,17 @@ class FakeEngine:
         out = []
         word = "speech" if task == "translate" else "mowa"      # etap 30: przebieg „angielski” rozpoznawalny
         self.tasks = getattr(self, "tasks", []) + [task]
+        if on_info:
+            on_info({"status": "running", "device": "cpu", "model": "fake"})
+            on_info({"block": 0, "blocks": len(regions)})
         for i, (a, b) in enumerate(regions):
             if self.delay:
                 time.sleep(self.delay)
             if cancel is not None and cancel.is_set():
                 raise SM.Cancelled()
             out.append(stt.Segment(a, b, f"{word} {i + 1}", [(a, b, f" {word} {i + 1}")] if words else None))
+            if on_info:
+                on_info({"block": i + 1, "blocks": len(regions), "text": f"{word} {i + 1}"})
             if progress:
                 progress(b, total)
         return out

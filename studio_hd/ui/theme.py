@@ -267,6 +267,11 @@ QTabBar#SeqTabs::tab:selected {{ background: {bg3}; border-color: {accent}; colo
 QToolButton#SeqTabClose {{ border: none; background: transparent; padding: 0; }}
 QToolButton#SeqTabClose:hover {{ background: {border}; border-radius: 3px; }}
 QPushButton#RecBtn {{ font-weight: 700; font-size: 14px; padding: 8px 18px; }}
+QFrame#TaskTray {{ background: {bg2}; border: 1px solid {border}; border-radius: 8px; }}
+QLabel#TaskTrayTitle {{ font-weight: 700; }}
+QLabel#TaskTitle {{ font-weight: 600; }}
+QProgressBar#TaskBar {{ background: {bg3}; border: none; border-radius: 3px; }}
+QProgressBar#TaskBar::chunk {{ background: {accent}; border-radius: 3px; }}
 """ + t.extra
 
 
