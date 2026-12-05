@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.3 – (w przygotowaniu)
+## 2.3.3 – 2026-12-05
 
 - **Bloczek „Zadania w tle”** (Tryb Wideo): w prawym dolnym rogu osi czasu pojawia się mała karta z tym, co program
   robi w tle – **na jakim jest etapie**, pasek postępu, procent i **ile jeszcze zostało**. Przy **napisach z głosu**
