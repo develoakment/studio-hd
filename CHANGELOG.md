@@ -2,6 +2,23 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.5 – 2026-12-06
+
+- **Pliki z Eksploratora można upuścić na panel Media**: przeciągnięcie myszką nagrania, dźwięku albo obrazu
+  z folderu na zakładkę Media / Audio dodaje je do biblioteki i do mediów projektu – tak samo jak „Importuj
+  media”. Działa na siatce kafelków, na liście kategorii i na pasku nad nią (a w Trybie Grafika – na panelu
+  biblioteki). Dotąd upuszczenie nic nie robiło. Plik jest zawsze kopiowany: Shift przy upuszczaniu nie usuwa
+  już oryginału z folderu, a Eksplorator nie czeka zawieszony, aż skończy się import dużego nagrania.
+- **Ctrl+Shift+→ / ← – dosuń do sąsiedniego klipu**: zaznaczone klipy przesuwają się jednym skokiem razem, aż
+  pierwszy z nich dotknie następnego (albo poprzedniego) klipu na swojej ścieżce – np. żeby zamknąć przerwę po
+  wycięciu fragmentu. Napisy i mniejsze bloczki nad dużym klipem zachowują swoje odstępy, połączony dźwięk jedzie
+  razem z obrazem, w lewo klipy dochodzą najdalej do początku osi. Jedno Ctrl+Z cofa całe przesunięcie. Skróty
+  są też w menu **Klip**.
+- **Polskie litery w polach tekstowych**: AltGr+L, AltGr+S, AltGr+A… (ł, ś, ą, ę, ż, ź, ó, ć, ń) wpisują
+  literę zamiast uruchamiać skrót programu – wcześniej np. „ł” w napisie przełączało łączenie obrazu i dźwięku
+  (Ctrl+Alt+L). Gdy piszesz w polu tekstowym, skróty z Alt nie działają; Ctrl+S, Ctrl+Z i pozostałe skróty
+  z samym Ctrl – tak jak dotąd.
+
 ## 2.3.4 – 2026-12-06
 
 - **Własny pasek tytułu okna**: zamiast białego/szarego paska Windows okno główne ma ciemny, niższy pasek w kolorach
