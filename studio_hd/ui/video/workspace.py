@@ -588,6 +588,8 @@ class VideoWorkspace(QWidget):
         V("nudge_right", lambda: self.nudge(1))
         V("nudge_left10", lambda: self.nudge(-10))
         V("nudge_right10", lambda: self.nudge(10))
+        V("slide_left", lambda: self.slide_to_neighbour(False))
+        V("slide_right", lambda: self.slide_to_neighbour(True))
         V("chapter", lambda: self.add_marker(chapter=True), "flag")
         V("chapters", self.show_chapters, "flag")
         V("nest", self.nest_selection, "group")
@@ -676,7 +678,7 @@ class VideoWorkspace(QWidget):
         self._add_script_menu(m)
         m.addSeparator()
         sub(m, "Klip", "scissors", ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "nudge_left",
-                                    "nudge_right", "toggle_clip", "select_all", "select_left", "select_right", None,
+                                    "nudge_right", "slide_left", "slide_right", "toggle_clip", "select_all", "select_left", "select_right", None,
                                     "properties"))
         sub(m, "Efekty", "freeze", ("freeze", "reverse", "zoom_region", "add_transition", "blur_bg"))
         snd = sub(m, "Dźwięk", "volume_off", ("record_voice", None, "mute_clip", "normalize_clip", "sync_audio", None,
@@ -755,7 +757,7 @@ class VideoWorkspace(QWidget):
         m.addMenu(self._shape_menu())
         m.addAction(icon("heart"), tr("Animacje social media co X minut…"), self.social_schedule_dialog)
         for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
-                    "nudge_left", "nudge_right"):
+                    "nudge_left", "nudge_right", "slide_left", "slide_right"):
             m.addAction(A[aid])
         m.addSeparator()
         for aid in ("record_voice", "mute_clip", "normalize_clip", "unlink", "link"):
@@ -3519,6 +3521,24 @@ class VideoWorkspace(QWidget):
         if not self.doc.edit_merge(tr("Przesuń o klatkę"), "nudge:" + ",".join(sel),
                                    lambda: edit.move(self.seq, sel, dt, linked=self.timeline.linked)):
             self.status.emit(tr("Nie można przesunąć – klip nachodziłby na inny."))
+
+    def slide_to_neighbour(self, forward: bool) -> None:
+        """Ctrl+Shift+←/→: zaznaczenie jedną grupą (napisy zostają na swoich miejscach względem klipu) do sąsiedniego
+        klipu na tej samej ścieżce – np. po wycięciu fragmentu, żeby zamknąć powstałą przerwę."""
+        sel = self._sel()
+        if not self.doc or not sel or self._text_focus():
+            return
+        linked = self.timeline.linked
+        dt = edit.gap_to_neighbour(self.seq, sel, forward, linked)
+        if dt is None:
+            self.status.emit(tr("Po prawej nie ma klipu, do którego można dosunąć zaznaczenie."))
+            return
+        if dt == 0:
+            self.status.emit(tr("Zaznaczenie już przylega do sąsiedniego klipu."))
+            return
+        if not self.doc.edit(tr("Dosuń do sąsiedniego klipu"),
+                             lambda: edit.move(self.seq, sel, dt, linked=linked, snap=False)):
+            self.status.emit(tr("Nie można przesunąć – klip nachodziłby na inny albo ścieżka jest zablokowana."))
 
     # ================================================================ eksport
     def episode_dir(self, role: str, create: bool = True) -> str | None:

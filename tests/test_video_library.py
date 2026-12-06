@@ -129,6 +129,49 @@ def test_import_in_graphics_shows_in_video_library_and_back(qapp, tmp_path, clip
     w.project.mark_saved()
 
 
+def _drag_files(target, pos, paths, modifiers=Qt.KeyboardModifier.NoModifier):
+    """Przeciąganie plików z Eksploratora przez routing Qt (wejście → ruch → upuszczenie na widżet pod kursorem),
+    a nie wywołanie ``dropEvent`` wprost – tak wyszło, że siatka od 1.0.0 nie przyjmowała upuszczeń."""
+    from PySide6.QtCore import QPoint, QUrl
+    from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
+    md = QMimeData()
+    md.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+    acts = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction | Qt.DropAction.LinkAction
+    btn = Qt.MouseButton.LeftButton
+    out = []
+    for ev in (QDragEnterEvent(QPoint(*pos), acts, md, btn, modifiers),
+               QDragMoveEvent(QPoint(*pos), acts, md, btn, modifiers),
+               QDropEvent(QPointF(*pos), acts, md, btn, modifiers)):
+        QApplication.sendEvent(target, ev)
+        out.append((ev.isAccepted(), ev.dropAction()))
+    return out
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")        # PySide: konstruktory QDrag*Event z QPoint
+def test_drop_files_from_explorer_onto_media_panel(qapp, tmp_path, clip2):
+    w, ws, _ = _ws(tmp_path)
+    media = ws.library.views["media"]
+    media.page.select_category("project")
+    QApplication.processEvents()
+    assert media.list.viewport().acceptDrops()
+    # na siatkę kafelków – plik trafia do biblioteki i do mediów projektu (jak „Importuj media”)
+    res = _drag_files(media.list.viewport(), (60, 60), [clip2])
+    assert all(ok for ok, _a in res)
+    assert _wait(lambda: len(ws.project.media) == 1, 3000)
+    assert _wait(lambda: any(isinstance(k, int) for k in media.keys()), 2000)     # kafelek w kategorii „Projekt”
+    aid = next(k for k in media.keys() if isinstance(k, int))
+    assert ws.project.media.by_signature(w.lib.get(aid).signature) is not None
+    # Shift („przenieś”) – i tak kopia: Eksplorator nie może skasować oryginału
+    snd = make_wav(tmp_path / "glos.wav", seconds=1)
+    res = _drag_files(media.page.tree.viewport(), (20, 20), [snd], Qt.KeyboardModifier.ShiftModifier)
+    assert res[-1] == (True, Qt.DropAction.CopyAction)               # upuszczone na drzewo kategorii
+    assert _wait(lambda: len(ws.project.media) == 2, 3000) and snd.exists()
+    # zwykłe dane (nie pliki) i zakładki bez importu nie przyjmują upuszczenia
+    assert not _drag_files(media.page.tree.viewport(), (20, 20), [])[0][0]
+    assert not ws.library.pages["titles"].acceptDrops()
+    w.project.mark_saved()
+
+
 def test_library_watcher_refreshes_without_manual_reload(qapp, tmp_path, sample_images):
     w, ws, _ = _ws(tmp_path)
     media = ws.library.views["media"]
