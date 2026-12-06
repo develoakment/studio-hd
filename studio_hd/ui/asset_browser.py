@@ -119,9 +119,23 @@ def _style_icon(style: dict) -> QIcon:
     return QIcon(pm)
 
 
+def local_files(md: QMimeData | None) -> list[str]:
+    """Pliki / foldery z dysku w przeciąganych danych (np. z Eksploratora); pusta lista – to nie są pliki."""
+    if md is None or not md.hasUrls():
+        return []
+    return [u.toLocalFile() for u in md.urls() if u.isLocalFile() and u.toLocalFile()]
+
+
+def accept_file_drag(e) -> None:
+    """Upuszczenie plików zawsze jako kopia: przy „przenieś” (Shift) Eksplorator usunąłby oryginał po imporcie."""
+    e.setDropAction(Qt.DropAction.CopyAction)
+    e.accept()
+
+
 class AssetGrid(QListWidget):
     """Siatka kafelków biblioteki. Dane elementu: id assetu (int) albo klucz specjalny (str, np. „seq:<uid>”) –
-    przeciąganie niesie ``ASSET_MIME`` z id i/lub ``ITEM_MIME`` z kluczami (bez elementów bez ``ItemIsDragEnabled``)."""
+    przeciąganie niesie ``ASSET_MIME`` z id i/lub ``ITEM_MIME`` z kluczami (bez elementów bez ``ItemIsDragEnabled``).
+    Pliki upuszczone z Eksploratora trafiają do ``browser.import_paths``."""
 
     def __init__(self, browser: "AssetView", icon_size: QSize = QSize(104, 78), grid: QSize = QSize(118, 108)):
         super().__init__()
@@ -135,6 +149,10 @@ class AssetGrid(QListWidget):
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+        # setMovement(Static) wyłącza upuszczanie na viewporcie, a setAcceptDrops / setDragDropMode włączają je tylko
+        # na samym widoku – który zdarzeń przeciągania nie obsługuje (QAbstractScrollArea). Bez tego pliki
+        # z Eksploratora nie dało się upuścić na siatkę.
+        self.viewport().setAcceptDrops(True)
         self.setWordWrap(True)
         self.setUniformItemSizes(True)
         self.setSpacing(4)
@@ -203,22 +221,25 @@ class AssetGrid(QListWidget):
         drag.exec(Qt.DropAction.CopyAction)
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
-            e.acceptProposedAction()
+        if local_files(e.mimeData()):
+            accept_file_drag(e)
         else:
             super().dragEnterEvent(e)
 
     def dragMoveEvent(self, e):
-        if e.mimeData().hasUrls():
-            e.acceptProposedAction()
+        if local_files(e.mimeData()):
+            accept_file_drag(e)
         else:
             e.ignore()
 
     def dropEvent(self, e):
-        if e.mimeData().hasUrls():
-            paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
-            self.browser.import_paths(paths)
-            e.acceptProposedAction()
+        paths = local_files(e.mimeData())
+        if paths:
+            accept_file_drag(e)
+            # import (okna, kopiowanie dużych nagrań) po powrocie z upuszczenia – Eksplorator nie czeka zawieszony
+            QTimer.singleShot(0, lambda: self.browser.import_paths(paths))
+        else:
+            e.ignore()
 
 
 _AssetList = AssetGrid          # dawna nazwa

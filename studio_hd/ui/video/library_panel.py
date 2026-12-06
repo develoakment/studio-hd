@@ -23,7 +23,8 @@ from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QHBoxLayout, QLabel, Q
 from studio_hd.core import folder_templates as FT
 from studio_hd.core.assets_db import IMAGE_EXT, KINDS, Asset
 from studio_hd.i18n import tr
-from studio_hd.ui.asset_browser import AssetGrid, AssetView, reveal_folder, reveal_in_explorer
+from studio_hd.ui.asset_browser import (AssetGrid, AssetView, accept_file_drag, local_files, reveal_folder,
+                                        reveal_in_explorer)
 from studio_hd.ui import theme as _theme
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.ui.tips import set_tip
@@ -130,6 +131,26 @@ class LibraryPage(QWidget):
         self.search.textChanged.connect(lambda _t: self._timer.start())
         self.tree.currentItemChanged.connect(lambda *_a: self._emit())
         self.set_categories(content.categories())
+        # pliki z Eksploratora można upuścić w dowolnym miejscu strony (kategorie, pasek), nie tylko na siatkę
+        self.setAcceptDrops(callable(getattr(content, "import_paths", None)))
+
+    # -------------------------------------------------------- upuszczanie plików
+    def dragEnterEvent(self, e) -> None:
+        if local_files(e.mimeData()):
+            accept_file_drag(e)
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e) -> None:
+        self.dragEnterEvent(e)
+
+    def dropEvent(self, e) -> None:
+        paths = local_files(e.mimeData())
+        if not paths:
+            e.ignore()
+            return
+        accept_file_drag(e)
+        QTimer.singleShot(0, lambda: self.content.import_paths(paths))
 
     # -------------------------------------------------------- kategorie
     def set_categories(self, cats) -> None:
