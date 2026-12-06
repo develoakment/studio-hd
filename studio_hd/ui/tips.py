@@ -320,6 +320,10 @@ TIPS: dict[str, str] = {
     "Eksportuj sekwencje…": "Eksportuje wiele sekwencji projektu naraz (Shortsy i poziome filmy) do jednego folderu – "
                             "każdą w jej rozdzielczości i kl/s, po kolei, z postępem i raportem. Pamięta, co już "
                             "wyeksportowano i co zmieniło się od eksportu.",
+    "Eksportuj wszystkie sekwencje…": "Ustawia w kolejce wszystkie sekwencje projektu (filmy i Shortsy) – w oknie są "
+                                      "już zaznaczone, jeden klik „Eksportuj” i pliki powstają po kolei.",
+    "Eksportuj zaznaczone sekwencje…": "Lista sekwencji z polami wyboru, jak eksport w Grafice – zaznacz, które mają "
+                                       "trafić do kolejki eksportu (na starcie zaznaczona jest bieżąca).",
     "Tylko zakresy": "Pokazuje na liście tylko highlighty (zakresy), bez znaczników punktowych.",
     "Napis u góry = nazwa highlightu": "Każdy Short dostaje u góry napis z nazwą swojego highlightu.",
     "Początek zakresu Shorta": "Początek fragmentu filmu, z którego powstanie Short (sekundy).",

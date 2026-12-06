@@ -527,6 +527,8 @@ class VideoWorkspace(QWidget):
         V("short_from_range", lambda: self.short_from_highlights(), "phone")
         V("batch_export", self.batch_export, "export")
         V("batch_shorts", lambda: self.batch_export(scope="shorts"), "export")
+        V("export_all", self.export_all_sequences, "export")
+        V("export_pick", self.export_picked_sequences, "export")
         V("next_marker", lambda: self.jump_marker(1))
         V("prev_marker", lambda: self.jump_marker(-1))
         V("mark_in", lambda: self.set_range_point(0), "in_point")
@@ -667,7 +669,8 @@ class VideoWorkspace(QWidget):
             return s
 
         m.addAction(A["export"])
-        sub(m, "Eksport", "export", ("export", "batch_export", "export_voice", None, "save_frame", "frame_to_thumb"))
+        sub(m, "Eksport", "export", ("export", "export_all", "export_pick", "batch_export", "export_voice", None,
+                                     "save_frame", "frame_to_thumb"))
         m.addSeparator()
         ins = sub(m, "Wstaw", "plus", ("add_text",))
         ins.addMenu(self._shape_menu())
@@ -3471,6 +3474,26 @@ class VideoWorkspace(QWidget):
             self.status.emit(tr("Wyeksportowano sekwencje: {ok} z {n}.").format(
                 ok=len(dlg.result.of("ok")), n=len(dlg.result.items)))
         return dlg
+
+    def export_all_sequences(self, run: bool = True):
+        """▾ „Eksportuj wszystkie sekwencje…” – kolejka wszystkich niepustych sekwencji projektu (bez zagnieżdżonych,
+        które i tak są w filmie nadrzędnym); w oknie wszystkie zaznaczone, jeden klik „Eksportuj” i lecą po kolei."""
+        if not self.project:
+            return None
+        from studio_hd.ui.video.batch_export_dialog import scope_sequences
+        nested = self.project.nested_sequence_uids()
+        uids = {s.uid for s in scope_sequences(self.project.sequences, "all", (), nested) if s.uid not in nested}
+        if not uids:                                  # same zagnieżdżone – zaznacz wszystko, co jest
+            uids = {s.uid for s in scope_sequences(self.project.sequences, "all", (), nested)}
+        return self.batch_export(checked=uids, run=run, scope="all")
+
+    def export_picked_sequences(self, run: bool = True):
+        """▾ „Eksportuj zaznaczone sekwencje…” – jak eksport w Grafice: lista z polami wyboru (na starcie bieżąca
+        sekwencja), zaznaczasz, które mają trafić do kolejki."""
+        if not self.project:
+            return None
+        cur = {self.seq.uid} if self.seq is not None and self.seq.duration > 0 else set()
+        return self.batch_export(checked=cur, run=run, scope="all")
 
     def sync_audio(self) -> None:
         """Zaznaczone dwa nagrania (np. gra i osobna kamerka): drugie przesuwa się tak, by dźwięk się pokrył."""

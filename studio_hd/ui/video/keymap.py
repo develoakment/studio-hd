@@ -18,6 +18,8 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "short_from_range": ("Utwórz Shorta z highlightu…", "", ""),
     "batch_export": ("Eksportuj sekwencje…", "", ""),
     "batch_shorts": ("Eksportuj Shortsy…", "", ""),
+    "export_all": ("Eksportuj wszystkie sekwencje…", "", ""),           # ▾ przy „Eksportuj wideo”
+    "export_pick": ("Eksportuj zaznaczone sekwencje…", "", ""),
     "mark_in": ("Początek zakresu", "I", "I"),
     "mark_out": ("Koniec zakresu", "O", "O"),
     "clear_in": ("Usuń początek zakresu", "Alt+I", "Alt+I"),

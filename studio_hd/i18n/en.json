@@ -3034,5 +3034,9 @@
   "Ciemny, niższy pasek tytułu w kolorach motywu zamiast paska Windows. Przeciąganie, przyciąganie do krawędzi i układy Windows 11 działają jak zwykle. Zmiana po ponownym uruchomieniu programu.": "A dark, slimmer title bar in the theme colours instead of the Windows one. Dragging, edge snapping and Windows 11 snap layouts work as usual. Takes effect after restarting the program.",
   "Okno": "Window",
   "Własny pasek tytułu okna (ciemny, w kolorach motywu)": "Custom window title bar (dark, in the theme colours)",
-  "Zmiana paska tytułu działa po ponownym uruchomieniu programu.": "The title bar change takes effect after restarting the program."
+  "Zmiana paska tytułu działa po ponownym uruchomieniu programu.": "The title bar change takes effect after restarting the program.",
+  "Eksportuj wszystkie sekwencje…": "Export all sequences…",
+  "Eksportuj zaznaczone sekwencje…": "Export selected sequences…",
+  "Ustawia w kolejce wszystkie sekwencje projektu (filmy i Shortsy) – w oknie są już zaznaczone, jeden klik „Eksportuj” i pliki powstają po kolei.": "Queues every sequence in the project (videos and Shorts) – they are already ticked in the window, one click on “Export” and the files are made one after another.",
+  "Lista sekwencji z polami wyboru, jak eksport w Grafice – zaznacz, które mają trafić do kolejki eksportu (na starcie zaznaczona jest bieżąca).": "A list of sequences with checkboxes, like export in Graphics – tick the ones to add to the export queue (the current one is ticked at the start)."
 }

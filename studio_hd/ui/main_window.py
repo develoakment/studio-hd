@@ -804,6 +804,15 @@ class MainWindow(QMainWindow):
             vexp.setText(tr("Eksportuj wideo"))
             vexp.setObjectName("ExportBtn")              # akcent z motywu (theme.qss)
             set_tip(vexp, "Eksportuj wideo…")
+            # ▾ obok: bieżąca sekwencja / wszystkie w kolejce / wybrane polami wyboru (jak eksport w Grafice)
+            vmenu = QMenu(vexp)
+            va = self.video.actions_by_id
+            for aid in ("export", None, "export_all", "export_pick", "batch_shorts"):
+                vmenu.addSeparator() if aid is None else vmenu.addAction(va[aid])
+            vmenu.setToolTipsVisible(True)
+            vexp.setMenu(vmenu)
+            vexp.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+            self.video_export_menu = vmenu
             self.video_export_btn_action = self.top_bar.insertWidget(self.export_btn_action, vexp)
             self.video_export_btn_action.setVisible(self.mode == "video")
             self.center_stack.addWidget(self.video)
