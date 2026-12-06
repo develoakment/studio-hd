@@ -364,3 +364,34 @@ def test_inspector_spin_edits_merge_into_one_undo(qapp, tmp_path, clip3):
     ws.doc.undo_stack.undo()
     assert "opacity" not in ws.selected_visual_clip().props
     w.project.mark_saved()
+
+
+def test_ctrl_shift_arrows_slide_selection_to_neighbour(qapp, tmp_path, clip3):
+    from PySide6.QtGui import QGuiApplication
+    from studio_hd.video import edit
+    w, ws = _video_window(tmp_path, clip3)                       # klip 0–3 s
+    first = ws.seq.tracks_of("video")[0].clips[0]
+    r = w.lib.import_file(str(clip3))
+    ws.insert_asset(r.aid, at=8 * S)                             # drugi klip z przerwą 3–8 s
+    second = next(c for c in ws.seq.tracks_of("video")[0].clips if c is not first)
+    ws.seek(S)
+    ws.actions_by_id["add_text"].trigger()                       # napis nad pierwszym klipem
+    text = ws.selected_visual_clip()
+    t_off = text.start - first.start
+    ws.timeline.select([first.uid, text.uid])
+    mods = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+    ws.timeline.setFocus()
+    QGuiApplication.processEvents()
+    QTest.keyClick(ws.timeline, Qt.Key.Key_Right, mods)
+    QGuiApplication.processEvents()
+    assert first.end == second.start and text.start - first.start == t_off
+    ws.doc.undo_stack.undo()                                       # jeden krok cofania
+    clip = lambda c: edit.find_clip(ws.seq, c.uid)[1]             # noqa: E731 – cofanie odtwarza klipy z migawki
+    assert clip(first).start == 0 and clip(text).start == t_off
+    ws.timeline.select([second.uid])
+    QTest.keyClick(ws.timeline, Qt.Key.Key_Left, mods)            # w lewo – do końca pierwszego klipu
+    assert clip(second).start == clip(first).end
+    n = ws.doc.undo_stack.count()
+    QTest.keyClick(ws.timeline, Qt.Key.Key_Left, mods)            # już przylega – bez zmian
+    assert ws.doc.undo_stack.count() == n
+    w.project.mark_saved()

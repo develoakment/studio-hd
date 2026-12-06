@@ -171,3 +171,57 @@ def test_document_undo_redo(qapp):
     doc.undo_stack.redo()
     assert sum(len(t.clips) for t in seq.tracks) == 6
     assert doc.edit("Nic", lambda: None) is None and doc.undo_stack.count() == 2   # bez zmian = bez wpisu
+
+
+# ---------------------------------------------------------------- Ctrl+Shift+←/→: dosuwanie do sąsiada
+
+def _text(track, start_s, end_s):
+    from studio_hd.video.timeline import Clip, new_uid
+    c = Clip(new_uid(), "", int(start_s * S), 0, int((end_s - start_s) * S))
+    track.clips.append(c)
+    return c
+
+
+def _slide(seq, uids, forward):
+    dt = edit.gap_to_neighbour(seq, uids, forward)
+    return dt, dt and edit.move(seq, uids, dt, snap=False)
+
+
+def test_slide_group_to_next_clip_keeps_text_spacing():
+    seq, _p, [[v1, *a1], [v2, *_a2]] = _seq(((0, 5), (0, 5)))
+    assert edit.move(seq, [v2.uid], 5 * S)                       # przerwa 5–10 s, np. po wycięciu fragmentu
+    over = seq.add_track("overlay")
+    t1, t2 = _text(over, 1, 2), _text(over, 3, 4)                # napisy nad pierwszym klipem
+    dt, ok = _slide(seq, [v1.uid, t1.uid, t2.uid], True)
+    assert ok and dt == 5 * S
+    assert (v1.start, v1.end) == (5 * S, v2.start)               # duży klip dotyka następnego
+    assert (t1.start, t2.start) == (6 * S, 8 * S)                # napisy z tymi samymi odstępami
+    assert all(a.start == 5 * S for a in a1)                     # połączony dźwięk jedzie razem
+    assert edit.gap_to_neighbour(seq, [v1.uid, t1.uid, t2.uid], True) == 0     # już przylega
+
+
+def test_slide_stops_on_first_block_touching_its_neighbour():
+    seq, _p, [[v1, *_a1], [v2, *_a2]] = _seq(((0, 5), (0, 5)))
+    edit.move(seq, [v2.uid], 5 * S)
+    over = seq.add_track("overlay")
+    t1 = _text(over, 3, 4)
+    blocker = _text(over, 6.5, 7)                                # niezaznaczony napis na drodze t1 (ta sama ścieżka)
+    dt, ok = _slide(seq, [v1.uid, t1.uid], True)
+    assert ok and dt == int(2.5 * S) and t1.end == blocker.start and v1.end < v2.start
+    # w lewo: do końca poprzedniego klipu na tej samej ścieżce, bez sąsiada – do początku osi
+    dt, ok = _slide(seq, [v2.uid], False)
+    assert ok and v2.start == v1.end
+    dt, ok = _slide(seq, [v1.uid, t1.uid], False)
+    assert ok and v1.start == 0 and t1.start == 3 * S
+    assert edit.gap_to_neighbour(seq, [v1.uid], False) == 0
+
+
+def test_slide_right_without_neighbour_and_exact_ticks():
+    seq, _p, [[v1, *_a], [v2, *_b]] = _seq(((0, 5), (0, 5)))
+    assert edit.gap_to_neighbour(seq, [v2.uid], True) is None   # po prawej nic nie ma
+    assert edit.move(seq, [v2.uid], 5 * S)
+    v2.start += 7                                                # poza granicą klatki (np. 29,97 fps)
+    for a in _b:
+        a.start += 7
+    dt, ok = _slide(seq, [v1.uid], True)
+    assert ok and v1.end == v2.start                             # co do ticka – bez luki i bez kolizji

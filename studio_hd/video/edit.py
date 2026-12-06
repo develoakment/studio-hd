@@ -194,12 +194,14 @@ def can_place(seq: Sequence, placements: dict[str, tuple[Track, int]]) -> bool:
     return True
 
 
-def move(seq: Sequence, uids, dt: int, dtrack: int = 0, linked: bool = True, dtrack_kind: str | None = None) -> bool:
+def move(seq: Sequence, uids, dt: int, dtrack: int = 0, linked: bool = True, dtrack_kind: str | None = None,
+         snap: bool = True) -> bool:
     """Przesuwa klipy o ``dt`` ticków i ``dtrack`` pięter w grupie ścieżek (obraz – wspólny stos ``visual_stack``
     bez względu na rodzaj, dźwięk – ``audio_stack``).
 
     ``dtrack`` dotyczy klipów z ``uids`` na ścieżkach grupy ``dtrack_kind`` (domyślnie: obrazu);
-    pozostałe (np. połączony dźwięk) zmieniają tylko czas.
+    pozostałe (np. połączony dźwięk) zmieniają tylko czas. ``snap=False`` – ``dt`` co do ticka (odstęp liczony
+    z położenia innych klipów: zaokrąglenie do klatki przy 29,97 fps mogło dać kolizję o 1 tick).
     Zwraca False (bez zmian), gdy nowe położenie koliduje z innymi klipami.
     """
     targets = with_linked(seq, uids, linked)
@@ -207,7 +209,8 @@ def move(seq: Sequence, uids, dt: int, dtrack: int = 0, linked: bool = True, dtr
         return False
     starts = [find_clip(seq, u)[1].start for u in targets]
     dt = max(dt, -min(starts))
-    dt = snap_to_frame(dt, seq.fps) if dt >= 0 else -snap_to_frame(-dt, seq.fps)
+    if snap:
+        dt = snap_to_frame(dt, seq.fps) if dt >= 0 else -snap_to_frame(-dt, seq.fps)
     placements: dict[str, tuple[Track, int]] = {}
     chosen = set(uids)
     for uid in targets:
@@ -277,6 +280,28 @@ def clamp_move(seq: Sequence, uids, dt: int, linked: bool = True) -> int:
         else:
             dt = max(dt, max((o.end - c.start for o in others if o.end <= c.start), default=dt), -c.start)
     return dt
+
+
+def gap_to_neighbour(seq: Sequence, uids, forward: bool, linked: bool = True) -> int | None:
+    """Przesunięcie (ze znakiem), po którym zaznaczenie – jedną grupą, z zachowaniem odstępów między klipami –
+    dotknie najbliższego niezaznaczonego klipu **na tej samej ścieżce** (w lewo także początku osi). Zatrzymuje je
+    pierwszy klip grupy, który dojdzie do sąsiada. 0 – już przylega; None – w prawo nie ma żadnego klipu."""
+    targets = with_linked(seq, uids, linked)
+    best: int | None = None
+    for uid in targets:
+        track, c = find_clip(seq, uid)
+        if track is None:
+            continue
+        others = [o for o in track.clips if o.uid not in targets]
+        if forward:        # przejście z sąsiadem (zakładka klipów) = już przylega
+            gaps = [max(0, o.start - c.end) for o in others if o.end > c.end]
+        else:
+            gaps = [max(0, c.start - o.end) for o in others if o.start < c.start] + [c.start]
+        if gaps:
+            best = min(gaps) if best is None else min(best, min(gaps))
+    if best is None:
+        return None
+    return best if forward else -best
 
 
 # ---------------------------------------------------------------- przycinanie

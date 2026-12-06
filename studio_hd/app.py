@@ -58,6 +58,8 @@ def create_app(argv=None) -> QApplication:
     install_tips(app)
     from studio_hd.ui.wheel_guard import install_wheel_guard
     install_wheel_guard(app)
+    from studio_hd.ui.typing_guard import install_typing_guard
+    install_typing_guard(app)                    # AltGr+L = „ł” w polu tekstowym, nie skrót Ctrl+Alt+L
     from studio_hd.ui.title_bar import install_caption_painter
     install_caption_painter(app)                 # dialogi: systemowy pasek w kolorach motywu (Windows 11)
     return app
