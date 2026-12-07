@@ -146,11 +146,14 @@ def delete_template(uid: str) -> None:
 
 
 # ---------------------------------------------------------------- wzory
-def render(pattern: str, values: dict) -> str:
+def render(pattern: str, values: dict, aliases: dict | None = None) -> str:
     """Wzór → nazwa pliku/folderu. Nieznana zmienna zostaje jak jest; pusta wartość znika razem z separatorem przed
-    nią (na początku – za nią): „Odcinek 013 – {tytuł}” bez tytułu → „Odcinek 013”."""
+    nią (na początku – za nią): „Odcinek 013 – {tytuł}” bez tytułu → „Odcinek 013”. ``aliases`` – własne zmienne
+    (np. nazwy plików eksportu wideo) zamiast zmiennych szablonu folderów."""
+    aliases = _ALIASES if aliases is None else aliases
+
     def sub(m):
-        key = _ALIASES.get(m.group(1).strip().lower())
+        key = aliases.get(m.group(1).strip().lower())
         if key is None:
             return m.group(0)
         v = str(values.get(key, "") or "")

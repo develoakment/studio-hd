@@ -27,6 +27,7 @@ def _defaults() -> dict:
         "theme": T.DEFAULT_THEME, "accent": T.DEFAULT_ACCENT, "ui/font_px": T.DEFAULT_FONT_PX,
         "snap": True, "rulers": True, "video/import_to_episode": "ask",
         "video/keymap": DEFAULT_SCHEME, "video/trans_dur": 0.5, "video/normalize": "1", "video/limit_mb": 0,
+        "video/name_pattern": "{projekt} - {nazwa}",                       # nazwy plików eksportu
         "video/wave_style": "bottom", "video/wave_scale": "linear",          # etap 19
         "video/play_rate": 1.0,                                              # etap 18
         "video/anim_in": "", "video/anim_in_dur": 0, "video/anim_out": "", "video/anim_out_dur": 0,  # nowe napisy
@@ -487,7 +488,14 @@ class VideoPage(SettingsPage):
         self.limit.setSpecialValueText(tr("bez limitu"))
         set_tip(self.limit, "Limit rozmiaru pliku wideo")
         f2.addRow(tr("Limit rozmiaru pliku"), self.limit)
-        f2.addRow(_hint(tr("Domyślne wartości okna eksportu – można je zmienić przy każdym eksporcie.")))
+        from studio_hd.ui.video.export_dialog import NAME_PATTERN
+        self.name_pattern = QLineEdit()
+        self.name_pattern.setPlaceholderText(NAME_PATTERN)
+        set_tip(self.name_pattern, "Wzorzec nazwy pliku")
+        f2.addRow(tr("Nazwa pliku"), self.name_pattern)
+        f2.addRow(_hint(tr("Domyślne wartości okna eksportu – można je zmienić przy każdym eksporcie. Nazwa pliku: "
+                           "{projekt} – nazwa projektu, {nazwa} – sekwencja, {źródło} – film źródłowy Shorta, "
+                           "{highlight} – nazwa highlightu; ta sama nazwa trafia do klatek, głosu i napisów.")))
         from studio_hd.ui.video.voice_panel import BITS
         from studio_hd.video import recorder as R
         fr = self.group(tr("Nagrywanie głosu"))           # etap 28
@@ -524,8 +532,8 @@ class VideoPage(SettingsPage):
         fr.addRow(_hint(tr("Puste pole folderu: nagrania trafiają obok pliku projektu. Opóźnienie przesuwa nagrania "
                            "względem obrazu – dodatnie, gdy głos na osi jest za późno.")))
         self.watch(self.scheme, self.trans_dur, self.wave_style, self.wave_scale, self.normalize, self.limit,
-                   self.script_dur, *self.anim.values(), *self.anim_dur.values(), self.rec_device, self.rec_dir,
-                   self.rec_bits, self.rec_latency, self.rec_tip)
+                   self.name_pattern, self.script_dur, *self.anim.values(), *self.anim_dur.values(), self.rec_device,
+                   self.rec_dir, self.rec_bits, self.rec_latency, self.rec_tip)
 
     def _pick_rec_dir(self) -> None:
         from PySide6.QtWidgets import QFileDialog
@@ -545,6 +553,8 @@ class VideoPage(SettingsPage):
             self.trans_dur.setValue(0.5)
         self.normalize.setChecked(str(s.value("video/normalize", "1")) not in ("0", "false", "False"))
         self.limit.setValue(int(float(s.value("video/limit_mb", 0) or 0)))
+        from studio_hd.ui.video.export_dialog import name_pattern
+        self.name_pattern.setText(name_pattern(s))
         from studio_hd.ui.video.visuals import default_anim, script_duration
         self.script_dur.setValue(script_duration(s))
         for kind, combo in self.anim.items():
@@ -573,6 +583,8 @@ class VideoPage(SettingsPage):
         s.setValue("video/wave_scale", self.wave_scale.currentData())
         s.setValue("video/normalize", "1" if self.normalize.isChecked() else "0")
         s.setValue("video/limit_mb", self.limit.value())
+        from studio_hd.ui.video.export_dialog import NAME_KEY, NAME_PATTERN
+        s.setValue(NAME_KEY, self.name_pattern.text().strip() or NAME_PATTERN)
         s.setValue("video/script_dur", round(self.script_dur.value(), 1))
         from studio_hd.ui.video.visuals import set_default_anim
         for kind, combo in self.anim.items():

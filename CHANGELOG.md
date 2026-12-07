@@ -14,6 +14,13 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 - **Eksportuj wideo ▾**: strzałka przy przycisku eksportu otwiera menu – bieżąca sekwencja (Ctrl+E), „Eksportuj
   wszystkie sekwencje…” (wszystkie niepuste sekwencje po kolei, jednym kliknięciem), „Eksportuj zaznaczone
   sekwencje…” (lista z polami wyboru) i „Eksportuj Shortsy…”. Obie nowe pozycje są też w menu Wideo → Eksport.
+- **Nazwy plików: „Projekt - Nazwa” i jeden wzorzec**: nowe pole **Ustawienia → Wideo → Eksport → Nazwa pliku**
+  (domyślnie `{projekt} - {nazwa}`) nadaje nazwy wszystkiemu, co eksportujesz z sekwencji: filmowi, eksportowi
+  wielu sekwencji naraz, klatce PNG, ścieżce głosu, napisom .srt (także „wszystkie języki”) i scenariuszowi .md.
+  Dotąd eksport wielu sekwencji nazywał pliki według filmu źródłowego i highlightu, a napisy i scenariusz – samą
+  nazwą sekwencji. Zmienne: `{projekt}`, `{nazwa}` (sekwencja), `{źródło}` (film źródłowy Shorta; dawne
+  `{sekwencja}` nadal działa), `{highlight}`; pusta zmienna znika razem z separatorem. Pole nazwy w oknie eksportu
+  wielu sekwencji zmienia ten sam wzorzec. Własny wzorzec ustawiony tam wcześniej zostaje.
 
 ## 2.3.5 – 2026-12-06
 

@@ -213,6 +213,11 @@ class ScriptWindow(QDialog):
     def seq(self):
         return self.doc.seq if self.doc is not None else None
 
+    def _file_base(self) -> str:
+        """Nazwa plików (bez rozszerzenia) sekwencji okna – wzorzec z Ustawień → Wideo → Eksport."""
+        from studio_hd.ui.video.export_dialog import file_base, name_pattern
+        return file_base(self.seq, self.ws.project.name, name_pattern(self.ws.settings))
+
     @property
     def dirty(self) -> bool:
         return self.text.toPlainText() != self.loaded
@@ -511,12 +516,13 @@ class ScriptWindow(QDialog):
             if kind == "srt":
                 t = self.ws.doc.track(self.track_uid()) if self.track_uid() and self.ws.doc is not None else None
                 code = SC.track_lang(t) if t is not None else ""
-                name = f"{self.seq.name}.{code}.srt" if code else f"{self.seq.name}.srt"
+                base = self._file_base()
+                name = f"{base}.{code}.srt" if code else f"{base}.srt"
                 path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz napisy"), str(d / name),
                                                       tr("Napisy SubRip (*.srt)"))
             else:
                 path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz scenariusz"),
-                                                      str(d / f"{self.seq.name} – scenariusz.md"),
+                                                      str(d / f"{self._file_base()} – scenariusz.md"),
                                                       tr("Markdown (*.md);;Tekst (*.txt)"))
         if not path:
             return None
@@ -537,7 +543,8 @@ class ScriptWindow(QDialog):
         if base is None:
             from studio_hd.ui.video.export_dialog import default_dir
             d = Path(self.ws.episode_dir("captions") or default_dir(self.ws.settings) or Path.home())
-            path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz wszystkie języki"), str(d / f"{self.seq.name}.srt"),
+            path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz wszystkie języki"),
+                                                  str(d / f"{self._file_base()}.srt"),
                                                   tr("Napisy SubRip (*.srt)"))
             if not path:
                 return []

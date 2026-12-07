@@ -343,9 +343,10 @@ TIPS: dict[str, str] = {
     "Eksportuj zaznaczone sekwencje": "Eksportuje zaznaczone sekwencje po kolei do MP4 we wspólnym folderze – każdą w "
                                       "jej rozdzielczości i kl/s (albo z krótszym bokiem 1080 / 720 px).",
     "Wybierz folder": "Wybór folderu na dysku.",
-    "Wzorzec nazwy pliku": "Nazwa pliku każdej sekwencji: {sekwencja} – film źródłowy, {highlight} – nazwa "
-                           "highlightu, {nazwa} – nazwa eksportowanej sekwencji, {projekt} – nazwa projektu. Film bez "
-                           "highlightu dostaje swoją nazwę.",
+    "Wzorzec nazwy pliku": "Nazwa plików eksportu (wideo, klatki, głos, napisy): {projekt} – nazwa projektu, {nazwa} – "
+                           "nazwa sekwencji, {źródło} – film źródłowy Shorta, {highlight} – nazwa highlightu (bez "
+                           "highlightu – nazwa sekwencji). Domyślnie „{projekt} - {nazwa}”; zmiana tutaj zmienia "
+                           "wzorzec w Ustawieniach.",
     "Pomiń bieżący plik": "Przerywa eksport bieżącego pliku (niedokończony plik jest usuwany) i przechodzi do "
                           "następnego.",
     "Eksportuj Shortsy": "Eksportuje zaznaczone sekwencje po kolei do MP4 we wspólnym folderze.",

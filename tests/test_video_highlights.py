@@ -383,7 +383,7 @@ def test_highlight_keys_panel_and_shorts(qapp, tmp_path, clip6):
     dlg = ws.batch_export(run=False, scope="shorts")              # etap 27: „Eksportuj Shortsy…” = filtr
     items = dlg.items()
     assert len(items) == 3 and not _all_buttons_without_tip(dlg)
-    assert items[1].text(C_FILE) == f"{src.name} – {shorts[1].name}.mp4"
+    assert items[1].text(C_FILE) == f"{ws.project.name} - {shorts[1].name}.mp4"   # {projekt} - {nazwa}
     dlg.folder.setText(str(tmp_path / "shorts"))
     dlg.opts.res.setCurrentIndex(dlg.opts.res.count() - 1)          # 720 px krótszy bok – szybciej
     items[0].setCheckState(0, Qt.CheckState.Unchecked)
@@ -392,7 +392,7 @@ def test_highlight_keys_panel_and_shorts(qapp, tmp_path, clip6):
     dlg.start()
     assert dlg.wait(120) and dlg.result is not None
     assert [i.status for i in dlg.result.items] == ["ok"] and not dlg.report.isHidden()
-    out = tmp_path / "shorts" / f"{src.name} – {shorts[1].name}.mp4"
+    out = tmp_path / "shorts" / f"{ws.project.name} - {shorts[1].name}.mp4"
     assert out.exists() and _dur(out) == pytest.approx(2.0, abs=0.04)
     dlg.deleteLater()
     ws.close()
@@ -460,11 +460,29 @@ def test_vertical_dialog_range_mode(qapp):
 def test_batch_file_names(qapp):
     from studio_hd.ui.video.batch_export_dialog import batch_file_name
     s = Sequence.create("Boss", 1080, 1920, 60)
-    assert batch_file_name(s) == "Boss.mp4"                                     # bez highlightu – nazwa sekwencji
+    assert batch_file_name(s) == "Boss.mp4"                                     # bez projektu – nazwa sekwencji
+    assert batch_file_name(s, project="Odcinek 12") == "Odcinek 12 - Boss.mp4"  # domyślnie {projekt} - {nazwa}
     s.origin = {"seq_name": "Odcinek 12", "name": "Boss: pokonany?"}
-    assert batch_file_name(s) == "Odcinek 12 – Boss_ pokonany_.mp4"
+    assert batch_file_name(s, "{sekwencja} – {highlight}") == "Odcinek 12 – Boss_ pokonany_.mp4"   # stara nazwa
+    assert batch_file_name(s, "{źródło} – {highlight}") == "Odcinek 12 – Boss_ pokonany_.mp4"
     assert batch_file_name(s, "{highlight}") == "Boss_ pokonany_.mp4"
     assert batch_file_name(s, "{projekt} – {highlight}", "") == "Boss_ pokonany_.mp4"
+    assert batch_file_name(s, "{project} - {name}", "Gra") == "Gra - Boss.mp4"   # angielskie nazwy zmiennych
+    s.origin = None
+    assert batch_file_name(s, "{źródło} – {highlight}") == "Boss.mp4"           # film bez highlightu – jego nazwa
+
+
+def test_name_pattern_setting(qapp, tmp_path):
+    from PySide6.QtCore import QSettings
+    from studio_hd.ui.video.export_dialog import NAME_KEY, NAME_PATTERN, name_pattern
+    st = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    assert name_pattern(st) == NAME_PATTERN == "{projekt} - {nazwa}"
+    st.setValue("video/batch_pattern", "{sekwencja} – {highlight}")            # dawna wartość domyślna – pomijana
+    assert name_pattern(st) == NAME_PATTERN
+    st.setValue("video/batch_pattern", "{highlight}")                          # własny wzorzec – przechodzi
+    assert name_pattern(st) == "{highlight}"
+    st.setValue(NAME_KEY, "{nazwa}")
+    assert name_pattern(st) == "{nazwa}"
 
 
 def test_ruler_range_edges_drag(qapp, tmp_path, clip6):

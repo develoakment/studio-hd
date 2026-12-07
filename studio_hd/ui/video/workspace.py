@@ -3617,11 +3617,15 @@ class VideoWorkspace(QWidget):
         finally:
             comp.close()
 
+    def file_base(self) -> str:
+        """Nazwa plików bieżącej sekwencji (bez rozszerzenia) – wzorzec z Ustawień → Wideo → Eksport."""
+        from studio_hd.ui.video.export_dialog import file_base, name_pattern
+        return file_base(self.seq, self.project.name, name_pattern(self.settings))
+
     def _frame_name(self) -> str:
         from studio_hd.ui.video.export_dialog import safe_name
         tc = format_duration(ticks_to_s(self._t())).replace(":", ".")
-        base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
-        return safe_name(f"{base} - {tc}")
+        return safe_name(f"{self.file_base()} - {tc}")
 
     def _past_end(self, title: str) -> bool:
         """Głowica za końcem projektu (etap 18) – klatka byłaby czarna: komunikat zamiast zapisu."""
@@ -3948,7 +3952,8 @@ class VideoWorkspace(QWidget):
         if path is None:
             from studio_hd.ui.video.export_dialog import default_dir
             code = SC.track_lang(t)
-            name = f"{self.seq.name}.{code}.srt" if code else f"{self.seq.name}.srt"
+            base = self.file_base()
+            name = f"{base}.{code}.srt" if code else f"{base}.srt"
             d = self.episode_dir("captions") or default_dir(self.settings) or Path.home()
             path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz napisy"), str(Path(d) / name),
                                                   tr("Napisy SubRip (*.srt)"))
@@ -4030,8 +4035,7 @@ class VideoWorkspace(QWidget):
                 "z Twoim głosem i spróbuj ponownie."))
             return
         from studio_hd.ui.video.export_dialog import default_dir, safe_name
-        base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
-        name = safe_name(f"{base} - " + tr("głos"))
+        name = safe_name(f"{self.file_base()} - " + tr("głos"))
         fmt = str(self.settings.value("video/voice_format", "wav") or "wav")
         filters = ["WAV (*.wav)", tr("MP3 192 kb/s (*.mp3)")]
         if fmt == "mp3":
