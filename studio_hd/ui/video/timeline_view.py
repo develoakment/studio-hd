@@ -190,6 +190,7 @@ class TimelineCanvas(QWidget):
         self.in_point: int | None = None
         self.out_point: int | None = None
         self._drag: dict | None = None
+        self._pan: tuple | None = None                   # przesuwanie widoku środkowym przyciskiem
         self._snap_line: int | None = None
         self._drop_t: int | None = None
         self._header_hits: list[tuple[QRectF, str, str, str]] = []
@@ -762,6 +763,11 @@ class TimelineCanvas(QWidget):
     def mousePressEvent(self, e):
         if self.seq is None:
             return
+        if e.button() == Qt.MouseButton.MiddleButton and self._drag is None:
+            self._pan = (e.position(), self.scroll_x, self.scroll_y)      # środkowy przycisk – przesuwanie widoku
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            e.accept()
+            return
         if self.rec_pending is not None and self.rec_guard is not None and not self.rec_guard():
             return                                       # etap 28: nagrywanie trwa – „Zatrzymać nagrywanie?” → nie
         pos = e.position()
@@ -1009,6 +1015,11 @@ class TimelineCanvas(QWidget):
 
     def mouseMoveEvent(self, e):
         pos = e.position()
+        if self._pan is not None:
+            start, sx, sy = self._pan
+            self.set_scroll_x(sx - (pos.x() - start.x()))
+            self.set_scroll_y(int(sy - (pos.y() - start.y())))
+            return
         d = self._drag
         if d is None:
             self._update_cursor(pos)
@@ -1255,6 +1266,10 @@ class TimelineCanvas(QWidget):
         super().keyPressEvent(e)
 
     def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.MiddleButton and self._pan is not None:
+            self._pan = None
+            self._update_cursor(e.position())
+            return
         d, self._drag = self._drag, None
         self._end_drag_visuals()
         if d is None:
@@ -1415,13 +1430,24 @@ class TimelineCanvas(QWidget):
         if self.seq is None:
             return
         mods = e.modifiers()
-        dy = e.angleDelta().y() or e.angleDelta().x()
+        ad, pd = e.angleDelta(), e.pixelDelta()
+        dx, dy = ad.x(), ad.y()
         if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
-            self.set_pps(self.pps * (1.25 ** (dy / 120)), max(float(HEADER_W), e.position().x()))
-        elif mods & Qt.KeyboardModifier.ShiftModifier or self.max_scroll_y() == 0:
-            self.set_scroll_x(self.scroll_x - dy * 0.8)
-        else:
-            self.set_scroll_y(self.scroll_y - dy // 3)
+            # Alt+kółko Qt potrafi zgłosić jako ruch poziomy – do powiększania liczy się każdy kierunek
+            z = dy or dx
+            self.set_pps(self.pps * (1.25 ** (z / 120)), max(float(HEADER_W), e.position().x()))
+            e.accept()
+            return
+        if mods & Qt.KeyboardModifier.ShiftModifier and not dx:
+            dx, dy = dy, 0                               # Shift+kółko – w poziomie
+        elif dy and not dx and (self.max_scroll_y() == 0 or e.position().y() < RULER_H):
+            dx, dy = dy, 0                               # nic do przewinięcia w pionie albo kółko nad linijką
+        if dx:                                           # gładzik / kółko poziome (pochylenie) – zawsze w poziomie
+            px = pd.x() if not pd.isNull() and pd.x() and not mods & Qt.KeyboardModifier.ShiftModifier else dx * 0.8
+            self.set_scroll_x(self.scroll_x - px)
+        if dy:
+            py = pd.y() if not pd.isNull() and pd.y() else dy // 3
+            self.set_scroll_y(self.scroll_y - py)
         e.accept()
 
     def resizeEvent(self, e):

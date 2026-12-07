@@ -269,3 +269,38 @@ def test_anim_tab_duration_field_frames(qapp, tmp_path):
     from tests.test_ui import _all_buttons_without_tip
     assert _all_buttons_without_tip(tab) == []
     w.project.mark_saved()
+
+
+# ---------------------------------------------------------------- przewijanie w poziomie
+
+def _wheel(tl, pos: QPointF, dx=0, dy=0, mods=Qt.KeyboardModifier.NoModifier):
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+    ev = QWheelEvent(pos, QPointF(tl.mapToGlobal(pos.toPoint())), QPoint(), QPoint(dx, dy),
+                     Qt.MouseButton.NoButton, mods, Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(tl, ev)
+
+
+def test_horizontal_scroll_wheel_ruler_and_middle_drag(qapp, tmp_path):
+    from studio_hd.ui.video.timeline_view import HEADER_W, RULER_H
+    w, ws, tl, track, uid = _anim_ui(tmp_path, seconds=3)
+    tl.set_pps(2000.0)                                # długa oś – jest co przewijać w poziomie
+    tl.set_scroll_x(0)
+    assert tl.max_scroll_x() > 1000
+    body = QPointF(HEADER_W + 200, RULER_H + 40)
+    _wheel(tl, body, dx=-120)                         # kółko poziome / gładzik
+    assert tl.scroll_x > 0
+    x1 = tl.scroll_x
+    _wheel(tl, body, dy=-120, mods=Qt.KeyboardModifier.ShiftModifier)       # Shift+kółko
+    assert tl.scroll_x > x1
+    x2, y2 = tl.scroll_x, tl.scroll_y
+    _wheel(tl, QPointF(HEADER_W + 200, RULER_H / 2), dy=-120)               # kółko nad linijką
+    assert tl.scroll_x > x2 and tl.scroll_y == y2
+    x3 = tl.scroll_x
+    p0 = QPoint(HEADER_W + 400, RULER_H + 40)
+    QTest.mousePress(tl, Qt.MouseButton.MiddleButton, Qt.KeyboardModifier.NoModifier, p0)
+    QTest.mouseMove(tl, p0 - QPoint(150, 0))           # środkowy przycisk – przeciąganie widoku
+    QTest.mouseRelease(tl, Qt.MouseButton.MiddleButton, Qt.KeyboardModifier.NoModifier, p0 - QPoint(150, 0))
+    assert tl.scroll_x == pytest.approx(x3 + 150)
+    assert tl._pan is None and tl._drag is None
+    assert ws.timeline_panel.hbar.value() == int(tl.scroll_x)               # pasek nadąża za widokiem

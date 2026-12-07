@@ -21,6 +21,10 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   nazwą sekwencji. Zmienne: `{projekt}`, `{nazwa}` (sekwencja), `{źródło}` (film źródłowy Shorta; dawne
   `{sekwencja}` nadal działa), `{highlight}`; pusta zmienna znika razem z separatorem. Pole nazwy w oknie eksportu
   wielu sekwencji zmienia ten sam wzorzec. Własny wzorzec ustawiony tam wcześniej zostaje.
+- **Przewijanie osi czasu w poziomie**: poza paskiem pod osią i Shift+kółkiem działają teraz gładzik (przesunięcie
+  dwoma palcami w bok) i kółko poziome myszy (pochylenie) – dotąd taki ruch przewijał ścieżki w pionie. Kółko nad
+  linijką czasu zawsze przewija w poziomie, a przeciąganie środkowym przyciskiem myszy przesuwa widok w obu
+  kierunkach.
 
 ## 2.3.5 – 2026-12-06
 
