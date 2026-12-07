@@ -3038,5 +3038,17 @@
   "Eksportuj wszystkie sekwencje…": "Export all sequences…",
   "Eksportuj zaznaczone sekwencje…": "Export selected sequences…",
   "Ustawia w kolejce wszystkie sekwencje projektu (filmy i Shortsy) – w oknie są już zaznaczone, jeden klik „Eksportuj” i pliki powstają po kolei.": "Queues every sequence in the project (videos and Shorts) – they are already ticked in the window, one click on “Export” and the files are made one after another.",
-  "Lista sekwencji z polami wyboru, jak eksport w Grafice – zaznacz, które mają trafić do kolejki eksportu (na starcie zaznaczona jest bieżąca).": "A list of sequences with checkboxes, like export in Graphics – tick the ones to add to the export queue (the current one is ticked at the start)."
+  "Lista sekwencji z polami wyboru, jak eksport w Grafice – zaznacz, które mają trafić do kolejki eksportu (na starcie zaznaczona jest bieżąca).": "A list of sequences with checkboxes, like export in Graphics – tick the ones to add to the export queue (the current one is ticked at the start).",
+  "Odzyskiwanie projektu": "Recovering the project",
+  "Otwieranie osi czasu: {name}": "Opening the timeline: {name}",
+  "Otwieranie sekwencji: {n}": "Opening sequences: {n}",
+  "Przygotowywanie grafik…": "Preparing graphics…",
+  "Przygotowywanie…": "Preparing…",
+  "Rozpakowywanie obrazów: {i} z {n}": "Unpacking images: {i} of {n}",
+  "Rysowanie okna programu…": "Drawing the program window…",
+  "Tworzenie projektu": "Creating the project",
+  "Uruchamianie Trybu Wideo": "Starting Video mode",
+  "Uruchamianie Trybu Wideo…": "Starting Video mode…",
+  "Wczytywanie autozapisu…": "Loading the autosave…",
+  "Wczytywanie pliku projektu…": "Loading the project file…"
 }

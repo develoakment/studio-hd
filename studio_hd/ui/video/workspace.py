@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QCombo
 
 from studio_hd import diagnostics as diag
 from studio_hd.i18n import tr
+from studio_hd.ui import loading as L
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.inspector import ClipInspector
@@ -170,6 +171,11 @@ class PasteAttributesDialog(QDialog):
     def groups(self) -> list[str]:
         return [k for k, cb in self.checks.items() if cb.isChecked()]
 
+def _loading(frac: float) -> None:
+    """Etap 34: pasek okna wczytywania przesuwa się w trakcie budowy Trybu Wideo (tylko przerysowanie)."""
+    L.report(tr("Uruchamianie Trybu Wideo…"), frac, pump=False)
+
+
 class DenoiseJobs(QObject):
     """Odszumianie ścieżek w tle (jedna na raz). Mikser sam zauważa gotowy plik w cache."""
 
@@ -289,8 +295,10 @@ class VideoWorkspace(QWidget):
         self.meter_timer.setInterval(33)
         self.meter_timer.timeout.connect(self._update_meters)
         self._build_ui()
+        _loading(0.6)
         self._build_actions()
         self._build_toolbar()
+        _loading(0.65)
         self.timeline.proxy_jobs = self.proxies
         self._apply_hw_defaults(hw_result(self.settings))
         self.sequences_changed.connect(self.library.schedule_refresh)
@@ -324,6 +332,7 @@ class VideoWorkspace(QWidget):
         self.transport.record_toggled.connect(self.toggle_record)          # etap 28: ● nagraj głos
         pl.addWidget(self.preview, 1)
         pl.addWidget(self.transport)
+        _loading(0.4)
         self.inspector = ClipInspector(self)
         self.inspector.facecam_requested.connect(self.edit_facecam)
         self.markers = MarkersPanel()
@@ -361,6 +370,7 @@ class VideoWorkspace(QWidget):
         from studio_hd.ui.video.voice_panel import VoicePanel, VoiceRecording
         self.voice = VoiceRecording(self)                 # etap 28: nagrywanie głosu (stan) + zakładka „Głos”
         self.voice_panel = VoicePanel(self.voice)
+        _loading(0.47)
         self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers, self.social,
                                          voice=self.voice_panel)
         self.library.status.connect(self.status)
@@ -387,6 +397,7 @@ class VideoWorkspace(QWidget):
         self.toolbar = QToolBar()
         self.toolbar.setIconSize(self.toolbar.iconSize() * 0.85)
         bl.addWidget(self.toolbar)
+        _loading(0.53)
         self.timeline_panel = TimelinePanel(self.visuals)
         self.timeline = self.timeline_panel.canvas
         self.timeline.set_wave_style(wave_style(self.settings), wave_scale(self.settings))     # etap 19
@@ -843,10 +854,13 @@ class VideoWorkspace(QWidget):
             seq = Sequence.create(tr("Sekwencja 1"))
             project.sequences.append(seq)
             self.auto_match.add(seq.uid)
+        L.report(tr("Otwieranie sekwencji: {n}").format(n=len(project.sequences)), 0.7, pump=False)   # etap 34
         for seq in project.sequences:
             self._add_doc(seq)
         project.before_save = self.store_view_state       # widok bieżącej zakładki trafia do pliku (etap 25)
         project.clean_tabs()
+        cur = next((q for q in project.sequences if q.uid == project.active_sequence), project.sequences[0])
+        L.report(tr("Otwieranie osi czasu: {name}").format(name=cur.name), 0.8, pump=False)
         self.set_current(project.active_sequence or 0)
         for seq in project.sequences:                    # cache odszumiania mógł zostać wyczyszczony
             self.ensure_denoise(seq)

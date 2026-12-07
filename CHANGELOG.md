@@ -2,6 +2,19 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.6 – (w przygotowaniu)
+
+- **Okno „Otwieranie projektu”**: po wybraniu projektu w oknie powitalnym od razu pojawia się mała karta z nazwą
+  pliku, bieżącym etapem („Wczytywanie pliku projektu…”, „Rozpakowywanie obrazów: 4 z 12”, „Uruchamianie Trybu
+  Wideo…”, „Otwieranie osi czasu: SHORT 4”…) i paskiem postępu. Znika dopiero, gdy okno programu jest narysowane –
+  dotąd przez kilka sekund nie było widać żadnego okna i wyglądało to tak, jakby program się zamknął. Ma własny
+  przycisk na pasku zadań. To samo przy tworzeniu nowego projektu wideo, odzyskiwaniu autozapisu, otwieraniu
+  projektu z menu Plik i przy pierwszym przełączeniu na Tryb Wideo. Przy błędzie albo pytaniu o brakujące pliki
+  karta chowa się i nie zasłania komunikatu.
+- **Eksportuj wideo ▾**: strzałka przy przycisku eksportu otwiera menu – bieżąca sekwencja (Ctrl+E), „Eksportuj
+  wszystkie sekwencje…” (wszystkie niepuste sekwencje po kolei, jednym kliknięciem), „Eksportuj zaznaczone
+  sekwencje…” (lista z polami wyboru) i „Eksportuj Shortsy…”. Obie nowe pozycje są też w menu Wideo → Eksport.
+
 ## 2.3.5 – 2026-12-06
 
 - **Pliki z Eksploratora można upuścić na panel Media**: przeciągnięcie myszką nagrania, dźwięku albo obrazu
