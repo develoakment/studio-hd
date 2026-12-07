@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.6 – (w przygotowaniu)
+## 2.3.6 – 2026-12-07
 
 - **Okno „Otwieranie projektu”**: po wybraniu projektu w oknie powitalnym od razu pojawia się mała karta z nazwą
   pliku, bieżącym etapem („Wczytywanie pliku projektu…”, „Rozpakowywanie obrazów: 4 z 12”, „Uruchamianie Trybu
