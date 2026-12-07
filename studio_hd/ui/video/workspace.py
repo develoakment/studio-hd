@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QCombo
 
 from studio_hd import diagnostics as diag
 from studio_hd.i18n import tr
+from studio_hd.ui import loading as L
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.inspector import ClipInspector
@@ -170,6 +171,11 @@ class PasteAttributesDialog(QDialog):
     def groups(self) -> list[str]:
         return [k for k, cb in self.checks.items() if cb.isChecked()]
 
+def _loading(frac: float) -> None:
+    """Etap 34: pasek okna wczytywania przesuwa się w trakcie budowy Trybu Wideo (tylko przerysowanie)."""
+    L.report(tr("Uruchamianie Trybu Wideo…"), frac, pump=False)
+
+
 class DenoiseJobs(QObject):
     """Odszumianie ścieżek w tle (jedna na raz). Mikser sam zauważa gotowy plik w cache."""
 
@@ -289,8 +295,10 @@ class VideoWorkspace(QWidget):
         self.meter_timer.setInterval(33)
         self.meter_timer.timeout.connect(self._update_meters)
         self._build_ui()
+        _loading(0.6)
         self._build_actions()
         self._build_toolbar()
+        _loading(0.65)
         self.timeline.proxy_jobs = self.proxies
         self._apply_hw_defaults(hw_result(self.settings))
         self.sequences_changed.connect(self.library.schedule_refresh)
@@ -324,6 +332,7 @@ class VideoWorkspace(QWidget):
         self.transport.record_toggled.connect(self.toggle_record)          # etap 28: ● nagraj głos
         pl.addWidget(self.preview, 1)
         pl.addWidget(self.transport)
+        _loading(0.4)
         self.inspector = ClipInspector(self)
         self.inspector.facecam_requested.connect(self.edit_facecam)
         self.markers = MarkersPanel()
@@ -361,6 +370,7 @@ class VideoWorkspace(QWidget):
         from studio_hd.ui.video.voice_panel import VoicePanel, VoiceRecording
         self.voice = VoiceRecording(self)                 # etap 28: nagrywanie głosu (stan) + zakładka „Głos”
         self.voice_panel = VoicePanel(self.voice)
+        _loading(0.47)
         self.library = VideoLibraryPanel(self, self.titles, self.transitions, self.effects, self.markers, self.social,
                                          voice=self.voice_panel)
         self.library.status.connect(self.status)
@@ -387,6 +397,7 @@ class VideoWorkspace(QWidget):
         self.toolbar = QToolBar()
         self.toolbar.setIconSize(self.toolbar.iconSize() * 0.85)
         bl.addWidget(self.toolbar)
+        _loading(0.53)
         self.timeline_panel = TimelinePanel(self.visuals)
         self.timeline = self.timeline_panel.canvas
         self.timeline.set_wave_style(wave_style(self.settings), wave_scale(self.settings))     # etap 19
@@ -527,6 +538,8 @@ class VideoWorkspace(QWidget):
         V("short_from_range", lambda: self.short_from_highlights(), "phone")
         V("batch_export", self.batch_export, "export")
         V("batch_shorts", lambda: self.batch_export(scope="shorts"), "export")
+        V("export_all", self.export_all_sequences, "export")
+        V("export_pick", self.export_picked_sequences, "export")
         V("next_marker", lambda: self.jump_marker(1))
         V("prev_marker", lambda: self.jump_marker(-1))
         V("mark_in", lambda: self.set_range_point(0), "in_point")
@@ -581,6 +594,7 @@ class VideoWorkspace(QWidget):
         V("sync_audio", self.sync_audio, "waves")
         V("freeze", self.freeze_frame, "freeze")
         V("reverse", self.toggle_reverse, "reverse")
+        V("stretch_next", self.stretch_to_next, "double_arrow")
         V("zoom_region", self.zoom_region, "zoom_region")
         V("add_transition", self.add_default_transition, "magic")
         V("blur_bg", self.add_blur_background, "layers")
@@ -667,7 +681,8 @@ class VideoWorkspace(QWidget):
             return s
 
         m.addAction(A["export"])
-        sub(m, "Eksport", "export", ("export", "batch_export", "export_voice", None, "save_frame", "frame_to_thumb"))
+        sub(m, "Eksport", "export", ("export", "export_all", "export_pick", "batch_export", "export_voice", None,
+                                     "save_frame", "frame_to_thumb"))
         m.addSeparator()
         ins = sub(m, "Wstaw", "plus", ("add_text",))
         ins.addMenu(self._shape_menu())
@@ -680,7 +695,7 @@ class VideoWorkspace(QWidget):
         sub(m, "Klip", "scissors", ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "nudge_left",
                                     "nudge_right", "slide_left", "slide_right", "toggle_clip", "select_all", "select_left", "select_right", None,
                                     "properties"))
-        sub(m, "Efekty", "freeze", ("freeze", "reverse", "zoom_region", "add_transition", "blur_bg"))
+        sub(m, "Efekty", "freeze", ("freeze", "reverse", "stretch_next", "zoom_region", "add_transition", "blur_bg"))
         snd = sub(m, "Dźwięk", "volume_off", ("record_voice", None, "mute_clip", "normalize_clip", "sync_audio", None,
                                               "unlink", "link"))
         snd.addAction(icon("mic"), tr("Panel nagrywania głosu"), lambda: self.show_library("voice"))
@@ -756,7 +771,7 @@ class VideoWorkspace(QWidget):
         self._add_script_menu(m)
         m.addMenu(self._shape_menu())
         m.addAction(icon("heart"), tr("Animacje social media co X minut…"), self.social_schedule_dialog)
-        for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
+        for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "stretch_next", "zoom_region", "add_transition", "blur_bg",
                     "nudge_left", "nudge_right", "slide_left", "slide_right"):
             m.addAction(A[aid])
         m.addSeparator()
@@ -840,10 +855,13 @@ class VideoWorkspace(QWidget):
             seq = Sequence.create(tr("Sekwencja 1"))
             project.sequences.append(seq)
             self.auto_match.add(seq.uid)
+        L.report(tr("Otwieranie sekwencji: {n}").format(n=len(project.sequences)), 0.7, pump=False)   # etap 34
         for seq in project.sequences:
             self._add_doc(seq)
         project.before_save = self.store_view_state       # widok bieżącej zakładki trafia do pliku (etap 25)
         project.clean_tabs()
+        cur = next((q for q in project.sequences if q.uid == project.active_sequence), project.sequences[0])
+        L.report(tr("Otwieranie osi czasu: {name}").format(name=cur.name), 0.8, pump=False)
         self.set_current(project.active_sequence or 0)
         for seq in project.sequences:                    # cache odszumiania mógł zostać wyczyszczony
             self.ensure_denoise(seq)
@@ -2731,7 +2749,9 @@ class VideoWorkspace(QWidget):
                 m.addSeparator() if aid is None else m.addAction(A[aid])
             m.addAction(A["nest"])
             _tr, c = edit.find_clip(self.seq, clip_uid)
-            if c is not None and c.stream != "element" and not c.nested:
+            if c is not None and c.stream == "element":
+                m.addAction(A["stretch_next"])
+            if c is not None and c.stream != "element":
                 m.addSeparator()
                 sm = m.addMenu(icon("speed"), tr("Prędkość"))
                 cur = TM.speed(c)
@@ -2743,7 +2763,8 @@ class VideoWorkspace(QWidget):
                 if c.stream == "video":
                     m.addAction(A["freeze"])
                     m.addAction(A["zoom_region"])
-                m.addAction(A["reverse"])
+                if not c.nested:
+                    m.addAction(A["reverse"])
             if c is not None and _tr is not None and _tr.kind != "audio":
                 m.addSeparator()
                 m.addAction(A["add_transition"])
@@ -3472,6 +3493,26 @@ class VideoWorkspace(QWidget):
                 ok=len(dlg.result.of("ok")), n=len(dlg.result.items)))
         return dlg
 
+    def export_all_sequences(self, run: bool = True):
+        """▾ „Eksportuj wszystkie sekwencje…” – kolejka wszystkich niepustych sekwencji projektu (bez zagnieżdżonych,
+        które i tak są w filmie nadrzędnym); w oknie wszystkie zaznaczone, jeden klik „Eksportuj” i lecą po kolei."""
+        if not self.project:
+            return None
+        from studio_hd.ui.video.batch_export_dialog import scope_sequences
+        nested = self.project.nested_sequence_uids()
+        uids = {s.uid for s in scope_sequences(self.project.sequences, "all", (), nested) if s.uid not in nested}
+        if not uids:                                  # same zagnieżdżone – zaznacz wszystko, co jest
+            uids = {s.uid for s in scope_sequences(self.project.sequences, "all", (), nested)}
+        return self.batch_export(checked=uids, run=run, scope="all")
+
+    def export_picked_sequences(self, run: bool = True):
+        """▾ „Eksportuj zaznaczone sekwencje…” – jak eksport w Grafice: lista z polami wyboru (na starcie bieżąca
+        sekwencja), zaznaczasz, które mają trafić do kolejki."""
+        if not self.project:
+            return None
+        cur = {self.seq.uid} if self.seq is not None and self.seq.duration > 0 else set()
+        return self.batch_export(checked=cur, run=run, scope="all")
+
     def sync_audio(self) -> None:
         """Zaznaczone dwa nagrania (np. gra i osobna kamerka): drugie przesuwa się tak, by dźwięk się pokrył."""
         if not self.doc:
@@ -3580,11 +3621,15 @@ class VideoWorkspace(QWidget):
         finally:
             comp.close()
 
+    def file_base(self) -> str:
+        """Nazwa plików bieżącej sekwencji (bez rozszerzenia) – wzorzec z Ustawień → Wideo → Eksport."""
+        from studio_hd.ui.video.export_dialog import file_base, name_pattern
+        return file_base(self.seq, self.project.name, name_pattern(self.settings))
+
     def _frame_name(self) -> str:
         from studio_hd.ui.video.export_dialog import safe_name
         tc = format_duration(ticks_to_s(self._t())).replace(":", ".")
-        base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
-        return safe_name(f"{base} - {tc}")
+        return safe_name(f"{self.file_base()} - {tc}")
 
     def _past_end(self, title: str) -> bool:
         """Głowica za końcem projektu (etap 18) – klatka byłaby czarna: komunikat zamiast zapisu."""
@@ -3911,7 +3956,8 @@ class VideoWorkspace(QWidget):
         if path is None:
             from studio_hd.ui.video.export_dialog import default_dir
             code = SC.track_lang(t)
-            name = f"{self.seq.name}.{code}.srt" if code else f"{self.seq.name}.srt"
+            base = self.file_base()
+            name = f"{base}.{code}.srt" if code else f"{base}.srt"
             d = self.episode_dir("captions") or default_dir(self.settings) or Path.home()
             path, _ = QFileDialog.getSaveFileName(self, tr("Zapisz napisy"), str(Path(d) / name),
                                                   tr("Napisy SubRip (*.srt)"))
@@ -3993,8 +4039,7 @@ class VideoWorkspace(QWidget):
                 "z Twoim głosem i spróbuj ponownie."))
             return
         from studio_hd.ui.video.export_dialog import default_dir, safe_name
-        base = f"{self.project.name} - {self.seq.name}" if self.project.name else self.seq.name
-        name = safe_name(f"{base} - " + tr("głos"))
+        name = safe_name(f"{self.file_base()} - " + tr("głos"))
         fmt = str(self.settings.value("video/voice_format", "wav") or "wav")
         filters = ["WAV (*.wav)", tr("MP3 192 kb/s (*.mp3)")]
         if fmt == "mp3":
@@ -4072,8 +4117,9 @@ class VideoWorkspace(QWidget):
         if not self.doc or not uids:
             self.status.emit(tr("Zaznacz klip, aby zmienić prędkość."))
             return False
+        stretch = self.speed_stretch()
         ok = self.doc.edit_merge(tr("Prędkość klipu"), "speed:" + ",".join(uids),
-                                 lambda: edit.set_speed(self.seq, uids, sp, self.doc.pool))
+                                 lambda: edit.set_speed(self.seq, uids, sp, self.doc.pool, stretch))
         if not ok:
             self.status.emit(tr("Nie można zmienić prędkości – wydłużony klip nachodziłby na następny. "
                                 "Zrób miejsce za klipem i spróbuj ponownie."))
@@ -4082,12 +4128,34 @@ class VideoWorkspace(QWidget):
             self.status.emit(tr("Prędkość klipu: {s}").format(s=TM.speed_label(sp)))
         return bool(ok)
 
+    def speed_stretch(self) -> bool:
+        """„Rozciągnij górne bloczki do następnego” (pole w zakładce Prędkość; etap 35)."""
+        v = self.settings.value("video/speed_stretch", False) if hasattr(self, "settings") else False
+        return v in (True, "true", "1", 1)
+
+    def set_speed_stretch(self, on: bool) -> None:
+        if hasattr(self, "settings"):
+            self.settings.setValue("video/speed_stretch", bool(on))
+
+    def stretch_to_next(self) -> None:
+        """„Rozciągnij do następnego”: zaznaczone napisy / elementy do początku następnego bloczka na ścieżce."""
+        uids = self._sel()
+        if not self.doc or not uids:
+            self.status.emit(tr("Zaznacz napisy, które mają się rozciągnąć."))
+            return
+        n = self.doc.edit(tr("Rozciągnij do następnego"), lambda: edit.stretch_to_next(self.seq, uids))
+        if n:
+            self.status.emit(tr("Rozciągnięto bloczki: {n}").format(n=n))
+        else:
+            self.status.emit(tr("Nic do rozciągnięcia – zaznaczone napisy już sięgają następnego bloczka "
+                                "albo końca klipu pod spodem."))
+
     def set_reverse(self, on: bool, ask: bool = True) -> None:
         uids = self._targets()
         if not self.doc or not uids:
             return
         if on and ask:
-            longest = max((c.duration for _t, c in edit.retimable(self.seq, uids)), default=0)
+            longest = max((c.duration for _t, c in edit.reversible(self.seq, uids)), default=0)
             if ticks_to_s(longest) > TM.REVERSE_WARN_S and QMessageBox.question(
                     self, tr("Odwróć klip"), tr(
                         "Klip jest dłuższy niż {s} s. Odwrócony obraz jest dekodowany wstecz, więc podgląd i eksport "
@@ -4101,7 +4169,7 @@ class VideoWorkspace(QWidget):
         uids = self._targets()
         if not self.seq or not uids:
             return
-        clips = [c for _t, c in edit.retimable(self.seq, uids)]
+        clips = [c for _t, c in edit.reversible(self.seq, uids)]
         self.set_reverse(not (clips and all(TM.is_reversed(c) for c in clips)))
 
     def set_clip_muted(self, on: bool) -> None:

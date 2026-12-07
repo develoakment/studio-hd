@@ -2,6 +2,43 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.6 – 2026-12-07
+
+- **Okno „Otwieranie projektu”**: po wybraniu projektu w oknie powitalnym od razu pojawia się mała karta z nazwą
+  pliku, bieżącym etapem („Wczytywanie pliku projektu…”, „Rozpakowywanie obrazów: 4 z 12”, „Uruchamianie Trybu
+  Wideo…”, „Otwieranie osi czasu: SHORT 4”…) i paskiem postępu. Znika dopiero, gdy okno programu jest narysowane –
+  dotąd przez kilka sekund nie było widać żadnego okna i wyglądało to tak, jakby program się zamknął. Ma własny
+  przycisk na pasku zadań. To samo przy tworzeniu nowego projektu wideo, odzyskiwaniu autozapisu, otwieraniu
+  projektu z menu Plik i przy pierwszym przełączeniu na Tryb Wideo. Przy błędzie albo pytaniu o brakujące pliki
+  karta chowa się i nie zasłania komunikatu.
+- **Eksportuj wideo ▾**: strzałka przy przycisku eksportu otwiera menu – bieżąca sekwencja (Ctrl+E), „Eksportuj
+  wszystkie sekwencje…” (wszystkie niepuste sekwencje po kolei, jednym kliknięciem), „Eksportuj zaznaczone
+  sekwencje…” (lista z polami wyboru) i „Eksportuj Shortsy…”. Obie nowe pozycje są też w menu Wideo → Eksport.
+- **Nazwy plików: „Projekt - Nazwa” i jeden wzorzec**: nowe pole **Ustawienia → Wideo → Eksport → Nazwa pliku**
+  (domyślnie `{projekt} - {nazwa}`) nadaje nazwy wszystkiemu, co eksportujesz z sekwencji: filmowi, eksportowi
+  wielu sekwencji naraz, klatce PNG, ścieżce głosu, napisom .srt (także „wszystkie języki”) i scenariuszowi .md.
+  Dotąd eksport wielu sekwencji nazywał pliki według filmu źródłowego i highlightu, a napisy i scenariusz – samą
+  nazwą sekwencji. Zmienne: `{projekt}`, `{nazwa}` (sekwencja), `{źródło}` (film źródłowy Shorta; dawne
+  `{sekwencja}` nadal działa), `{highlight}`; pusta zmienna znika razem z separatorem. Pole nazwy w oknie eksportu
+  wielu sekwencji zmienia ten sam wzorzec. Własny wzorzec ustawiony tam wcześniej zostaje.
+- **Przewijanie osi czasu w poziomie**: poza paskiem pod osią i Shift+kółkiem działają teraz gładzik (przesunięcie
+  dwoma palcami w bok) i kółko poziome myszy (pochylenie) – dotąd taki ruch przewijał ścieżki w pionie. Kółko nad
+  linijką czasu zawsze przewija w poziomie, a przeciąganie środkowym przyciskiem myszy przesuwa widok w obu
+  kierunkach.
+- **Prędkość filmu razem z napisami**: zaznacz klip filmu i napisy nad nim, a potem zmień prędkość (menu klipu
+  albo zakładka Prędkość, która teraz pokazuje się też przy kilku zaznaczonych klipach). Napisy, teksty i naklejki
+  zostają w tych samych chwilach nagrania: ich początek, długość i klatki kluczowe przeliczają się jak czas klipu
+  pod spodem. Napis, pod którym nie ma zmienianego klipu, zostaje w miejscu; gdy coś nachodziłoby na niezaznaczony
+  bloczek, zmiana jest odrzucana.
+- **Prędkość grupy (sekwencji zagnieżdżonej)**: klocek z „Zagnieźdź zaznaczone” ma teraz zakładkę Prędkość –
+  obraz, dźwięk i napisy w środku przyspieszają razem. „Rozbij” zostawia kopie z tą samą prędkością i przeliczonymi
+  napisami. Odwrócenia grupy nie ma.
+- **„Rozciągnij górne bloczki do następnego”**: nowe pole w zakładce Prędkość (zapamiętywane). Po zmianie prędkości
+  każdy zaznaczony napis wydłuża się do początku następnego bloczka na swojej ścieżce, ostatni – do końca klipu pod
+  spodem, więc tekst nie znika w przerwach. Zmienia się tylko długość bloczka, animacje wejścia i wyjścia zostają.
+  To samo bez zmiany prędkości: **Rozciągnij do następnego** w menu napisu, w menu Efekty i przyciskiem
+  „Rozciągnij teraz”.
+
 ## 2.3.5 – 2026-12-06
 
 - **Pliki z Eksploratora można upuścić na panel Media**: przeciągnięcie myszką nagrania, dźwięku albo obrazu

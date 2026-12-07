@@ -279,6 +279,13 @@ QProgressBar#TaskBar::chunk {{ background: {accent}; border-radius: 3px; }}
 QWidget#TitleBar {{ background: {t.title_bar}; }}
 QLabel#TitleBarText {{ color: {text}; }}
 QLabel#TitleBarText[active="false"] {{ color: {dim}; }}
+QFrame#LoadingCard {{ background: {bg2}; border: 1px solid {border}; }}
+QLabel#LoadingApp {{ font-weight: 700; }}
+QLabel#LoadingHeadline {{ font-size: {font + 5}px; font-weight: 600; }}
+QToolButton#ExportBtn[popupMode="1"] {{ padding-right: 26px; }}
+QToolButton#ExportBtn::menu-button {{ width: 20px; border: none; border-left: 1px solid rgba(255,255,255,0.35);
+    border-top-right-radius: 7px; border-bottom-right-radius: 7px; }}
+QToolButton#ExportBtn::menu-button:hover {{ background: {a_hover}; }}
 """ + t.extra
 
 

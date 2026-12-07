@@ -1110,6 +1110,14 @@ class SpeedTab(Page):
         set_tip(self.dur, "Czas trwania klipu")
         self.dur.valueChanged.connect(self._apply_duration)
         f.row(tr("Czas trwania"), _hbox(self.dur, stretch=True))
+        self.stretch = QCheckBox(tr("Rozciągnij górne bloczki do następnego"))
+        set_tip(self.stretch, "Rozciągnij górne bloczki do następnego")
+        self.stretch.toggled.connect(lambda on: None if self._loading else self.ws.set_speed_stretch(on))
+        f.row("", self.stretch)
+        self.b_stretch = QPushButton(icon("double_arrow"), tr("Rozciągnij teraz"))
+        set_tip(self.b_stretch, "Rozciągnij do następnego")
+        self.b_stretch.clicked.connect(lambda: self.ws.stretch_to_next())
+        f.row("", _hbox(self.b_stretch, stretch=True))
         self.reverse = QCheckBox(tr("Odwróć"))
         set_tip(self.reverse, "Odwróć klip")
         self.reverse.toggled.connect(lambda on: None if self._loading else self.ws.set_reverse(on))
@@ -1124,16 +1132,23 @@ class SpeedTab(Page):
         f.end()
 
     def target(self):
-        return self.ins.clip() or self.ins.audio_clip()
+        c = self.ins.clip() or self.ins.audio_clip()
+        if c is None:                                # kilka klipów: klip filmu, za którym jadą napisy
+            c = next((g for g in self.ins._ctx.group if not is_element(g)), None)
+        return c
 
     def applies_to(self, ctx) -> bool:
         if ctx.trans is not None:
             return False
+        if ctx.group:
+            return any(not is_element(c) for c in ctx.group)
         if ctx.visual is not None:
-            return not is_element(ctx.visual) and not ctx.visual.nested
+            return not is_element(ctx.visual)
         return bool(ctx.audio)
 
     def reset_uids(self) -> list[str]:
+        if self.ins._ctx.group:                      # napisy wracają razem z filmem
+            return [g.uid for g in self.ins._ctx.group]
         c = self.target()
         return [c.uid] if c is not None else []
 
@@ -1153,11 +1168,21 @@ class SpeedTab(Page):
             self.dur.setValue(ticks_to_s(c.duration))
             self.dur.setEnabled(not freeze)
             self.reverse.setChecked(TM.is_reversed(c))
-            self.reverse.setEnabled(not freeze)
+            self.reverse.setEnabled(not freeze and not c.nested)
             self.b_freeze.setEnabled(c.stream == "video")
-            self.info.setText(tr("To stopklatka – jej długość zmienisz, przeciągając krawędź klipu na osi czasu.")
-                              if freeze else tr("Materiał: {s} s. Zmiana czasu trwania zmienia prędkość klipu.").format(
-                                  s=f"{ticks_to_s(c.src_out - c.src_in):.2f}".replace(".", ",")))
+            texts = [g for g in ctx.group if is_element(g)]
+            self.stretch.setChecked(self.ws.speed_stretch())
+            self.stretch.setVisible(bool(texts))
+            self.b_stretch.setVisible(bool(texts))
+            if freeze:
+                info = tr("To stopklatka – jej długość zmienisz, przeciągając krawędź klipu na osi czasu.")
+            else:
+                info = tr("Materiał: {s} s. Zmiana czasu trwania zmienia prędkość klipu.").format(
+                    s=f"{ticks_to_s(c.src_out - c.src_in):.2f}".replace(".", ","))
+                if texts:
+                    info += " " + tr("Zaznaczone napisy ({n}) zostają w tych samych chwilach nagrania.").format(
+                        n=len(texts))
+            self.info.setText(info)
         finally:
             self._loading = False
 
@@ -1178,9 +1203,11 @@ class SpeedTab(Page):
         if not uids or self.ws.doc is None:
             return False
         seq, pool = self.ws.seq, self.ws.doc.pool
+        t = self.target()
+        main = t.uid if t is not None else uids[0]
 
         def fn():
-            c = edit.find_clip(seq, uids[0])[1]
+            c = edit.find_clip(seq, main)[1]
             ok = True
             if c is not None and abs(TM.speed(c) - 1.0) > 1e-9 and not TM.is_freeze(c):
                 ok = edit.set_speed(seq, uids, 1.0, pool)
@@ -1267,6 +1294,11 @@ class ClipInspector(QWidget):
             cand = [c for t, c in edit.all_clips(ws.seq) if c.uid in sel and c.link == a.link and is_visual(c, t)]
             if len(cand) == 1:
                 vis = cand[0]
+        if vis is None and not audio:                    # kilka klipów obrazu: prędkość całości (etap 35)
+            sel = ws.timeline.selection
+            many = [c for t, c in edit.all_clips(ws.seq) if c.uid in sel and is_visual(c, t)]
+            if len(many) > 1:
+                return Ctx(group=many)
         return Ctx(vis, audio)
 
     def clip(self):

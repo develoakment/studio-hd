@@ -15,8 +15,10 @@ from __future__ import annotations
 import copy
 
 from studio_hd.video import edit
-from studio_hd.video.timeline import (MAX_NEST_DEPTH, SEQ_AUDIO, SEQ_VIDEO, Clip, MediaPool, Sequence, Track, new_uid,
-                                      snap_to_frame)
+from studio_hd.video import keyframes as KF
+from studio_hd.video import timemap as TM
+from studio_hd.video.timeline import (MAX_NEST_DEPTH, SEQ_AUDIO, SEQ_VIDEO, Clip, MediaPool, Sequence, Track,
+                                      frame_ticks, new_uid, snap_to_frame)
 
 
 class NestError(Exception):
@@ -185,6 +187,36 @@ def _place(parent: Sequence, host: Track, sub_tracks: list[Track], at: int, span
     return created
 
 
+def _retime_part(part: Sequence, sp: float, pool: MediaPool | None) -> bool:
+    """Klipy fragmentu odtwarzane ``sp`` razy szybciej: położenia i długości / ``sp``, klipy z pliku i sekwencji –
+    prędkość × ``sp``, stopklatki krótsze, elementy jadą za czasem (klatki kluczowe też). Zwraca True, gdy prędkość
+    któregoś klipu trzeba było przyciąć do zakresu 0,1–10× (obraz nie będzie identyczny)."""
+    minlen = max(1, int(round(frame_ticks(part.fps))))
+    clipped = False
+    for t in part.tracks:
+        for c in t.clips:
+            old_len = c.duration
+            a = snap_to_frame(int(round(c.start / sp)), part.fps)
+            b = snap_to_frame(int(round(c.end / sp)), part.fps)
+            n = max(minlen, b - a)
+            c.start = a
+            if c.stream == "element":
+                c.src_out = c.src_in + n
+            elif TM.is_freeze(c):
+                c.props["hold"] = n
+            else:
+                want = TM.speed(c) * sp
+                new_sp = max(TM.MIN_SPEED, min(TM.MAX_SPEED, want))
+                clipped = clipped or abs(new_sp - want) > 1e-6
+                TM.apply_speed(c, new_sp, n)
+                full = edit.media_len(pool, c)
+                if full is not None and c.src_out > full:
+                    c.src_out = full
+            KF.scale_kf(c, n / old_len if old_len else 1.0)
+    edit.fix_transitions(part)
+    return clipped
+
+
 def unnest(parent: Sequence, uid: str, pool: MediaPool | None) -> tuple[list[str], bool]:
     """„Rozbij”: klip sekwencji (z połączonym) zastępują kopie jej klipów z użytego fragmentu.
 
@@ -199,12 +231,16 @@ def unnest(parent: Sequence, uid: str, pool: MediaPool | None) -> tuple[list[str
     sub = pool.find_sequence(ref.media) if pool is not None else None
     if sub is None:
         raise NestError("Nie znaleziono sekwencji zagnieżdżonej.")
-    lossy = any(c.props for _t, c in group)
+    lossy = any(k not in TM.TIME_KEYS for _t, c in group for k in c.props)
     part = extract_range(sub, ref.src_in, ref.src_out, sub.name)
     if sub.script_styles:                      # style napisów scenariusza idą razem z napisami (etap 24)
         from studio_hd.video.script import merge_styles
         merge_styles(parent, sub.script_styles)
     span = (0, ref.src_out - ref.src_in)
+    sp = TM.speed(ref)
+    if sp != 1.0:                              # etap 35: przyspieszony klocek – kopie z tą samą prędkością
+        span = (0, ref.duration)
+        lossy = _retime_part(part, sp, pool) or lossy
     before = edit.trans_pairs(parent)
     gone = {c.uid for _t, c in group}
     hosts = {}

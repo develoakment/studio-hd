@@ -281,7 +281,7 @@ def test_nested_clip_trim_and_live_lookup(clip4, qapp):
     b = comp.render(freeze(intro, pool), int(1.5 * S))
     assert _diff(a, b)[0] <= 3                       # klip pokazuje sekwencję od jej 1,5 s
     assert T.source_size(v, pool) == (320.0, 180.0) and not T.is_identity(seq, v, pool)
-    assert not edit.retimable(seq, [v.uid])          # bez prędkości / odwrócenia dla sekwencji
+    assert edit.retimable(seq, [v.uid]) and not edit.reversible(seq, [v.uid])   # etap 35: prędkość tak, odwrócenie nie
     comp.close()
 
 

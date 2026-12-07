@@ -19,12 +19,13 @@ from studio_hd.core import folder_templates as FT
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
-from studio_hd.ui.video.export_dialog import ExportSettings, _clock, _fmt_size, default_dir, safe_name
+from studio_hd.ui.video.export_dialog import (NAME_KEY, NAME_PATTERN, ExportSettings, _clock, _fmt_size, default_dir,
+                                              file_base, name_pattern)
 from studio_hd.video import export as E
 from studio_hd.video.media import format_duration
 from studio_hd.video.timeline import Sequence, ticks_to_s
 
-DEFAULT_PATTERN = "{sekwencja} – {highlight}"
+DEFAULT_PATTERN = NAME_PATTERN
 WARN_S = 60.0
 SCOPES = {"shorts": "Shortsy", "films": "Poziome", "all": "Wszystkie", "open": "Otwarte zakładki"}
 C_NAME, C_SIZE, C_LEN, C_LAST, C_FILE = range(5)
@@ -32,17 +33,8 @@ CHANGED_COLOR = "#ffb020"
 
 
 def batch_file_name(seq: Sequence, pattern: str = DEFAULT_PATTERN, project: str = "") -> str:
-    """Nazwa pliku: wzorzec z {sekwencja} (źródło), {highlight}, {nazwa} (eksportowana sekwencja), {projekt}.
-    Sekwencja bez highlightu (film, Short z całej sekwencji) – jej nazwa."""
-    o = seq.origin or {}
-    hl, src = (o.get("name") or "").strip(), (o.get("seq_name") or "").strip()
-    pattern = (pattern or "").strip() or DEFAULT_PATTERN
-    if not hl and ("{highlight}" in pattern or "{sekwencja}" in pattern):
-        base = seq.name
-    else:
-        base = (pattern.replace("{sekwencja}", src or seq.name).replace("{highlight}", hl or seq.name)
-                .replace("{nazwa}", seq.name).replace("{projekt}", project or ""))
-    return safe_name(base.strip(" –-")) + ".mp4"
+    """Nazwa pliku z wzorca (wspólnego z Ustawieniami → Wideo → Eksport) – zob. ``file_base``."""
+    return file_base(seq, project, pattern) + ".mp4"
 
 
 def vertical_sequences(sequences: list[Sequence]) -> list[Sequence]:
@@ -195,13 +187,13 @@ class BatchExportDialog(QDialog):
         self.by_role.setChecked(has_roles)
         self.by_role.toggled.connect(self._role_toggled)
         form.addRow("", self.by_role)
-        self.pattern = QLineEdit(str(settings.value("video/batch_pattern", DEFAULT_PATTERN) or DEFAULT_PATTERN))
+        self.pattern = QLineEdit(name_pattern(settings))
         set_tip(self.pattern, "Wzorzec nazwy pliku")
         self.pattern.textChanged.connect(self._refresh)
         form.addRow(tr("Nazwa pliku"), self.pattern)
-        hint = QLabel(tr("{sekwencja} – film źródłowy, {highlight} – nazwa highlightu, {nazwa} – eksportowana "
-                         "sekwencja. Film bez highlightu dostaje swoją nazwę. Istniejące pliki nie są nadpisywane "
-                         "(dopisuje się „ (2)”)."))
+        hint = QLabel(tr("{projekt} – nazwa projektu, {nazwa} – eksportowana sekwencja, {źródło} – film źródłowy "
+                         "Shorta, {highlight} – nazwa highlightu. Pusta zmienna znika razem z separatorem. Istniejące "
+                         "pliki nie są nadpisywane (dopisuje się „ (2)”)."))
         hint.setWordWrap(True)
         hint.setObjectName("Dim")
         form.addRow("", hint)
@@ -416,7 +408,7 @@ class BatchExportDialog(QDialog):
             return
         if not self.use_roles():
             self.settings.setValue("video/batch_dir", str(Path(jobs[0].path).parent))
-        self.settings.setValue("video/batch_pattern", self.pattern.text().strip() or DEFAULT_PATTERN)
+        self.settings.setValue(NAME_KEY, self.pattern.text().strip() or DEFAULT_PATTERN)
         self.opts.remember(self.settings)
         for w in self._form_widgets:
             w.setEnabled(False)

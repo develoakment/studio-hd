@@ -414,12 +414,14 @@ class SpeedSlider(QWidget):
 # ---------------------------------------------------------------- strona Właściwości
 
 class Ctx:
-    """Co pokazuje panel: klip obrazu (albo None), klipy dźwięku (połączone / zaznaczone), zaznaczone przejście."""
+    """Co pokazuje panel: klip obrazu (albo None), klipy dźwięku (połączone / zaznaczone), zaznaczone przejście.
+    ``group`` (etap 35) – kilka zaznaczonych klipów obrazu naraz (np. film + napisy): tylko zakładka Prędkość."""
 
-    def __init__(self, visual=None, audio=None, trans: str | None = None):
+    def __init__(self, visual=None, audio=None, trans: str | None = None, group=None):
         self.visual = visual
         self.audio = list(audio or [])
         self.trans = trans
+        self.group = list(group or [])
 
 
 class Page(QWidget):

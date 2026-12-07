@@ -320,6 +320,10 @@ TIPS: dict[str, str] = {
     "Eksportuj sekwencje…": "Eksportuje wiele sekwencji projektu naraz (Shortsy i poziome filmy) do jednego folderu – "
                             "każdą w jej rozdzielczości i kl/s, po kolei, z postępem i raportem. Pamięta, co już "
                             "wyeksportowano i co zmieniło się od eksportu.",
+    "Eksportuj wszystkie sekwencje…": "Ustawia w kolejce wszystkie sekwencje projektu (filmy i Shortsy) – w oknie są "
+                                      "już zaznaczone, jeden klik „Eksportuj” i pliki powstają po kolei.",
+    "Eksportuj zaznaczone sekwencje…": "Lista sekwencji z polami wyboru, jak eksport w Grafice – zaznacz, które mają "
+                                       "trafić do kolejki eksportu (na starcie zaznaczona jest bieżąca).",
     "Tylko zakresy": "Pokazuje na liście tylko highlighty (zakresy), bez znaczników punktowych.",
     "Napis u góry = nazwa highlightu": "Każdy Short dostaje u góry napis z nazwą swojego highlightu.",
     "Początek zakresu Shorta": "Początek fragmentu filmu, z którego powstanie Short (sekundy).",
@@ -339,9 +343,10 @@ TIPS: dict[str, str] = {
     "Eksportuj zaznaczone sekwencje": "Eksportuje zaznaczone sekwencje po kolei do MP4 we wspólnym folderze – każdą w "
                                       "jej rozdzielczości i kl/s (albo z krótszym bokiem 1080 / 720 px).",
     "Wybierz folder": "Wybór folderu na dysku.",
-    "Wzorzec nazwy pliku": "Nazwa pliku każdej sekwencji: {sekwencja} – film źródłowy, {highlight} – nazwa "
-                           "highlightu, {nazwa} – nazwa eksportowanej sekwencji, {projekt} – nazwa projektu. Film bez "
-                           "highlightu dostaje swoją nazwę.",
+    "Wzorzec nazwy pliku": "Nazwa plików eksportu (wideo, klatki, głos, napisy): {projekt} – nazwa projektu, {nazwa} – "
+                           "nazwa sekwencji, {źródło} – film źródłowy Shorta, {highlight} – nazwa highlightu (bez "
+                           "highlightu – nazwa sekwencji). Domyślnie „{projekt} - {nazwa}”; zmiana tutaj zmienia "
+                           "wzorzec w Ustawieniach.",
     "Pomiń bieżący plik": "Przerywa eksport bieżącego pliku (niedokończony plik jest usuwany) i przechodzi do "
                           "następnego.",
     "Eksportuj Shortsy": "Eksportuje zaznaczone sekwencje po kolei do MP4 we wspólnym folderze.",
@@ -455,10 +460,17 @@ TIPS: dict[str, str] = {
                              "zmienisz też uchwytem strefy na osi czasu.",
     "Animacja w trakcie": "Animacja przez cały czas trwania klipu: potrząśnięcie albo migotanie neonu.",
     "Prędkość klipu": "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek "
-                      "zostaje w miejscu, zmienia się długość klipu na osi.",
+                      "zostaje w miejscu, zmienia się długość klipu na osi. Napisy zaznaczone razem z klipem zostają "
+                      "w tych samych chwilach nagrania.",
     "Dowolna prędkość": "Stała prędkość klipu od 0,1× do 10× – suwak w skali logarytmicznej (1× w środku), pole "
                         "przyjmuje dokładną wartość. Zmiana po puszczeniu suwaka.",
     "Odwróć klip": "Odtwarza klip od końca (obraz i dźwięk). Przy długich klipach podgląd jest wolniejszy.",
+    "Rozciągnij górne bloczki do następnego": "Przy zmianie prędkości napisy i inne elementy z zaznaczenia "
+                                               "wydłużają się do początku następnego bloczka na swojej ścieżce "
+                                               "(ostatni – do końca klipu pod spodem). Tekst zostaje na ekranie "
+                                               "bez przerw.",
+    "Rozciągnij do następnego": "Zaznaczone napisy i inne elementy wydłużają się do początku następnego bloczka "
+                                "na swojej ścieżce, najdalej do końca klipu pod spodem.",
     "Wycisz dźwięk klipu": "Wycisza dźwięk połączony z tym klipem (np. przy przyspieszeniu, gdy dźwięk brzmi "
                            "jak przyspieszona taśma).",
     "Stopklatka": "Zatrzymuje obraz w miejscu głowicy na 2 s: klip jest dzielony, a reszta ścieżki i dźwięku "

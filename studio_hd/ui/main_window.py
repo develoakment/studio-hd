@@ -32,6 +32,7 @@ from studio_hd.core.project import EXT, Project, new_artboard_data, pending_auto
 from studio_hd.core.reformat import reformat_artboard
 from studio_hd.i18n import tr
 from studio_hd.ui.progress import Progress
+from studio_hd.ui import loading as L
 from studio_hd.paths import work_dir
 from studio_hd.ui.asset_browser import AssetBrowser
 from studio_hd.ui.dialogs import (BatchToolsDialog, EmojiDialog, ExportDialog, FeedPreviewDialog, SaveElementDialog,
@@ -657,7 +658,7 @@ class MainWindow(QMainWindow):
                 payload = {"mode": "video", "seq": None, "name": tr("Sekwencja 1")}
             else:
                 payload = {"mode": "graphics", "format": "yt_thumb"}
-            if self._handle_start("new", payload):
+            if self._start_action("new", payload):
                 return True
         while True:
             parent = self if self.isVisible() else None     # przed pokazaniem okna głównego – własne okno w pasku zadań
@@ -665,9 +666,31 @@ class MainWindow(QMainWindow):
                               modes=self._recent_modes())
             if not dlg.exec() or dlg.action is None:
                 return False
-            if self._handle_start(dlg.action, dlg.payload):
+            if self._start_action(dlg.action, dlg.payload):
                 return True
             # nie udało się otworzyć projektu albo odrzucono autozapis – okno powitalne jeszcze raz
+
+    def _start_action(self, action, payload) -> bool:
+        """Wybór z okna startowego. Otwarcie / odzyskanie projektu i nowy projekt wideo trwają kilka sekund, a okno
+        główne bywa jeszcze ukryte – okno wczytywania pokazuje się od razu i znika po narysowaniu okna głównego
+        (etap 34)."""
+        if action == "open":
+            head, name = tr("Otwieranie projektu"), Path(str(payload)).name
+        elif action == "recover":
+            head = tr("Odzyskiwanie projektu")
+            name = Path(str(payload.get("original") or payload.get("file") or "")).name
+        elif action == "new" and payload.get("mode") == "video":
+            head = tr("Tworzenie projektu")
+            name = (payload.get("seq") or {}).get("name") or payload.get("name") or ""
+        else:
+            return self._handle_start(action, payload)
+        with L.loading(self, head, name) as lw:
+            lw.stage(tr("Przygotowywanie…"), 0.02)
+            ok = self._handle_start(action, payload)
+            if ok and not self.isVisible():
+                lw.stage(tr("Rysowanie okna programu…"), 0.95)
+                lw.keep_until_shown(self)
+        return ok
 
     def _handle_start(self, action, payload) -> bool:
         """Wykonuje wybór z okna startowego. True = jest nowy projekt."""
@@ -693,6 +716,7 @@ class MainWindow(QMainWindow):
             return self.open_path(payload)
         if action in ("recover", "discard_recover"):
             if action == "recover":
+                L.report(tr("Wczytywanie autozapisu…"), 0.1)
                 p = Project.load(payload["file"])
                 p.path = payload.get("original") or None
                 p.media.resolve(p.path)
@@ -785,31 +809,49 @@ class MainWindow(QMainWindow):
 
     def _ensure_video(self):
         if self.video is None:
-            from studio_hd.ui.video.workspace import VideoWorkspace
-            self.video = VideoWorkspace(self.lib, self.settings, self)
-            self.video.status.connect(lambda m: self.statusBar().showMessage(m, 4000))
-            self.video.active_stack_changed.connect(
-                lambda st: self.undo_group.setActiveStack(st) if self.mode == "video" else None)
-            self.video.dirty_changed.connect(self._update_title)
-            self.video.sequences_changed.connect(self._update_title)
-            self.video.fill_menu(self.video_menu)
-            self.video_edit_actions = self.video.fill_edit_menu(self.edit_menu)
-            for a in self.video_edit_actions:
-                a.setVisible(self.mode == "video")
-            self.video.frame_to_graphics.connect(self._frame_to_graphics)
-            self.video.library.remove_bg_requested.connect(self.remove_bg_asset)
-            vexp = QToolButton()
-            vexp.setDefaultAction(self.video.actions_by_id["export"])
-            vexp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            vexp.setText(tr("Eksportuj wideo"))
-            vexp.setObjectName("ExportBtn")              # akcent z motywu (theme.qss)
-            set_tip(vexp, "Eksportuj wideo…")
-            self.video_export_btn_action = self.top_bar.insertWidget(self.export_btn_action, vexp)
-            self.video_export_btn_action.setVisible(self.mode == "video")
-            self.center_stack.addWidget(self.video)
-            if self.project is not None:
-                self.video.set_project(self.project, self.undo_group)
+            if L.current() is None and self.isVisible():       # pierwsze przełączenie na Wideo – ok. 1–2 s
+                with L.loading(self, tr("Uruchamianie Trybu Wideo")):
+                    self._create_video()
+            else:
+                self._create_video()
         return self.video
+
+    def _create_video(self) -> None:
+        """Tryb Wideo (raz na sesję): panel, menu, przycisk eksportu; projekt, jeśli już jest."""
+        L.report(tr("Uruchamianie Trybu Wideo…"), 0.35)
+        from studio_hd.ui.video.workspace import VideoWorkspace
+        self.video = VideoWorkspace(self.lib, self.settings, self)
+        self.video.status.connect(lambda m: self.statusBar().showMessage(m, 4000))
+        self.video.active_stack_changed.connect(
+            lambda st: self.undo_group.setActiveStack(st) if self.mode == "video" else None)
+        self.video.dirty_changed.connect(self._update_title)
+        self.video.sequences_changed.connect(self._update_title)
+        self.video.fill_menu(self.video_menu)
+        self.video_edit_actions = self.video.fill_edit_menu(self.edit_menu)
+        for a in self.video_edit_actions:
+            a.setVisible(self.mode == "video")
+        self.video.frame_to_graphics.connect(self._frame_to_graphics)
+        self.video.library.remove_bg_requested.connect(self.remove_bg_asset)
+        vexp = QToolButton()
+        vexp.setDefaultAction(self.video.actions_by_id["export"])
+        vexp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        vexp.setText(tr("Eksportuj wideo"))
+        vexp.setObjectName("ExportBtn")              # akcent z motywu (theme.qss)
+        set_tip(vexp, "Eksportuj wideo…")
+        # ▾ obok: bieżąca sekwencja / wszystkie w kolejce / wybrane polami wyboru (jak eksport w Grafice)
+        vmenu = QMenu(vexp)
+        va = self.video.actions_by_id
+        for aid in ("export", None, "export_all", "export_pick", "batch_shorts"):
+            vmenu.addSeparator() if aid is None else vmenu.addAction(va[aid])
+        vmenu.setToolTipsVisible(True)
+        vexp.setMenu(vmenu)
+        vexp.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.video_export_menu = vmenu
+        self.video_export_btn_action = self.top_bar.insertWidget(self.export_btn_action, vexp)
+        self.video_export_btn_action.setVisible(self.mode == "video")
+        self.center_stack.addWidget(self.video)
+        if self.project is not None:
+            self.video.set_project(self.project, self.undo_group)
 
     def _docks(self) -> tuple:
         return (self.dock_left, self.dock_props, self.dock_layers)
@@ -1007,17 +1049,21 @@ class MainWindow(QMainWindow):
             self.open_path(f)
 
     def open_path(self, path: str) -> bool:
-        with Progress(self, tr("Otwieranie projektu"), cancellable=False) as pr:
-            pr.set_label(tr("Otwieram") + f": {Path(path).name}")
+        with L.loading(self, tr("Otwieranie projektu"), Path(path).name) as lw:   # etap 34: od razu widoczne
+            lw.stage(tr("Wczytywanie pliku projektu…"), 0.05)
+
+            def unpacked(i: int, total: int, _name: str) -> None:
+                lw.stage(tr("Rozpakowywanie obrazów: {i} z {n}").format(i=i + 1, n=total),
+                         0.05 + 0.2 * (i + 1) / max(1, total))
             try:
-                p = Project.load(path, progress=pr.callback(lambda n: tr("Rozpakowuję obrazy") + f": {n}"))
+                p = Project.load(path, progress=unpacked)
             except Exception as e:
                 log.exception("Nie udało się otworzyć projektu %s", path)
-                pr.close()
+                lw.suspend()
                 QMessageBox.critical(self, tr("Błąd"), tr("Nie udało się otworzyć projektu") + f":\n{e}")
                 return False
             log.info("Otwarto projekt %s (%d artboardów, tryb %s)", path, len(p.scenes), p.mode)
-            pr.set_label(tr("Przygotowuję artboardy…"))
+            lw.stage(tr("Przygotowywanie grafik…"), 0.3)
             self.set_project(p)
             self.set_mode(p.mode)                  # tryb, w którym projekt zapisano (etap 13)
         self._push_recent(path)
@@ -1030,6 +1076,7 @@ class MainWindow(QMainWindow):
         """Okno odszukiwania plików wideo/audio projektu, których nie ma pod zapisaną ścieżką."""
         if not self.project or not self.project.media.missing():
             return
+        L.suspend()                                # okno wczytywania nie zasłania pytania o brakujące pliki
         from studio_hd.ui.relink_dialog import RelinkDialog
         dlg = RelinkDialog(self.project.media, self)
         dlg.exec()

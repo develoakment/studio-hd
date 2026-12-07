@@ -311,6 +311,33 @@ def test_batch_export_mixed_sizes_and_changed(qapp, tmp_path, clip6):
     ws.close()
 
 
+def test_export_button_menu_all_and_picked(qapp, tmp_path, clip6):
+    """▾ przy „Eksportuj wideo”: bieżąca / wszystkie w kolejce / zaznaczone polami wyboru."""
+    from PySide6.QtWidgets import QToolButton
+    from tests.test_video_ui import _video_window
+    w, ws, aid = _video_window(tmp_path, clip6)
+    btn = w.top_bar.widgetForAction(w.video_export_btn_action)
+    assert btn.popupMode() == QToolButton.ToolButtonPopupMode.MenuButtonPopup
+    A = ws.actions_by_id
+    assert btn.defaultAction() is A["export"]
+    assert [a for a in w.video_export_menu.actions() if not a.isSeparator()] == \
+        [A["export"], A["export_all"], A["export_pick"], A["batch_shorts"]]
+    film = ws.new_sequence(values=("Film", 320, 180, Fraction(30)))
+    ws.insert_asset(aid, at=0)
+    pion = ws.new_sequence(values=("Pion", 180, 320, Fraction(30)))
+    ws.insert_asset(aid, at=0)
+    dlg = ws.export_all_sequences(run=False)                          # wszystkie niepuste zaznaczone
+    assert {s.uid for s in dlg.chosen()} == {film.uid, pion.uid} and len(dlg.jobs()) == 2
+    dlg.deleteLater()
+    ws.set_current(film.uid)
+    dlg = ws.export_picked_sequences(run=False)                       # na starcie tylko bieżąca
+    assert [s.uid for s in dlg.chosen()] == [film.uid] and dlg.scope.currentData() == "all"
+    dlg.set_checked({film.uid, pion.uid})
+    assert len(dlg.jobs()) == 2
+    dlg.deleteLater()
+    ws.close()
+
+
 def test_single_export_records_whole_sequence_only(qapp, tmp_path, clip6):
     from studio_hd.ui.video.export_dialog import VideoExportDialog
     from tests.test_video_ui import _video_window

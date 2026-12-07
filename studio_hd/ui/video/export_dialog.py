@@ -40,6 +40,34 @@ def safe_name(text: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", text).strip(" .") or "film"
 
 
+# ---------------------------------------------------------------- nazwy plików (wspólny wzorzec)
+NAME_KEY = "video/name_pattern"
+NAME_PATTERN = "{projekt} - {nazwa}"
+_OLD_BATCH_PATTERN = "{sekwencja} – {highlight}"        # dawna wartość domyślna eksportu wsadowego
+NAME_VARS = {"projekt": "projekt", "project": "projekt", "nazwa": "nazwa", "name": "nazwa",
+             "źródło": "źródło", "zrodlo": "źródło", "source": "źródło", "sekwencja": "źródło",
+             "highlight": "highlight"}
+
+
+def name_pattern(settings: QSettings) -> str:
+    """Wzorzec nazw plików eksportu (Ustawienia → Wideo → Eksport). Własny wzorzec eksportu wsadowego sprzed
+    wspólnego ustawienia przechodzi tutaj; dawna wartość domyślna – nie."""
+    p = str(settings.value(NAME_KEY, "") or "").strip()
+    if p:
+        return p
+    old = str(settings.value("video/batch_pattern", "") or "").strip()
+    return old if old and old != _OLD_BATCH_PATTERN else NAME_PATTERN
+
+
+def file_base(seq: Sequence, project: str = "", pattern: str = NAME_PATTERN) -> str:
+    """Nazwa pliku bez rozszerzenia: {projekt}, {nazwa} (sekwencja), {źródło} (film źródłowy Shorta),
+    {highlight} (bez highlightu – nazwa sekwencji). Pusta zmienna znika razem z separatorem."""
+    o = seq.origin or {}
+    values = {"projekt": (project or "").strip(), "nazwa": seq.name,
+              "źródło": (o.get("seq_name") or "").strip(), "highlight": (o.get("name") or "").strip() or seq.name}
+    return FT.render((pattern or "").strip() or NAME_PATTERN, values, NAME_VARS) or safe_name(seq.name)
+
+
 def default_dir(settings: QSettings) -> str:
     d = settings.value("video/export_dir", "") or ""
     if d and Path(d).is_dir():
@@ -277,7 +305,7 @@ class VideoExportDialog(QDialog):
         lay = QVBoxLayout(self)
         form = QFormLayout()
         row = QHBoxLayout()
-        name = safe_name(f"{project_name} - {seq.name}" if project_name else seq.name)
+        name = file_base(seq, project_name, name_pattern(settings))
         self.path = QLineEdit(str(Path(self.episode_dir or default_dir(settings)) / f"{name}.mp4"))
         row.addWidget(self.path, 1)
         self.b_browse = QToolButton()
