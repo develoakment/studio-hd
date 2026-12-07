@@ -656,47 +656,145 @@ def match_media(seq: Sequence, ref) -> bool:
 # ---------------------------------------------------------------- prędkość, stopklatka, odwrócenie (etap 5)
 
 def retimable(seq: Sequence, uids) -> list[tuple[Track, Clip]]:
-    """Klipy z pliku (obraz i dźwięk, bez elementów i stopklatek) z zaznaczenia + połączone."""
+    """Klipy z pliku i klipy sekwencji zagnieżdżonych (obraz i dźwięk, bez elementów i stopklatek) z zaznaczenia
+    + połączone."""
     out = []
     for u in with_linked(seq, uids):
         t, c = find_clip(seq, u)
-        if c is not None and c.stream != "element" and not c.nested and not TM.is_freeze(c) and not t.locked:
+        if c is not None and c.stream != "element" and not TM.is_freeze(c) and not t.locked:
             out.append((t, c))
     return out
 
 
-def set_speed(seq: Sequence, uids, sp: float, pool: MediaPool | None = None) -> bool:
+def reversible(seq: Sequence, uids) -> list[tuple[Track, Clip]]:
+    """Jak ``retimable``, ale bez sekwencji zagnieżdżonych (tych nie da się odtwarzać od końca)."""
+    return [(t, c) for t, c in retimable(seq, uids) if not c.nested]
+
+
+def followers(seq: Sequence, uids) -> list[tuple[Track, Clip]]:
+    """Elementy (napisy, teksty, naklejki) z zaznaczenia na odblokowanych ścieżkach – przy zmianie prędkości
+    jadą za klipem pod sobą (etap 35)."""
+    out = []
+    for u in uids:
+        t, c = find_clip(seq, u)
+        if c is not None and c.stream == "element" and not t.locked:
+            out.append((t, c))
+    return out
+
+
+def _host_of(e: Clip, hosts: list[tuple[Track, Clip]], visual: set[str]) -> Clip | None:
+    """Klip, za którym jedzie element: obejmuje jego początek (inaczej – nachodzi na element); obraz ma
+    pierwszeństwo przed dźwiękiem, potem dłuższe nakładanie."""
+    best, key = None, None
+    for t, c in hosts:
+        ov = min(e.end, c.end) - max(e.start, c.start)
+        covers = c.start <= e.start < c.end
+        if ov <= 0 and not covers:
+            continue
+        k = (covers, t.uid in visual, ov)
+        if key is None or k > key:
+            best, key = c, k
+    return best
+
+
+def _next_start(track: Track, uid: str, end: int, ranges: dict[str, tuple[int, int]] | None = None) -> int | None:
+    """Początek najbliższego klipu ścieżki od ``end`` (``ranges`` – nowe położenia klipów w trakcie zmiany)."""
+    ranges = ranges or {}
+    starts = (ranges.get(o.uid, (o.start, o.end))[0] for o in track.clips if o.uid != uid)
+    return min((s for s in starts if s >= end), default=None)
+
+
+def set_speed(seq: Sequence, uids, sp: float, pool: MediaPool | None = None, stretch: bool = False) -> bool:
     """Nowa prędkość klipów (z połączonym dźwiękiem): początek zostaje, długość na osi = materiał / prędkość.
 
-    Zwraca False (bez zmian), gdy wydłużony klip nachodziłby na następny na ścieżce.
+    Etap 33: elementy z zaznaczenia (napisy, teksty, naklejki) jadą za klipem pod sobą – zostają w tych samych
+    chwilach nagrania (początek i długość przeliczone jak czas klipu, klatki kluczowe też). ``stretch``
+    („Rozciągnij górne bloczki do następnego”): każdy z nich wydłuża się do początku następnego klipu na swojej
+    ścieżce, najdalej do końca klipu pod spodem (animacje wejścia / wyjścia bez zmian).
+
+    Zwraca False (bez zmian), gdy klip po zmianie nachodziłby na inny na swojej ścieżce.
     """
     sp = max(TM.MIN_SPEED, min(TM.MAX_SPEED, float(sp)))
     items = retimable(seq, uids)
     if not items:
         return False
-    moving = {c.uid for _t, c in items}
-    plan = []
-    for track, c in items:
+    minlen = _min_len(seq)
+    lens: dict[str, int] = {}
+    ranges: dict[str, tuple[int, int]] = {}
+    for _track, c in items:
         span = c.src_out - c.src_in
-        new_len = max(_min_len(seq), snap_to_frame(int(round(span / sp)), seq.fps))
-        if track.overlaps(c.start, c.start + new_len, ignore=moving | {c.uid}):
-            return False
-        plan.append((c, new_len))
+        lens[c.uid] = new_len = max(minlen, snap_to_frame(int(round(span / sp)), seq.fps))
+        ranges[c.uid] = (c.start, c.start + new_len)
+    visual = {t.uid for t in seq.visual_stack()}
+    follow: list[tuple[Track, Clip, Clip, float]] = []
+    for t, e in followers(seq, uids):
+        host = _host_of(e, items, visual)
+        if host is None:                                   # nie leży nad żadnym zmienianym klipem – zostaje
+            continue
+        k = lens[host.uid] / host.duration if host.duration else 1.0
+        a = host.start + snap_to_frame(int(round((e.start - host.start) * k)), seq.fps)
+        b = host.start + snap_to_frame(int(round((e.end - host.start) * k)), seq.fps)
+        ranges[e.uid] = (a, max(b, a + minlen))
+        follow.append((t, e, host, k))
+    if stretch:
+        for t, e, host, _k in follow:
+            a, b = ranges[e.uid]
+            limit = ranges[host.uid][1]
+            nxt = _next_start(t, e.uid, b, ranges)
+            if nxt is not None:
+                limit = min(limit, nxt)
+            if limit > b:
+                ranges[e.uid] = (a, limit)
+    tracks = {c.uid: t for t, c in all_clips(seq)}
+    for uid, (a, b) in ranges.items():                    # po zmianie nic nie nachodzi na siebie
+        for o in tracks[uid].clips:
+            if o.uid != uid:
+                oa, ob = ranges.get(o.uid, (o.start, o.end))
+                if oa < b and a < ob:
+                    return False
     before = trans_pairs(seq)
-    for c, new_len in plan:
+    for _track, c in items:
         old_len = c.duration
-        TM.apply_speed(c, sp, new_len)
+        TM.apply_speed(c, sp, lens[c.uid])
         full = media_len(pool, c)
         if full is not None and c.src_out > full:       # zaokrąglenie nie może wyjść poza plik
             c.src_out = full
-        KF.scale_kf(c, new_len / old_len if old_len else 1.0)
+        KF.scale_kf(c, lens[c.uid] / old_len if old_len else 1.0)
+    for _t, e, _host, k in follow:
+        a, b = ranges[e.uid]
+        KF.scale_kf(e, k)                                 # animacja na tym samym fragmencie nagrania
+        e.start = a
+        e.src_out = e.src_in + (b - a)
     fix_transitions(seq, before)
     return True
 
 
+def stretch_to_next(seq: Sequence, uids) -> int:
+    """„Rozciągnij do następnego”: elementy z zaznaczenia wydłużają się do początku następnego klipu na swojej
+    ścieżce, najdalej do końca klipu obrazu pod spodem (bez klipu pod spodem – do następnego). Zwraca liczbę
+    zmienionych."""
+    stack = seq.visual_stack()
+    n = 0
+    before = trans_pairs(seq)
+    for t, e in followers(seq, uids):
+        below = stack[:stack.index(t)] if t in stack else []
+        under = [c for tb in reversed(below) for c in tb.clips
+                 if c.stream != "element" and c.start <= e.start < c.end]
+        limit = under[0].end if under else None           # najwyższy klip obrazu pod elementem
+        nxt = _next_start(t, e.uid, e.end)
+        if nxt is not None:
+            limit = nxt if limit is None else min(limit, nxt)
+        if limit is not None and limit > e.end:
+            e.src_out += limit - e.end
+            n += 1
+    if n:
+        fix_transitions(seq, before)
+    return n
+
+
 def set_reverse(seq: Sequence, uids, on: bool) -> int:
     n = 0
-    for _t, c in retimable(seq, uids):
+    for _t, c in reversible(seq, uids):
         if on:
             c.props["reverse"] = True
         else:

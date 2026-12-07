@@ -73,6 +73,7 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "sync_audio": ("Synchronizuj po dźwięku", "", ""),
     "freeze": ("Stopklatka", "Alt+F", "Alt+F"),
     "reverse": ("Odwróć klip", "", ""),
+    "stretch_next": ("Rozciągnij do następnego", "", ""),                    # etap 35
     "zoom_region": ("Zoom na fragment", "Alt+Z", "Alt+Z"),
     "add_transition": ("Dodaj domyślne przejście", "Ctrl+Shift+T", "Ctrl+Shift+T"),
     "blur_bg": ("Rozmyte tło pod klipem", "", ""),

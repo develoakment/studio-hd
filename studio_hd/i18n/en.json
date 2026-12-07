@@ -1344,7 +1344,7 @@
   "Zoom na fragment": "Zoom to area",
   "Zoom na fragment…": "Zoom to area…",
   "Zoom z obrotem": "Spin zoom",
-  "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek zostaje w miejscu, zmienia się długość klipu na osi.": "Slows down (0.25×, 0.5×) or speeds up (1.5×–4×) the clip together with its audio. The start stays in place; the clip length on the timeline changes.",
+  "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek zostaje w miejscu, zmienia się długość klipu na osi. Napisy zaznaczone razem z klipem zostają w tych samych chwilach nagrania.": "Slows down (0.25×, 0.5×) or speeds up (1.5×–4×) the clip together with its audio. The start stays in place; the clip length on the timeline changes. Captions selected together with the clip stay at the same moments of the footage.",
   "Łagodnie (ease in-out)": "Ease in-out",
   "Łagodny koniec (ease out)": "Ease out",
   "Łagodny start (ease in)": "Ease in",
@@ -3050,5 +3050,14 @@
   "Uruchamianie Trybu Wideo": "Starting Video mode",
   "Uruchamianie Trybu Wideo…": "Starting Video mode…",
   "Wczytywanie autozapisu…": "Loading the autosave…",
-  "Wczytywanie pliku projektu…": "Loading the project file…"
+  "Wczytywanie pliku projektu…": "Loading the project file…",
+  "Rozciągnij do następnego": "Stretch to next",
+  "Rozciągnij górne bloczki do następnego": "Stretch upper blocks to the next one",
+  "Rozciągnij teraz": "Stretch now",
+  "Przy zmianie prędkości napisy i inne elementy z zaznaczenia wydłużają się do początku następnego bloczka na swojej ścieżce (ostatni – do końca klipu pod spodem). Tekst zostaje na ekranie bez przerw.": "When the speed changes, selected captions and other elements extend to the start of the next block on their track (the last one – to the end of the clip below). Text stays on screen without gaps.",
+  "Zaznaczone napisy i inne elementy wydłużają się do początku następnego bloczka na swojej ścieżce, najdalej do końca klipu pod spodem.": "Selected captions and other elements extend to the start of the next block on their track, at most to the end of the clip below.",
+  "Zaznaczone napisy ({n}) zostają w tych samych chwilach nagrania.": "Selected captions ({n}) stay at the same moments of the footage.",
+  "Zaznacz napisy, które mają się rozciągnąć.": "Select the captions to stretch.",
+  "Rozciągnięto bloczki: {n}": "Blocks stretched: {n}",
+  "Nic do rozciągnięcia – zaznaczone napisy już sięgają następnego bloczka albo końca klipu pod spodem.": "Nothing to stretch – the selected captions already reach the next block or the end of the clip below."
 }

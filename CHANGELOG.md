@@ -25,6 +25,19 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   dwoma palcami w bok) i kółko poziome myszy (pochylenie) – dotąd taki ruch przewijał ścieżki w pionie. Kółko nad
   linijką czasu zawsze przewija w poziomie, a przeciąganie środkowym przyciskiem myszy przesuwa widok w obu
   kierunkach.
+- **Prędkość filmu razem z napisami**: zaznacz klip filmu i napisy nad nim, a potem zmień prędkość (menu klipu
+  albo zakładka Prędkość, która teraz pokazuje się też przy kilku zaznaczonych klipach). Napisy, teksty i naklejki
+  zostają w tych samych chwilach nagrania: ich początek, długość i klatki kluczowe przeliczają się jak czas klipu
+  pod spodem. Napis, pod którym nie ma zmienianego klipu, zostaje w miejscu; gdy coś nachodziłoby na niezaznaczony
+  bloczek, zmiana jest odrzucana.
+- **Prędkość grupy (sekwencji zagnieżdżonej)**: klocek z „Zagnieźdź zaznaczone” ma teraz zakładkę Prędkość –
+  obraz, dźwięk i napisy w środku przyspieszają razem. „Rozbij” zostawia kopie z tą samą prędkością i przeliczonymi
+  napisami. Odwrócenia grupy nie ma.
+- **„Rozciągnij górne bloczki do następnego”**: nowe pole w zakładce Prędkość (zapamiętywane). Po zmianie prędkości
+  każdy zaznaczony napis wydłuża się do początku następnego bloczka na swojej ścieżce, ostatni – do końca klipu pod
+  spodem, więc tekst nie znika w przerwach. Zmienia się tylko długość bloczka, animacje wejścia i wyjścia zostają.
+  To samo bez zmiany prędkości: **Rozciągnij do następnego** w menu napisu, w menu Efekty i przyciskiem
+  „Rozciągnij teraz”.
 
 ## 2.3.5 – 2026-12-06
 

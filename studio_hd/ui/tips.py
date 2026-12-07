@@ -460,10 +460,17 @@ TIPS: dict[str, str] = {
                              "zmienisz też uchwytem strefy na osi czasu.",
     "Animacja w trakcie": "Animacja przez cały czas trwania klipu: potrząśnięcie albo migotanie neonu.",
     "Prędkość klipu": "Zwolnienie (0,25×, 0,5×) albo przyspieszenie (1,5×–4×) klipu razem z dźwiękiem. Początek "
-                      "zostaje w miejscu, zmienia się długość klipu na osi.",
+                      "zostaje w miejscu, zmienia się długość klipu na osi. Napisy zaznaczone razem z klipem zostają "
+                      "w tych samych chwilach nagrania.",
     "Dowolna prędkość": "Stała prędkość klipu od 0,1× do 10× – suwak w skali logarytmicznej (1× w środku), pole "
                         "przyjmuje dokładną wartość. Zmiana po puszczeniu suwaka.",
     "Odwróć klip": "Odtwarza klip od końca (obraz i dźwięk). Przy długich klipach podgląd jest wolniejszy.",
+    "Rozciągnij górne bloczki do następnego": "Przy zmianie prędkości napisy i inne elementy z zaznaczenia "
+                                               "wydłużają się do początku następnego bloczka na swojej ścieżce "
+                                               "(ostatni – do końca klipu pod spodem). Tekst zostaje na ekranie "
+                                               "bez przerw.",
+    "Rozciągnij do następnego": "Zaznaczone napisy i inne elementy wydłużają się do początku następnego bloczka "
+                                "na swojej ścieżce, najdalej do końca klipu pod spodem.",
     "Wycisz dźwięk klipu": "Wycisza dźwięk połączony z tym klipem (np. przy przyspieszeniu, gdy dźwięk brzmi "
                            "jak przyspieszona taśma).",
     "Stopklatka": "Zatrzymuje obraz w miejscu głowicy na 2 s: klip jest dzielony, a reszta ścieżki i dźwięku "

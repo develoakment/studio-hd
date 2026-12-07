@@ -679,6 +679,8 @@ class AudioMixer:
             child = self._children[key] = AudioMixer(self.pool, self.rate)
             child.meter = False
             child._depth = self._depth + 1
+        if TM.is_retimed(c):                         # etap 35: prędkość klipu sekwencji – jak klip z pliku
+            return self._retimed(_MixReader(child, sub), c, rel0, n, tps)
         return child.mix(sub, int(round(c.src_in / tps)) + rel0, n, clip=False)
 
     def _clip_samples(self, c: Clip, track: Track, rel0: int, n: int, dur: int, tps: float, ns: str = "",
@@ -819,6 +821,21 @@ class AudioMixer:
         outp[:, 0] = np.interp(idx, xs, raw[:, 0])
         outp[:, 1] = np.interp(idx, xs, raw[:, 1])
         return outp
+
+
+class _MixReader:
+    """Miks sekwencji zagnieżdżonej jako „czytnik” próbek (``read(start, n)``) – do przepróbkowania przy
+    prędkości ≠ 1 (``AudioMixer._retimed``). Przed początkiem sekwencji – cisza."""
+
+    def __init__(self, mixer: "AudioMixer", seq: Sequence):
+        self.mixer, self.seq = mixer, seq
+
+    def read(self, start: int, n: int) -> np.ndarray:
+        out = np.zeros((max(0, n), 2), np.float32)
+        lead = min(n, max(0, -start))
+        if n - lead > 0:
+            out[lead:] = self.mixer.mix(self.seq, start + lead, n - lead, clip=False)
+        return out
 
 
 def _level(buf: np.ndarray) -> tuple[float, float]:

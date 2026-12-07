@@ -594,6 +594,7 @@ class VideoWorkspace(QWidget):
         V("sync_audio", self.sync_audio, "waves")
         V("freeze", self.freeze_frame, "freeze")
         V("reverse", self.toggle_reverse, "reverse")
+        V("stretch_next", self.stretch_to_next, "double_arrow")
         V("zoom_region", self.zoom_region, "zoom_region")
         V("add_transition", self.add_default_transition, "magic")
         V("blur_bg", self.add_blur_background, "layers")
@@ -694,7 +695,7 @@ class VideoWorkspace(QWidget):
         sub(m, "Klip", "scissors", ("split", "delete", "ripple_delete", "trim_start", "trim_end", None, "nudge_left",
                                     "nudge_right", "slide_left", "slide_right", "toggle_clip", "select_all", "select_left", "select_right", None,
                                     "properties"))
-        sub(m, "Efekty", "freeze", ("freeze", "reverse", "zoom_region", "add_transition", "blur_bg"))
+        sub(m, "Efekty", "freeze", ("freeze", "reverse", "stretch_next", "zoom_region", "add_transition", "blur_bg"))
         snd = sub(m, "Dźwięk", "volume_off", ("record_voice", None, "mute_clip", "normalize_clip", "sync_audio", None,
                                               "unlink", "link"))
         snd.addAction(icon("mic"), tr("Panel nagrywania głosu"), lambda: self.show_library("voice"))
@@ -770,7 +771,7 @@ class VideoWorkspace(QWidget):
         self._add_script_menu(m)
         m.addMenu(self._shape_menu())
         m.addAction(icon("heart"), tr("Animacje social media co X minut…"), self.social_schedule_dialog)
-        for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "zoom_region", "add_transition", "blur_bg",
+        for aid in ("vertical", "short_from_range", "sync_audio", "freeze", "reverse", "stretch_next", "zoom_region", "add_transition", "blur_bg",
                     "nudge_left", "nudge_right", "slide_left", "slide_right"):
             m.addAction(A[aid])
         m.addSeparator()
@@ -2748,7 +2749,9 @@ class VideoWorkspace(QWidget):
                 m.addSeparator() if aid is None else m.addAction(A[aid])
             m.addAction(A["nest"])
             _tr, c = edit.find_clip(self.seq, clip_uid)
-            if c is not None and c.stream != "element" and not c.nested:
+            if c is not None and c.stream == "element":
+                m.addAction(A["stretch_next"])
+            if c is not None and c.stream != "element":
                 m.addSeparator()
                 sm = m.addMenu(icon("speed"), tr("Prędkość"))
                 cur = TM.speed(c)
@@ -2760,7 +2763,8 @@ class VideoWorkspace(QWidget):
                 if c.stream == "video":
                     m.addAction(A["freeze"])
                     m.addAction(A["zoom_region"])
-                m.addAction(A["reverse"])
+                if not c.nested:
+                    m.addAction(A["reverse"])
             if c is not None and _tr is not None and _tr.kind != "audio":
                 m.addSeparator()
                 m.addAction(A["add_transition"])
@@ -4113,8 +4117,9 @@ class VideoWorkspace(QWidget):
         if not self.doc or not uids:
             self.status.emit(tr("Zaznacz klip, aby zmienić prędkość."))
             return False
+        stretch = self.speed_stretch()
         ok = self.doc.edit_merge(tr("Prędkość klipu"), "speed:" + ",".join(uids),
-                                 lambda: edit.set_speed(self.seq, uids, sp, self.doc.pool))
+                                 lambda: edit.set_speed(self.seq, uids, sp, self.doc.pool, stretch))
         if not ok:
             self.status.emit(tr("Nie można zmienić prędkości – wydłużony klip nachodziłby na następny. "
                                 "Zrób miejsce za klipem i spróbuj ponownie."))
@@ -4123,12 +4128,34 @@ class VideoWorkspace(QWidget):
             self.status.emit(tr("Prędkość klipu: {s}").format(s=TM.speed_label(sp)))
         return bool(ok)
 
+    def speed_stretch(self) -> bool:
+        """„Rozciągnij górne bloczki do następnego” (pole w zakładce Prędkość; etap 35)."""
+        v = self.settings.value("video/speed_stretch", False) if hasattr(self, "settings") else False
+        return v in (True, "true", "1", 1)
+
+    def set_speed_stretch(self, on: bool) -> None:
+        if hasattr(self, "settings"):
+            self.settings.setValue("video/speed_stretch", bool(on))
+
+    def stretch_to_next(self) -> None:
+        """„Rozciągnij do następnego”: zaznaczone napisy / elementy do początku następnego bloczka na ścieżce."""
+        uids = self._sel()
+        if not self.doc or not uids:
+            self.status.emit(tr("Zaznacz napisy, które mają się rozciągnąć."))
+            return
+        n = self.doc.edit(tr("Rozciągnij do następnego"), lambda: edit.stretch_to_next(self.seq, uids))
+        if n:
+            self.status.emit(tr("Rozciągnięto bloczki: {n}").format(n=n))
+        else:
+            self.status.emit(tr("Nic do rozciągnięcia – zaznaczone napisy już sięgają następnego bloczka "
+                                "albo końca klipu pod spodem."))
+
     def set_reverse(self, on: bool, ask: bool = True) -> None:
         uids = self._targets()
         if not self.doc or not uids:
             return
         if on and ask:
-            longest = max((c.duration for _t, c in edit.retimable(self.seq, uids)), default=0)
+            longest = max((c.duration for _t, c in edit.reversible(self.seq, uids)), default=0)
             if ticks_to_s(longest) > TM.REVERSE_WARN_S and QMessageBox.question(
                     self, tr("Odwróć klip"), tr(
                         "Klip jest dłuższy niż {s} s. Odwrócony obraz jest dekodowany wstecz, więc podgląd i eksport "
@@ -4142,7 +4169,7 @@ class VideoWorkspace(QWidget):
         uids = self._targets()
         if not self.seq or not uids:
             return
-        clips = [c for _t, c in edit.retimable(self.seq, uids)]
+        clips = [c for _t, c in edit.reversible(self.seq, uids)]
         self.set_reverse(not (clips and all(TM.is_reversed(c) for c in clips)))
 
     def set_clip_muted(self, on: bool) -> None:
