@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS synced_folders (
     path TEXT PRIMARY KEY,
     collection TEXT DEFAULT '',
     recursive INTEGER DEFAULT 1,
+    nested INTEGER DEFAULT 1,
     added REAL,
     last_scan REAL DEFAULT 0,
     excluded TEXT DEFAULT '[]'
@@ -81,6 +82,53 @@ CREATE TABLE IF NOT EXISTS synced_folders (
 # etap 22: źródło assetu na dysku (także dla kopiowanych obrazów / audio) i „rozmiar:mtime_ns” w chwili importu
 SCHEMA_VERSION = "2"
 _NEW_COLUMNS = (("src", "TEXT DEFAULT ''"), ("src_stat", "TEXT DEFAULT ''"))
+# podfoldery folderu synchronizowanego jako kolekcje zagnieżdżone („Kolekcja/Podfolder/…”)
+_NEW_FOLDER_COLUMNS = (("nested", "INTEGER DEFAULT 1"),)
+
+# Kolekcje zagnieżdżone: nazwa z ukośnikami – „Gry/Minecraft/Odcinek 1”. Kolekcja nadrzędna pokazuje też assety
+# podkolekcji; kolekcje pośrednie („Gry”) istnieją, nawet gdy nie mają własnych assetów.
+COLL_SEP = "/"
+
+
+def norm_collection(name: str) -> str:
+    """„ Gry / Minecraft/ ” → „Gry/Minecraft” (bez pustych członów i spacji wokół ukośników)."""
+    return COLL_SEP.join(p.strip() for p in (name or "").split(COLL_SEP) if p.strip())
+
+
+def coll_parent(name: str) -> str:
+    return name.rpartition(COLL_SEP)[0]
+
+
+def coll_leaf(name: str) -> str:
+    return name.rpartition(COLL_SEP)[2]
+
+
+def coll_depth(name: str) -> int:
+    return name.count(COLL_SEP)
+
+
+def coll_ancestors(name: str) -> list[str]:
+    """„A/B/C” → [„A”, „A/B”]."""
+    parts = name.split(COLL_SEP)
+    return [COLL_SEP.join(parts[:i]) for i in range(1, len(parts))]
+
+
+def in_collection(name: str, root: str) -> bool:
+    """Czy kolekcja ``name`` to ``root`` albo jej podkolekcja (dowolnie głęboko)."""
+    return bool(root) and (name == root or name.startswith(root + COLL_SEP))
+
+
+def coll_sort_key(name: str) -> tuple:
+    """Podkolekcje zaraz pod kolekcją nadrzędną, alfabetycznie na każdym poziomie."""
+    return tuple(p.lower() for p in name.split(COLL_SEP))
+
+
+def collection_folder(synced: dict[str, str], name: str) -> str | None:
+    """Folder synchronizowany kolekcji ``name`` (także podkolekcji – podfolderu) według ``synced_collections()``."""
+    for c in [name] + coll_ancestors(name)[::-1]:
+        if c in synced:
+            return synced[c]
+    return None
 
 
 def norm_path(p) -> str:
@@ -101,6 +149,7 @@ class SyncedFolder:
     added: float = 0.0
     last_scan: float = 0.0
     excluded: list[str] = field(default_factory=list)   # klucze ``norm_path`` plików usuniętych przez użytkownika
+    nested: bool = True             # podfoldery jako podkolekcje („Kolekcja/Podfolder”); działa z ``recursive``
 
     @property
     def name(self) -> str:
@@ -183,8 +232,9 @@ def _row_to_folder(r: sqlite3.Row) -> SyncedFolder:
         excl = [str(x) for x in json.loads(r["excluded"] or "[]")]
     except ValueError:
         excl = []
+    nested = bool(r["nested"]) if "nested" in r.keys() and r["nested"] is not None else True
     return SyncedFolder(r["path"], r["collection"] or "", bool(r["recursive"]), r["added"] or 0.0,
-                        r["last_scan"] or 0.0, excl)
+                        r["last_scan"] or 0.0, excl, nested)
 
 
 def _norm_tags(tags) -> str:
@@ -217,6 +267,10 @@ class AssetLibrary:
         for name, decl in _NEW_COLUMNS:
             if name not in cols:
                 self.db.execute(f"ALTER TABLE assets ADD COLUMN {name} {decl}")
+        fcols = {r[1] for r in self.db.execute("PRAGMA table_info(synced_folders)")}
+        for name, decl in _NEW_FOLDER_COLUMNS:
+            if name not in fcols:
+                self.db.execute(f"ALTER TABLE synced_folders ADD COLUMN {name} {decl}")
         if self.meta("schema") != SCHEMA_VERSION:
             rows = self.db.execute("SELECT id, path, data FROM assets WHERE (src IS NULL OR src = '') "
                                    "AND path != '' AND data LIKE '%linked%'").fetchall()
@@ -549,9 +603,9 @@ class AssetLibrary:
             args += list(kinds)
         if favorites:
             sql += " AND favorite=1"
-        if collection:
-            sql += " AND collection=?"
-            args.append(collection)
+        if collection:                       # z podkolekcjami
+            sql += " AND (collection=? OR substr(collection, 1, ?)=?)"
+            args += [collection, len(collection) + 1, collection + COLL_SEP]
         sql += " ORDER BY favorite DESC, added DESC LIMIT ?"
         args.append(limit)
         rows = [_row_to_asset(r) for r in self.db.execute(sql, args).fetchall()]
@@ -567,41 +621,59 @@ class AssetLibrary:
         return sorted(tags)
 
     def collections(self) -> list[str]:
+        """Wszystkie kolekcje (z pośrednimi kolekcjami zagnieżdżonych), podkolekcje zaraz pod nadrzędną."""
         names = {r[0] for r in self.db.execute("SELECT DISTINCT collection FROM assets WHERE collection != ''")}
         names |= {r[0] for r in self.db.execute("SELECT name FROM collections")}
-        return sorted(names, key=str.lower)
+        for n in list(names):
+            names.update(coll_ancestors(n))
+        return sorted(names, key=coll_sort_key)
 
     def collection_counts(self, kinds: tuple[str, ...] | None = None) -> dict[str, int]:
-        """Kolekcje z liczbą assetów; z ``kinds`` – tylko kolekcje z assetami tych rodzajów (liczone tylko one)."""
+        """Kolekcje z liczbą assetów (razem z podkolekcjami); z ``kinds`` – tylko kolekcje z assetami tych rodzajów
+        (liczone tylko one)."""
         sql, args = "SELECT collection, COUNT(*) FROM assets WHERE collection != ''", []
         if kinds:
             sql += f" AND kind IN ({','.join('?' * len(kinds))})"
             args = list(kinds)
         counts = {} if kinds else {c: 0 for c in self.collections()}
         for r in self.db.execute(sql + " GROUP BY collection", args):
-            counts[r[0]] = r[1]
-        return dict(sorted(counts.items(), key=lambda kv: kv[0].lower())) if kinds else counts
+            for c in coll_ancestors(r[0]) + [r[0]]:
+                counts[c] = counts.get(c, 0) + r[1]
+        return dict(sorted(counts.items(), key=lambda kv: coll_sort_key(kv[0])))
 
     def kind_counts(self) -> dict[str, int]:
         return {r[0]: r[1] for r in self.db.execute("SELECT kind, COUNT(*) FROM assets GROUP BY kind")}
 
     def collection_ids(self, name: str) -> list[int]:
-        return [r[0] for r in self.db.execute("SELECT id FROM assets WHERE collection=?", (name,))]
+        """Assety kolekcji razem z podkolekcjami."""
+        return [r[0] for r in self.db.execute("SELECT id FROM assets WHERE collection=? OR substr(collection, 1, ?)=?",
+                                              (name, len(name) + 1, name + COLL_SEP))]
 
     def create_collection(self, name: str) -> None:
-        name = name.strip()
+        name = norm_collection(name)
         if name:
             self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)", (name, time.time()))
             self._commit()
 
     def rename_collection(self, old: str, new: str) -> None:
-        """Zmienia nazwę kolekcji; gdy kolekcja ``new`` istnieje, obie zostają połączone."""
-        new = new.strip()
+        """Zmienia nazwę kolekcji razem z podkolekcjami („A/x” → „B/x”); gdy kolekcja ``new`` istnieje, obie zostają
+        połączone. Ukośnik w nazwie przenosi kolekcję do innej („A” → „Gry/A”). Folder synchronizowany tej kolekcji
+        dostaje nową nazwę kolekcji."""
+        new = norm_collection(new)
         if not new or new == old:
             return
-        self.db.execute("UPDATE assets SET collection=? WHERE collection=?", (new, old))
-        self.db.execute("DELETE FROM collections WHERE name=?", (old,))
-        self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)", (new, time.time()))
+        n = len(old)
+        sub = "collection=? OR substr(collection, 1, ?)=?"
+        args = (old, n + 1, old + COLL_SEP)
+        self.db.execute(f"UPDATE assets SET collection=? || substr(collection, ?) WHERE {sub}", (new, n + 1) + args)
+        self.db.execute(f"UPDATE synced_folders SET collection=? || substr(collection, ?) WHERE {sub}",
+                        (new, n + 1) + args)
+        rows = [r[0] for r in self.db.execute(
+            "SELECT name FROM collections WHERE name=? OR substr(name, 1, ?)=?", args)]
+        self.db.execute("DELETE FROM collections WHERE name=? OR substr(name, 1, ?)=?", args)
+        for name in rows + [old]:
+            self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)",
+                            (new + name[n:], time.time()))
         self._commit()
 
     def delete_collection(self, name: str, delete_assets: bool = False, progress=None) -> int:
@@ -619,10 +691,31 @@ class AssetLibrary:
                     return removed
                 self.delete(aid)
                 removed += 1
-        self.db.execute("UPDATE assets SET collection='' WHERE collection=?", (name,))
-        self.db.execute("DELETE FROM collections WHERE name=?", (name,))
+        args = (name, len(name) + 1, name + COLL_SEP)
+        self.db.execute("UPDATE assets SET collection='' WHERE collection=? OR substr(collection, 1, ?)=?", args)
+        self.db.execute("DELETE FROM collections WHERE name=? OR substr(name, 1, ?)=?", args)
         self._commit()
         return removed
+
+    def prune_collections(self, root: str) -> None:
+        """Usuwa puste podkolekcje ``root`` (bez assetów, także w głębszych podkolekcjach) – po synchronizacji
+        folderu, którego podfolder zniknął z dysku. Sama kolekcja ``root`` zostaje."""
+        if not root:
+            return
+        pre = root + COLL_SEP
+        rows = [r[0] for r in self.db.execute("SELECT name FROM collections WHERE substr(name, 1, ?)=?",
+                                              (len(pre), pre))]
+        if not rows:
+            return
+        used = {r[0] for r in self.db.execute("SELECT DISTINCT collection FROM assets WHERE substr(collection, 1, ?)=?",
+                                              (len(pre), pre))}
+        for c in list(used):
+            used.update(coll_ancestors(c))
+        drop = [c for c in rows if c not in used]
+        for c in drop:
+            self.db.execute("DELETE FROM collections WHERE name=?", (c,))
+        if drop:
+            self.db.commit()
 
     def fonts(self) -> list[Asset]:
         return self.search(kind="font")
@@ -684,35 +777,51 @@ class AssetLibrary:
         key = norm_path(path)
         return next((f for f in self.synced_folders() if norm_path(f.path) == key), None)
 
-    def add_synced_folder(self, path, collection: str = "", recursive: bool = True) -> SyncedFolder:
-        """Dodaje folder do listy (istniejący – zmienia mu kolekcję i podfoldery)."""
+    def add_synced_folder(self, path, collection: str = "", recursive: bool = True,
+                          nested: bool = True) -> SyncedFolder:
+        """Dodaje folder do listy (istniejący – zmienia mu kolekcję i podfoldery). ``nested`` – podfoldery jako
+        kolekcje zagnieżdżone."""
         if self.synced_folder(path) is not None:
-            self.update_synced_folder(path, collection, recursive)
+            self.update_synced_folder(path, collection, recursive, nested)
             return self.synced_folder(path)
         p = str(Path(path).resolve())
-        collection = collection.strip()
-        self.db.execute("INSERT INTO synced_folders(path, collection, recursive, added, last_scan, excluded) "
-                        "VALUES (?,?,?,?,0,'[]')", (p, collection, int(bool(recursive)), time.time()))
+        collection = norm_collection(collection)
+        self.db.execute("INSERT INTO synced_folders(path, collection, recursive, nested, added, last_scan, excluded) "
+                        "VALUES (?,?,?,?,?,0,'[]')",
+                        (p, collection, int(bool(recursive)), int(bool(nested)), time.time()))
         if collection:
             self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)", (collection, time.time()))
         self._commit()
         return self.synced_folder(p)
 
-    def update_synced_folder(self, path, collection: str | None = None, recursive: bool | None = None) -> None:
-        """Zmiana kolekcji przenosi do nowej te assety folderu, które były w starej."""
+    def update_synced_folder(self, path, collection: str | None = None, recursive: bool | None = None,
+                             nested: bool | None = None) -> None:
+        """Zmiana kolekcji przenosi do nowej te assety folderu, które były w starej (z podkolekcji – do
+        odpowiednich podkolekcji nowej). Podkolekcje według podfolderów poprawia następny skan."""
         f = self.synced_folder(path)
         if f is None:
             return
-        if collection is not None and collection.strip() != f.collection:
-            new = collection.strip()
+        if collection is not None and norm_collection(collection) != f.collection:
+            new = norm_collection(collection)
             for a in self.folder_assets(f):
                 if a.collection == f.collection:
                     self.db.execute("UPDATE assets SET collection=? WHERE id=?", (new, a.id))
+                elif in_collection(a.collection, f.collection):      # podkolekcja (podfolder)
+                    self.db.execute("UPDATE assets SET collection=? WHERE id=?",
+                                    (new + a.collection[len(f.collection):] if new else "", a.id))
             self.db.execute("UPDATE synced_folders SET collection=? WHERE path=?", (new, f.path))
             if new:
                 self.db.execute("INSERT OR IGNORE INTO collections(name, created) VALUES (?, ?)", (new, time.time()))
         if recursive is not None:
             self.db.execute("UPDATE synced_folders SET recursive=? WHERE path=?", (int(bool(recursive)), f.path))
+        if nested is not None:
+            self.db.execute("UPDATE synced_folders SET nested=? WHERE path=?", (int(bool(nested)), f.path))
+            root = self.synced_folder(f.path).collection
+            if f.nested and not nested and root:     # bez podkolekcji – pliki podfolderów wracają do kolekcji folderu
+                for a in self.folder_assets(f):
+                    if a.collection.startswith(root + COLL_SEP):
+                        self.db.execute("UPDATE assets SET collection=? WHERE id=?", (root, a.id))
+                self.prune_collections(root)
         self._commit()
 
     def remove_synced_folder(self, path, delete_assets: bool = False) -> int:

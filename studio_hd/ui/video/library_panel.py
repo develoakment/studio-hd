@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QHBoxLayout, QLabel, Q
                                QWidget)
 
 from studio_hd.core import folder_templates as FT
-from studio_hd.core.assets_db import IMAGE_EXT, KINDS, Asset
+from studio_hd.core.assets_db import IMAGE_EXT, KINDS, Asset, coll_leaf, coll_parent, collection_folder
 from studio_hd.i18n import tr
 from studio_hd.ui.asset_browser import (AssetGrid, AssetView, accept_file_drag, local_files, reveal_folder,
                                         reveal_in_explorer)
@@ -154,10 +154,16 @@ class LibraryPage(QWidget):
 
     # -------------------------------------------------------- kategorie
     def set_categories(self, cats) -> None:
-        """Przebudowa drzewa z zachowaniem bieżącej kategorii i rozwinięcia (bez sygnałów)."""
+        """Przebudowa drzewa z zachowaniem bieżącej kategorii i rozwinięcia (bez sygnałów). Przy pierwszym
+        wypełnieniu rozwinięte są kategorie główne (podkolekcje – zwinięte)."""
         cur = self.current_category()
-        expanded = {self.tree.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole)
-                    for i in range(self.tree.topLevelItemCount()) if self.tree.topLevelItem(i).isExpanded()}
+        expanded = set()
+        stack = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        while stack:
+            it = stack.pop()
+            if it.isExpanded():
+                expanded.add(it.data(0, Qt.ItemDataRole.UserRole))
+            stack += [it.child(i) for i in range(it.childCount())]
         first = self.tree.topLevelItemCount() == 0
         self.tree.blockSignals(True)
         try:
@@ -177,7 +183,7 @@ class LibraryPage(QWidget):
                     self.tree.addTopLevelItem(it)
                 items[key] = it
             for key, it in items.items():
-                if it.childCount() and (first or key in expanded):
+                if it.childCount() and (first and it.parent() is None or key in expanded):
                     it.setExpanded(True)
             target = items.get(cur) if cur is not None else None
             if target is None and getattr(self.content, "category", None) in items:
@@ -485,10 +491,11 @@ class VideoAssetView(AssetView):
         for k in self.kinds:
             cats.append((f"k:{k}", tr(KINDS[k]), counts.get(k, 0), "lib"))
         colls = self.lib.collection_counts(self.kinds) if self.lib is not None else {}
-        if colls:
-            cats.append(("colls", tr("Kolekcje"), sum(colls.values()), None))
-            for name, n in colls.items():
-                cats.append((f"c:{name}", name, n, "colls"))
+        if colls:                                    # liczby kolekcji obejmują podkolekcje – suma tylko najwyższych
+            cats.append(("colls", tr("Kolekcje"), sum(n for c, n in colls.items() if not coll_parent(c)), None))
+            for name, n in colls.items():            # podkolekcja w drzewie pod kolekcją nadrzędną
+                parent = coll_parent(name)
+                cats.append((f"c:{name}", coll_leaf(name), n, f"c:{parent}" if parent else "colls"))
         fav = len(self.lib.search(kinds=self.kinds, favorites=True)) if self.lib is not None else 0
         cats.append(("fav", tr("Ulubione"), fav, None))
         return cats
@@ -500,7 +507,7 @@ class VideoAssetView(AssetView):
     def _synced(self, key) -> str | None:
         if self.lib is None or not isinstance(key, str) or not key.startswith("c:"):
             return None
-        return self.lib.synced_collections().get(key[2:])
+        return collection_folder(self.lib.synced_collections(), key[2:])
 
     def category_icon(self, key) -> QIcon | None:
         return icon("sync") if self._synced(key) else None

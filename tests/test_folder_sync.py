@@ -357,3 +357,99 @@ def test_video_library_marks_synced_collection(qapp, tmp_path):
     m = view.category_menu("c:Nagrania")
     assert m is not None and any("Synchronizuj" in a.text() for a in m.actions())
     w.folder_sync.stop()
+
+
+# ---------------------------------------------------------------- kolekcje zagnieżdżone (podfoldery jako podkolekcje)
+
+def _colls(lib):
+    return {Path(a.src).name: a.collection for a in lib.assets_with_source()}
+
+
+def test_nested_collections_core(tmp_path):
+    from studio_hd.core.assets_db import coll_ancestors, collection_folder, in_collection, norm_collection
+    assert norm_collection(" Gry / Minecraft/ ") == "Gry/Minecraft" and coll_ancestors("A/B/C") == ["A", "A/B"]
+    assert in_collection("A/B", "A") and in_collection("A", "A") and not in_collection("AB", "A")
+    assert collection_folder({"N": "D:/n"}, "N/x/y") == "D:/n" and collection_folder({"N": "D:/n"}, "Nx") is None
+    lib = _lib(tmp_path)
+    a = lib.add_file(str(_png(tmp_path / "s" / "1.png", (1, 1, 1))), collection="Gry/Minecraft")
+    b = lib.add_file(str(_png(tmp_path / "s" / "2.png", (2, 2, 2))), collection="Gry")
+    c = lib.add_file(str(_png(tmp_path / "s" / "3.png", (3, 3, 3))), collection="Gryzonie")
+    assert lib.collections() == ["Gry", "Gry/Minecraft", "Gryzonie"]
+    assert lib.collection_counts() == {"Gry": 2, "Gry/Minecraft": 1, "Gryzonie": 1}
+    assert {x.id for x in lib.search(collection="Gry")} == {a, b}            # z podkolekcją, bez „Gryzonie”
+    assert sorted(lib.collection_ids("Gry")) == sorted([a, b])
+    lib.rename_collection("Gry", "Archiwum/Gry")                           # przeniesienie razem z podkolekcją
+    assert lib.collections() == ["Archiwum", "Archiwum/Gry", "Archiwum/Gry/Minecraft", "Gryzonie"]
+    assert lib.get(a).collection == "Archiwum/Gry/Minecraft"
+    lib.delete_collection("Archiwum/Gry")
+    assert lib.collections() == ["Gryzonie"] and lib.get(a).collection == "" and lib.get(c).collection == "Gryzonie"
+    lib.close()
+
+
+def test_subfolders_become_nested_collections(tmp_path):
+    d = _folder(tmp_path)
+    _png(d / "Minecraft" / "m.png", (1, 2, 3))
+    _png(d / "Minecraft" / "Odc 1" / "o.png", (4, 5, 6))
+    lib = _lib(tmp_path)
+    f = lib.add_synced_folder(d, "Nagrania")
+    assert f.nested
+    FS.scan(lib, f)
+    assert _colls(lib) == {"a.png": "Nagrania", "b.png": "Nagrania", "dzwiek.wav": "Nagrania",
+                           "m.png": "Nagrania/Minecraft", "o.png": "Nagrania/Minecraft/Odc 1"}
+    assert lib.collection_counts() == {"Nagrania": 5, "Nagrania/Minecraft": 2, "Nagrania/Minecraft/Odc 1": 1}
+    assert len(lib.search(collection="Nagrania")) == 5
+    assert collection_folder_of(lib, "Nagrania/Minecraft/Odc 1") == f.path
+    # bez podkolekcji – wszystko wraca do kolekcji folderu, puste podkolekcje znikają
+    lib.update_synced_folder(d, nested=False)
+    FS.scan(lib, d)
+    assert set(_colls(lib).values()) == {"Nagrania"} and lib.collections() == ["Nagrania"]
+    # z powrotem – skan przenosi do podkolekcji (tak samo folder z wersji bez kolekcji zagnieżdżonych)
+    lib.update_synced_folder(d, nested=True)
+    rep = FS.scan(lib, d)
+    assert len(rep.moved) == 2 and _colls(lib)["o.png"] == "Nagrania/Minecraft/Odc 1"
+    # asset przeniesiony ręcznie poza drzewo kolekcji folderu zostaje tam, gdzie go przeniesiono
+    m = next(a for a in lib.assets_with_source() if a.src.endswith("m.png"))
+    lib.update(m.id, collection="Ulubione")
+    FS.scan(lib, d)
+    assert lib.get(m.id).collection == "Ulubione"
+    # podfolder usunięty z dysku – jego podkolekcja też
+    (d / "Minecraft" / "Odc 1" / "o.png").unlink()
+    (d / "Minecraft" / "Odc 1").rmdir()
+    FS.scan(lib, d)
+    assert "Nagrania/Minecraft/Odc 1" not in lib.collections()
+    # zmiana kolekcji folderu przenosi też podkolekcje
+    _png(d / "Minecraft" / "n.png", (7, 8, 9))
+    FS.scan(lib, d)
+    lib.update_synced_folder(d, collection="OBS")
+    assert _colls(lib)["n.png"] == "OBS/Minecraft" and _colls(lib)["a.png"] == "OBS"
+    lib.close()
+
+
+def collection_folder_of(lib, name):
+    from studio_hd.core.assets_db import collection_folder
+    return collection_folder(lib.synced_collections(), name)
+
+
+def test_import_folder_nested_collections_ui(qapp, tmp_path):
+    from studio_hd.ui.asset_browser import FULL_LABEL_ROLE
+    from studio_hd.ui.folder_watch import SyncFolderDialog
+    d = _folder(tmp_path)
+    _png(d / "Minecraft" / "m.png", (1, 2, 3))
+    w = _window(tmp_path)
+    dlg = SyncFolderDialog(str(d), [], parent=w)
+    assert dlg.nested.isChecked() and dlg.nested.isEnabled() and dlg.nested.toolTip()
+    dlg.recursive.setChecked(False)
+    assert not dlg.nested.isEnabled()
+    w.assets.import_folder(str(d), "Nagrania", sync=False, recursive=True)      # zwykły import też z podkolekcjami
+    assert _colls(w.lib)["m.png"] == "Nagrania/Minecraft"
+    combo = w.assets.coll
+    i = combo.findData("Nagrania/Minecraft")
+    assert i > combo.findData("Nagrania") > 0
+    assert combo.itemText(i).strip() == "Minecraft (1)" and combo.itemData(i, FULL_LABEL_ROLE) == "Nagrania/Minecraft (1)"
+    w.assets.select_collection("Nagrania")
+    assert w.assets.list.count() == 4                                    # kolekcja nadrzędna – z podkolekcją
+    w.set_mode("video")
+    view = w.video.library.views["media"]
+    cats = {key: parent for key, _label, _n, parent in view.categories()}
+    assert cats["c:Nagrania/Minecraft"] == "c:Nagrania" and cats["c:Nagrania"] == "colls"
+    w.folder_sync.stop()

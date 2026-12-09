@@ -4,6 +4,11 @@
 nowe pliki importuje, assety plików usuniętych z dysku usuwa, plik zmieniony (inna zawartość) podmienia na nowy
 asset z tą samą nazwą, tagami i kolekcją. Plik „zajęty” (np. nagranie OBS w trakcie zapisu) jest pomijany do
 następnego przebiegu. Pliki usunięte z biblioteki przez użytkownika są na liście ``excluded`` folderu i nie wracają.
+
+Podfoldery (``recursive`` + ``nested``) są kolekcjami zagnieżdżonymi: plik ``Nagrania/Minecraft/Odc 1/a.mp4`` w folderze
+o kolekcji „Nagrania” trafia do „Nagrania/Minecraft/Odc 1”. Skan poprawia kolekcję assetu, gdy ta leży w drzewie
+kolekcji folderu, a nie zgadza się z podfolderem (np. folder z wersji bez podkolekcji); kolekcji spoza tego drzewa
+(przeniesienie ręczne) nie rusza. Puste podkolekcje (podfolder usunięty z dysku) znikają.
 """
 from __future__ import annotations
 
@@ -13,8 +18,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from studio_hd.core.assets_db import (FONT_EXT, IMAGE_EXT, MEDIA_EXT, AssetLibrary, SyncedFolder, norm_path,
-                                      stat_key)
+from studio_hd.core.assets_db import (COLL_SEP, FONT_EXT, IMAGE_EXT, MEDIA_EXT, AssetLibrary, SyncedFolder,
+                                      in_collection, norm_path, stat_key)
 from studio_hd.core.fonts import FontFormatError, woff_to_sfnt
 from studio_hd.core.imaging import file_sha1
 from studio_hd.video.media import file_signature
@@ -39,6 +44,7 @@ class SyncReport:
     removed: list[int] = field(default_factory=list)
     changed: list[int] = field(default_factory=list)       # id nowych assetów w miejsce zmienionych plików
     adopted: list[int] = field(default_factory=list)       # assety, które już były w bibliotece (przejęte)
+    moved: list[int] = field(default_factory=list)         # assety przeniesione do podkolekcji swojego podfolderu
     skipped_busy: list[str] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
     dirs: list[str] = field(default_factory=list)          # foldery do pilnowania (watcher)
@@ -66,6 +72,32 @@ def source_key(path: Path) -> str:
             return ""
         return hashlib.sha1(payload).hexdigest()
     return file_sha1(str(path))
+
+
+def collection_for(folder: SyncedFolder, path) -> str:
+    """Kolekcja pliku folderu: kolekcja folderu, a dla pliku z podfolderu (``nested``) – jej podkolekcja."""
+    root = folder.collection
+    if not root or not (folder.recursive and folder.nested):
+        return root
+    try:
+        rel = os.path.relpath(os.path.dirname(os.path.abspath(str(path))), os.path.abspath(folder.path))
+    except ValueError:                               # inny dysk
+        return root
+    if rel in ("", os.curdir) or rel.startswith(os.pardir):
+        return root
+    parts = [p.replace(COLL_SEP, "-").strip() for p in Path(rel).parts]
+    return COLL_SEP.join([root] + [p for p in parts if p])
+
+
+def _fix_collection(lib: AssetLibrary, f: SyncedFolder, aid: int, current: str, expected: str,
+                    rep: SyncReport) -> None:
+    """Asset w drzewie kolekcji folderu, ale w innej podkolekcji niż jego podfolder – przenosimy (tylko z
+    podkolekcjami według podfolderów; bez nich podkolekcje utworzone ręcznie zostają)."""
+    if f.recursive and f.nested and expected != current and in_collection(current, f.collection):
+        lib.update(aid, collection=expected)
+        if expected:
+            lib.create_collection(expected)
+        rep.moved.append(aid)
 
 
 def list_files(folder: SyncedFolder, skip: set[str] = frozenset(), cancel=None) -> tuple[list[Path], list[str]]:
@@ -141,8 +173,10 @@ def scan(lib: AssetLibrary, folder: SyncedFolder | str, state: SyncState | None 
             continue
         sk = stat_key(st)
         a = tracked.get(key)
+        coll = collection_for(f, p)
         if a is not None and a.src_stat == sk:
             claimed.add(a.id)
+            _fix_collection(lib, f, a.id, a.collection, coll, rep)
             continue
         if state.ignored.get(key) == sk:
             continue
@@ -158,11 +192,13 @@ def scan(lib: AssetLibrary, folder: SyncedFolder | str, state: SyncState | None 
                 continue
             if same:                                 # tylko dotknięty (np. skopiowany na nowo) – ta sama zawartość
                 lib.set_source(a.id, str(p), sk)
+                _fix_collection(lib, f, a.id, a.collection, coll, rep)
                 continue
             lib.delete(a.id, exclude=False)          # zmieniona zawartość – nowy asset z tymi samymi danymi
-        r = lib.import_file(str(p), collection=f.collection, src=str(p))
+        r = lib.import_file(str(p), collection=coll, src=str(p))
         if r.status == "added" and a is not None:
-            lib.update(r.aid, name=a.name, tags=a.tags, favorite=a.favorite, collection=a.collection)
+            keep = coll if f.recursive and f.nested and in_collection(a.collection, f.collection) else a.collection
+            lib.update(r.aid, name=a.name, tags=a.tags, favorite=a.favorite, collection=keep)
             rep.changed.append(r.aid)
             claimed.add(r.aid)
         elif r.status == "added":
@@ -172,8 +208,11 @@ def scan(lib: AssetLibrary, folder: SyncedFolder | str, state: SyncState | None 
             old = lib.get(r.aid)
             if old is not None and (not old.src or norm_path(old.src) == key or not os.path.exists(old.src)):
                 lib.set_source(old.id, str(p), sk)   # był już w bibliotece (import ręczny, przeniesiony plik)
-                if f.collection and not old.collection:
-                    lib.update(old.id, collection=f.collection)
+                if coll and not old.collection:
+                    lib.update(old.id, collection=coll)
+                    lib.create_collection(coll)
+                else:
+                    _fix_collection(lib, f, old.id, old.collection, coll, rep)
                 rep.adopted.append(old.id)
                 claimed.add(old.id)
             else:
@@ -188,6 +227,8 @@ def scan(lib: AssetLibrary, folder: SyncedFolder | str, state: SyncState | None 
             lib.delete(a.id, exclude=False)
             rep.removed.append(a.id)
             state.seen.pop(key, None)
+        if f.collection and f.recursive and f.nested:
+            lib.prune_collections(f.collection)      # podfolder usunięty z dysku – jego podkolekcja też
         # wykluczenia plików, których już nie ma, są niepotrzebne
         lib.set_folder_scanned(f.path, time.time(), [k for k in f.excluded if k in present])
     return rep

@@ -790,7 +790,10 @@ class LibraryPage(SettingsPage):
         self.folders.clear()
         for fo in (lib.synced_folders() if lib is not None else []):
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(fo.last_scan)) if fo.last_scan else "—"
-            it = QTreeWidgetItem([fo.path, fo.collection or "—", tr("tak") if fo.recursive else tr("nie"), when])
+            sub = tr("nie")
+            if fo.recursive:
+                sub = tr("tak, jako podkolekcje") if fo.nested and fo.collection else tr("tak")
+            it = QTreeWidgetItem([fo.path, fo.collection or "—", sub, when])
             it.setData(0, Qt.ItemDataRole.UserRole, fo.path)
             it.setToolTip(0, fo.path)
             self.folders.addTopLevelItem(it)
@@ -810,7 +813,8 @@ class LibraryPage(SettingsPage):
         it = self.folders.currentItem()
         return it.data(0, Qt.ItemDataRole.UserRole) if it is not None else None
 
-    def add_folder(self, path: str | None = None, collection: str | None = None, recursive: bool | None = None):
+    def add_folder(self, path: str | None = None, collection: str | None = None, recursive: bool | None = None,
+                   nested: bool = True):
         """Dodaje folder; bez argumentów – okno wyboru folderu i jego ustawień. Pliki dochodzą w tle."""
         from pathlib import Path
         from PySide6.QtWidgets import QFileDialog
@@ -826,8 +830,8 @@ class LibraryPage(SettingsPage):
             dlg = SyncFolderDialog(path, lib.collections(), self, edit=True)
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 return None
-            collection, recursive = dlg.collection(), dlg.recursive.isChecked()
-        fo = lib.add_synced_folder(path, collection, recursive)
+            collection, recursive, nested = dlg.collection(), dlg.recursive.isChecked(), dlg.nested_on()
+        fo = lib.add_synced_folder(path, collection, recursive, nested)
         w = self._watcher()
         if w is not None:
             w.sync_now(fo.path)
@@ -837,7 +841,8 @@ class LibraryPage(SettingsPage):
                 self.folders.setCurrentItem(self.folders.topLevelItem(i))
         return Path(fo.path)
 
-    def edit_folder(self, collection: str | None = None, recursive: bool | None = None) -> bool:
+    def edit_folder(self, collection: str | None = None, recursive: bool | None = None,
+                    nested: bool | None = None) -> bool:
         from studio_hd.ui.folder_watch import SyncFolderDialog
         lib, path = self._lib(), self.current_path()
         fo = lib.synced_folder(path) if lib is not None and path else None
@@ -845,14 +850,14 @@ class LibraryPage(SettingsPage):
             return False
         if collection is None or recursive is None:
             dlg = SyncFolderDialog(fo.path, lib.collections(), self, collection=fo.collection,
-                                   recursive=fo.recursive, edit=True)
+                                   recursive=fo.recursive, edit=True, nested=fo.nested)
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 return False
-            collection, recursive = dlg.collection(), dlg.recursive.isChecked()
-        lib.update_synced_folder(fo.path, collection, recursive)
+            collection, recursive, nested = dlg.collection(), dlg.recursive.isChecked(), dlg.nested_on()
+        lib.update_synced_folder(fo.path, collection, recursive, nested)
         w = self._watcher()
-        if w is not None and recursive != fo.recursive:
-            w.sync_now(fo.path)
+        if w is not None and (recursive != fo.recursive or nested is not None and nested != fo.nested):
+            w.sync_now(fo.path)                      # podkolekcje według podfolderów ustawia skan
         self.refresh_folders()
         return True
 

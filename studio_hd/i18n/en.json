@@ -3059,5 +3059,18 @@
   "Zaznaczone napisy ({n}) zostają w tych samych chwilach nagrania.": "Selected captions ({n}) stay at the same moments of the footage.",
   "Zaznacz napisy, które mają się rozciągnąć.": "Select the captions to stretch.",
   "Rozciągnięto bloczki: {n}": "Blocks stretched: {n}",
-  "Nic do rozciągnięcia – zaznaczone napisy już sięgają następnego bloczka albo końca klipu pod spodem.": "Nothing to stretch – the selected captions already reach the next block or the end of the clip below."
+  "Nic do rozciągnięcia – zaznaczone napisy już sięgają następnego bloczka albo końca klipu pod spodem.": "Nothing to stretch – the selected captions already reach the next block or the end of the clip below.",
+  "Ukośnik w nazwie tworzy podkolekcję, np. „Gry/Minecraft”.": "A slash in the name creates a sub-collection, e.g. “Games/Minecraft”.",
+  "Nowa podkolekcja…": "New sub-collection…",
+  "Nowa podkolekcja w bieżącej…": "New sub-collection in current…",
+  "Nowa podkolekcja": "New sub-collection",
+  "Nazwa podkolekcji w": "Sub-collection name in",
+  "Nazwa kolekcji (ukośnik / tworzy podkolekcję):": "Collection name (a slash / creates a sub-collection):",
+  "Ta kolekcja odpowiada podfolderowi folderu synchronizowanego – zmień nazwę tego podfolderu na dysku, a kolekcja zmieni się przy synchronizacji.": "This collection mirrors a subfolder of a synced folder – rename that subfolder on disk and the collection will follow on the next sync.",
+  "Razem z nią zostaną usunięte podkolekcje": "Sub-collections removed along with it",
+  "Podfoldery jako podkolekcje (kolekcje zagnieżdżone)": "Subfolders as sub-collections (nested collections)",
+  "tak, jako podkolekcje": "yes, as sub-collections",
+  "Każdy podfolder staje się kolekcją zagnieżdżoną w kolekcji folderu, np. „Nagrania/Minecraft/Odcinek 1”. Kolekcja nadrzędna pokazuje też pliki podkolekcji. Wyłączone – wszystkie pliki w jednej kolekcji.": "Each subfolder becomes a collection nested in the folder's collection, e.g. “Recordings/Minecraft/Episode 1”. A parent collection also shows the files of its sub-collections. Off – all files go to one collection.",
+  "Tworzy kolekcję zagnieżdżoną w bieżącej kolekcji (zaznaczone assety możesz od razu do niej przenieść).": "Creates a collection nested in the current one (you can move the selected assets into it right away).",
+  "Podfoldery jako podkolekcje": "Subfolders as sub-collections"
 }
