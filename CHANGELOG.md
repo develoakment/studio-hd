@@ -2,6 +2,20 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.7 – 2026-12-09
+
+- **Kolekcje zagnieżdżone**: podfoldery importowanego albo synchronizowanego folderu stają się podkolekcjami –
+  plik `Nagrania/Minecraft/Odcinek 1/a.mp4` z folderu o kolekcji „Nagrania” trafia do „Nagrania/Minecraft/Odcinek 1”.
+  Kolekcja nadrzędna pokazuje też pliki swoich podkolekcji. Opcja „Podfoldery jako podkolekcje” w oknie importu
+  folderu i w **Ustawienia → Biblioteka → Foldery synchronizowane** (domyślnie włączona; foldery już
+  synchronizowane przechodzą na podkolekcje przy najbliższej synchronizacji). Podfolder usunięty z dysku zabiera
+  swoją pustą podkolekcję.
+- **Podkolekcje w całej bibliotece**: ukośnik w nazwie tworzy podkolekcję („Gry/Minecraft”), w menu kolekcji jest
+  „Nowa podkolekcja w bieżącej…”. Zmiana nazwy i usuwanie obejmują całe drzewo, a zmiana nazwy może przenieść
+  kolekcję („Gry” → „Archiwum/Gry”). W Trybie Grafika podkolekcje są wcięte na liście kolekcji, w bibliotece Trybu
+  Wideo – gałęziami drzewa kategorii.
+- Poprawka: po zmianie nazwy kolekcji folderu synchronizowanego nowe pliki trafiały do kolekcji o starej nazwie.
+
 ## 2.3.6 – 2026-12-07
 
 - **Okno „Otwieranie projektu”**: po wybraniu projektu w oknie powitalnym od razu pojawia się mała karta z nazwą
