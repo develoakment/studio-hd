@@ -160,7 +160,7 @@ class FolderWatcher(QObject):
         if self._stopped:
             return
         self.reports = reports
-        touched = any(r.changes or r.adopted for r in reports)
+        touched = any(r.changes or r.adopted or r.moved for r in reports)
         for r in reports:
             self._fonts(r.added + r.changed)
         if touched:
@@ -226,11 +226,11 @@ class FolderWatcher(QObject):
 # ---------------------------------------------------------------- okno: import folderu / ustawienia folderu
 
 class SyncFolderDialog(QDialog):
-    """Import folderu: kolekcja, „Synchronizuj ten folder”, „Z podfolderami”. ``edit=True`` – ustawienia folderu
-    już synchronizowanego (Ustawienia → Biblioteka), bez pola synchronizacji."""
+    """Import folderu: kolekcja, „Synchronizuj ten folder”, „Z podfolderami”, „Podfoldery jako podkolekcje”.
+    ``edit=True`` – ustawienia folderu już synchronizowanego (Ustawienia → Biblioteka), bez pola synchronizacji."""
 
     def __init__(self, path: str, collections: list[str], parent=None, collection: str | None = None,
-                 sync: bool = True, recursive: bool = True, edit: bool = False):
+                 sync: bool = True, recursive: bool = True, edit: bool = False, nested: bool = True):
         super().__init__(parent)
         self.setWindowTitle(tr("Folder synchronizowany") if edit else tr("Importuj cały folder"))
         self.path = path
@@ -257,6 +257,13 @@ class SyncFolderDialog(QDialog):
         self.recursive.setChecked(recursive)
         set_tip(self.recursive, "Z podfolderami")
         lay.addWidget(self.recursive)
+        self.nested = QCheckBox(tr("Podfoldery jako podkolekcje (kolekcje zagnieżdżone)"))
+        self.nested.setChecked(nested)
+        set_tip(self.nested, "Podfoldery jako podkolekcje")
+        lay.addWidget(self.nested)
+        self.recursive.toggled.connect(self._update_nested)
+        self.coll.currentTextChanged.connect(lambda _t: self._update_nested())
+        self._update_nested()
         hint = QLabel(tr("Pliki, które dopiero się zapisują (np. nagranie OBS w trakcie), trafią do biblioteki po "
                          "zakończeniu zapisu."))
         hint.setObjectName("Hint")
@@ -270,5 +277,12 @@ class SyncFolderDialog(QDialog):
         lay.addWidget(bb)
         self.resize(520, self.sizeHint().height())
 
+    def _update_nested(self) -> None:
+        self.nested.setEnabled(self.recursive.isChecked() and bool(self.collection()))
+
     def collection(self) -> str:
         return self.coll.currentText().strip()
+
+    def nested_on(self) -> bool:
+        """Podkolekcje z podfolderów – zapisane ustawienie (bez podfolderów / bez kolekcji nie działa, ale zostaje)."""
+        return self.nested.isChecked()

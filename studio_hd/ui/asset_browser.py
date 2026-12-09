@@ -14,11 +14,13 @@ from PySide6.QtGui import (QAction, QColor, QDrag, QFont, QFontDatabase, QIcon, 
                            QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox,
-                               QPushButton, QToolButton, QVBoxLayout, QWidget)
+                               QPushButton, QStyle, QStyleOptionComboBox, QStylePainter, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from studio_hd.canvas.view import ASSET_MIME, ITEM_MIME
-from studio_hd.core.assets_db import (AUDIO_KINDS, DATA_KINDS, IMAGE_EXT, IMAGE_KINDS, KINDS, Asset, AssetLibrary,
-                                      ImportResult, norm_path)
+from studio_hd.core.assets_db import (AUDIO_KINDS, COLL_SEP, DATA_KINDS, IMAGE_EXT, IMAGE_KINDS, KINDS, Asset,
+                                      AssetLibrary, ImportResult, coll_depth, coll_leaf, collection_folder,
+                                      in_collection, norm_collection, norm_path)
 from studio_hd.core.fonts import FONT_EXT, FONT_FORMATS, UNSUPPORTED_FONTS, font_filter_string
 from studio_hd.i18n import tr
 from studio_hd.core.imaging import pil_to_qimage
@@ -244,6 +246,25 @@ class AssetGrid(QListWidget):
 
 _AssetList = AssetGrid          # dawna nazwa
 
+FULL_LABEL_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+class CollectionCombo(QComboBox):
+    """Wybór kolekcji: na liście podkolekcje wcięte pod nadrzędną, w zamkniętym polu – pełna ścieżka
+    („Nagrania/Minecraft (3)”), żeby było widać, z której kolekcji pochodzi podkolekcja."""
+
+    def paintEvent(self, e) -> None:
+        full = self.currentData(FULL_LABEL_ROLE)
+        if not full:
+            super().paintEvent(e)
+            return
+        p = QStylePainter(self)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        opt.currentText = full
+        p.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, opt)
+        p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, opt)
+
 
 class CollectionsDialog(QDialog):
     """Zarządzanie kolekcjami: tworzenie, zmiana nazwy, usuwanie (z assetami lub bez)."""
@@ -256,7 +277,8 @@ class CollectionsDialog(QDialog):
         self.resize(460, 420)
         lay = QVBoxLayout(self)
         lay.addWidget(hint(tr("Kolekcje to foldery logiczne w bibliotece. Usunięcie samej kolekcji zostawia jej "
-                              "assety w bibliotece; możesz też usunąć kolekcję razem z assetami.")))
+                              "assety w bibliotece; możesz też usunąć kolekcję razem z assetami.") + " " +
+                           tr("Ukośnik w nazwie tworzy podkolekcję, np. „Gry/Minecraft”.")))
         self.list = QListWidget()
         self.list.itemDoubleClicked.connect(lambda _li: self._rename())
         lay.addWidget(self.list, 1)
@@ -264,10 +286,12 @@ class CollectionsDialog(QDialog):
         self.stats.setObjectName("Hint")
         lay.addWidget(self.stats)
         row = QHBoxLayout()
-        for ic, label, fn in (("plus", "Nowa kolekcja…", self._new), ("tag", "Zmień nazwę…", self._rename),
-                              ("trash", "Usuń kolekcję…", self._delete)):
+        for ic, label, fn in (("plus", "Nowa kolekcja…", self._new), ("folder_plus", "Nowa podkolekcja…", self._new_sub),
+                              ("tag", "Zmień nazwę…", self._rename), ("trash", "Usuń kolekcję…", self._delete)):
             b = QPushButton(icon(ic), tr(label))
             set_tip(b, label.rstrip("…") if label != "Zmień nazwę…" else "Zmień nazwę kolekcji")
+            if fn == self._new_sub:
+                self.b_sub = b
             b.clicked.connect(fn)
             row.addWidget(b)
         row.addStretch(1)
@@ -286,8 +310,9 @@ class CollectionsDialog(QDialog):
         cur = select or self.current()
         self.list.clear()
         for name, n in self.lib.collection_counts().items():
-            li = QListWidgetItem(icon("folder_plus"), f"{name}   ({n})")
+            li = QListWidgetItem(icon("folder_plus"), "      " * coll_depth(name) + f"{coll_leaf(name)}   ({n})")
             li.setData(Qt.ItemDataRole.UserRole, name)
+            li.setToolTip(name)
             self.list.addItem(li)
             if name == cur:
                 self.list.setCurrentItem(li)
@@ -296,6 +321,12 @@ class CollectionsDialog(QDialog):
 
     def _new(self):
         name = self.browser.new_collection_dialog()
+        if name:
+            self.refresh(name)
+
+    def _new_sub(self):
+        parent = self.current()
+        name = self.browser.new_collection_dialog(parent) if parent else None
         if name:
             self.refresh(name)
 
@@ -578,8 +609,9 @@ class AssetView(QWidget):
         return [d for d in (li.data(Qt.ItemDataRole.UserRole) for li in self.list.selectedItems()) if isinstance(d, int)]
 
     # ------------------------------------------------------------ import
-    def import_paths(self, paths: list[str], tags=(), collection: str = "", report: bool = True) -> list[int]:
-        """Importuje pliki/foldery z oknem postępu. Zwraca id dodanych (lub już istniejących) assetów."""
+    def import_paths(self, paths: list[str], tags=(), collection="", report: bool = True) -> list[int]:
+        """Importuje pliki/foldery z oknem postępu. Zwraca id dodanych (lub już istniejących) assetów.
+        ``collection`` – nazwa albo funkcja ``(Path) -> nazwa`` (import folderu z podkolekcjami)."""
         supported = IMAGE_EXT | FONT_EXT | MEDIA_EXT
         files: list[Path] = []
         for p in paths:
@@ -599,7 +631,8 @@ class AssetView(QWidget):
             for f in files:
                 if not pr.step(tr("Importuję") + f": {f.name}"):
                     break
-                r = self.lib.import_file(str(f), tags=tags, collection=collection)
+                r = self.lib.import_file(str(f), tags=tags,
+                                         collection=collection(f) if callable(collection) else collection)
                 if r.aid is not None:
                     a = self.lib.get(r.aid)
                     if a and a.kind == "font":
@@ -675,26 +708,29 @@ class AssetView(QWidget):
             return
         dlg = SyncFolderDialog(d, self.lib.collections(), parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.import_folder(d, dlg.collection(), dlg.sync.isChecked(), dlg.recursive.isChecked())
+            self.import_folder(d, dlg.collection(), dlg.sync.isChecked(), dlg.recursive.isChecked(), dlg.nested_on())
 
-    def import_folder(self, path: str, collection: str = "", sync: bool = False, recursive: bool = True) -> list[int]:
+    def import_folder(self, path: str, collection: str = "", sync: bool = False, recursive: bool = True,
+                      nested: bool = True) -> list[int]:
         """Import folderu bez okien wyboru. ``sync`` – folder trafia na listę synchronizowanych; pliki, które się
-        jeszcze zapisują, pomijamy (dojdą przy synchronizacji)."""
+        jeszcze zapisują, pomijamy (dojdą przy synchronizacji). ``nested`` – podfoldery jako podkolekcje."""
         import time as _time
         from studio_hd.core import folder_sync as FS
         from studio_hd.core.assets_db import SyncedFolder
         from studio_hd.ui.folder_watch import watcher_of
+        collection = norm_collection(collection)
         if sync:
-            folder = self.lib.add_synced_folder(path, collection, recursive)
+            folder = self.lib.add_synced_folder(path, collection, recursive, nested)
         else:
-            folder = SyncedFolder(str(Path(path).resolve()), collection, recursive)
+            folder = SyncedFolder(str(Path(path).resolve()), collection, recursive, nested=nested)
         files, _dirs = FS.list_files(folder, {norm_path(self.lib.root)})
         if sync:
             now = _time.time()
             files = [f for f in files if now - f.stat().st_mtime >= FS.BUSY_S]
         ids: list[int] = []
         if files:
-            ids = self.import_paths([str(f) for f in files], collection=collection, report=not sync)
+            ids = self.import_paths([str(f) for f in files], collection=lambda f: FS.collection_for(folder, f),
+                                    report=not sync)
         elif not sync:
             QMessageBox.information(self, tr("Import do biblioteki"), tr("Brak obsługiwanych plików do importu."))
         if sync:
@@ -708,7 +744,7 @@ class AssetView(QWidget):
     def sync_collection(self, name: str) -> bool:
         """„Synchronizuj teraz” dla kolekcji folderu synchronizowanego."""
         from studio_hd.ui.folder_watch import watcher_of
-        path = self.lib.synced_collections().get(name)
+        path = collection_folder(self.lib.synced_collections(), name)
         w = watcher_of(self.lib)
         if not path or w is None:
             return False
@@ -731,13 +767,16 @@ class AssetView(QWidget):
         cur = self.current_collection()
         a = m.addAction(icon("plus"), tr("Nowa kolekcja…"), self.new_collection_dialog)
         set_tip(a, "Nowa kolekcja")
+        a = m.addAction(icon("folder_plus"), tr("Nowa podkolekcja w bieżącej…"), lambda: self.new_collection_dialog(cur))
+        set_tip(a, "Nowa podkolekcja")
+        a.setEnabled(bool(cur))
         a = m.addAction(icon("tag"), tr("Zmień nazwę bieżącej kolekcji…"), lambda: self.rename_collection_dialog(cur))
         set_tip(a, "Zmień nazwę kolekcji")
         a.setEnabled(bool(cur))
         a = m.addAction(icon("trash", "#ff6b6b"), tr("Usuń bieżącą kolekcję…"), lambda: self.delete_collection_dialog(cur))
         set_tip(a, "Usuń kolekcję")
         a.setEnabled(bool(cur))
-        if cur and cur in self.lib.synced_collections():
+        if cur and collection_folder(self.lib.synced_collections(), cur):
             a = m.addAction(icon("sync"), tr("Synchronizuj teraz"), lambda: self.sync_collection(cur))
             set_tip(a, "Synchronizuj teraz")
         m.addSeparator()
@@ -752,11 +791,19 @@ class AssetView(QWidget):
         self.refresh_collections()
         self.refresh()
 
-    def new_collection_dialog(self) -> str | None:
-        name, ok = QInputDialog.getText(self, tr("Nowa kolekcja"), tr("Nazwa kolekcji:"))
-        name = name.strip()
+    def new_collection_dialog(self, parent: str = "") -> str | None:
+        """Nowa kolekcja; ``parent`` – podkolekcja tej kolekcji. Ukośnik w nazwie też tworzy podkolekcję."""
+        if parent:
+            name, ok = QInputDialog.getText(self, tr("Nowa podkolekcja"),
+                                            tr("Nazwa podkolekcji w") + f" „{parent}”:")
+        else:
+            name, ok = QInputDialog.getText(self, tr("Nowa kolekcja"),
+                                            tr("Nazwa kolekcji (ukośnik / tworzy podkolekcję):"))
+        name = norm_collection(name)
         if not ok or not name:
             return None
+        if parent:
+            name = parent + COLL_SEP + name
         self.lib.create_collection(name)
         ids = self.selected_ids()
         if ids and QMessageBox.question(self, tr("Nowa kolekcja"),
@@ -770,19 +817,25 @@ class AssetView(QWidget):
     def rename_collection_dialog(self, name: str) -> str | None:
         if not name:
             return None
+        synced = self.lib.synced_collections()
+        if name not in synced and collection_folder(synced, name):
+            QMessageBox.information(self, tr("Zmień nazwę kolekcji"),
+                                    tr("Ta kolekcja odpowiada podfolderowi folderu synchronizowanego – zmień nazwę "
+                                       "tego podfolderu na dysku, a kolekcja zmieni się przy synchronizacji."))
+            return None
         new, ok = QInputDialog.getText(self, tr("Zmień nazwę kolekcji"), tr("Nowa nazwa:"), text=name)
-        new = new.strip()
+        new = norm_collection(new)
         if not ok or not new or new == name:
             return None
         if new in self.lib.collections() and QMessageBox.question(
                 self, tr("Zmień nazwę kolekcji"),
                 tr("Kolekcja o tej nazwie już istnieje. Połączyć obie kolekcje?")) != QMessageBox.StandardButton.Yes:
             return None
+        cur = self.current_collection()
         self.lib.rename_collection(name, new)
-        was_current = self.current_collection() == name
         self.refresh_collections()
-        if was_current:
-            self.select_collection(new)
+        if in_collection(cur, name):                  # bieżąca kolekcja albo jej podkolekcja
+            self.select_collection(new + cur[len(name):])
         self.refresh()
         return new
 
@@ -795,8 +848,10 @@ class AssetView(QWidget):
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle(tr("Usuń kolekcję"))
         box.setText(tr("Usunąć kolekcję") + f" „{name}”?")
+        subs = [c for c in self.lib.collections() if in_collection(c, name) and c != name]
         box.setInformativeText(
-            tr("Kolekcja zawiera assetów") + f": {len(ids)}.\n\n" +
+            tr("Kolekcja zawiera assetów") + f": {len(ids)}.\n" +
+            (tr("Razem z nią zostaną usunięte podkolekcje") + f": {len(subs)}.\n" if subs else "") + "\n" +
             tr("„Usuń tylko kolekcję” – assety zostaną w bibliotece bez kolekcji.") + "\n" +
             tr("„Usuń z assetami” – assety zostaną trwale usunięte z biblioteki (tego nie można cofnąć)."))
         only = box.addButton(tr("Usuń tylko kolekcję"), QMessageBox.ButtonRole.AcceptRole)
@@ -814,7 +869,7 @@ class AssetView(QWidget):
             self.lib.delete_collection(name)
         else:
             return False
-        if self.current_collection() == name:
+        if in_collection(self.current_collection(), name):
             self.select_collection("")
         self._after_delete()
         self.status.emit(tr("Usunięto kolekcję") + f": {name}")
@@ -1031,7 +1086,7 @@ class AssetBrowser(AssetView):
             self.kind.addItem(tr(label), k)
         self.kind.setToolTip(tr("Pokaż tylko wybrany typ assetów"))
         row2.addWidget(self.kind, 1)
-        self.coll = QComboBox()
+        self.coll = CollectionCombo()
         self.coll.setToolTip(tr("Pokaż tylko assety z wybranej kolekcji"))
         row2.addWidget(self.coll, 1)
         self.coll_btn = QToolButton()
@@ -1092,12 +1147,18 @@ class AssetBrowser(AssetView):
         self.coll.addItem(tr("Wszystkie kolekcje"), "")
         synced = self.lib.synced_collections()
         for c, n in self.lib.collection_counts().items():
-            if c in synced:                          # etap 22: kolekcja folderu synchronizowanego
-                self.coll.addItem(icon("sync"), f"{c} ({n})", c)
-                self.coll.setItemData(self.coll.count() - 1, tr("Folder synchronizowany") + f": {synced[c]}",
-                                      Qt.ItemDataRole.ToolTipRole)
+            label = "    " * coll_depth(c) + f"{coll_leaf(c)} ({n})"     # podkolekcje wcięte pod nadrzędną
+            folder = collection_folder(synced, c)
+            if folder:                               # etap 22: kolekcja folderu synchronizowanego (lub podfolderu)
+                self.coll.addItem(icon("sync"), label, c)
+                tip = c + "\n" + tr("Folder synchronizowany") + f": {folder}"
             else:
-                self.coll.addItem(f"{c} ({n})", c)
+                self.coll.addItem(label, c)
+                tip = c
+            i = self.coll.count() - 1
+            self.coll.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
+            if coll_depth(c):
+                self.coll.setItemData(i, f"{c} ({n})", FULL_LABEL_ROLE)
         idx = self.coll.findData(cur)
         self.coll.setCurrentIndex(max(0, idx))
         self.coll.blockSignals(False)

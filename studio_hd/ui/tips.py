@@ -197,6 +197,11 @@ TIPS: dict[str, str] = {
                                "skończy się ich zapis, a pliki usunięte z dysku znikają z biblioteki. Lista folderów: "
                                "Ustawienia → Biblioteka.",
     "Z podfolderami": "Razem z plikami z podfolderów. Wyłączone – tylko pliki leżące bezpośrednio w folderze.",
+    "Podfoldery jako podkolekcje": "Każdy podfolder staje się kolekcją zagnieżdżoną w kolekcji folderu, np. "
+                                   "„Nagrania/Minecraft/Odcinek 1”. Kolekcja nadrzędna pokazuje też pliki podkolekcji. "
+                                   "Wyłączone – wszystkie pliki w jednej kolekcji.",
+    "Nowa podkolekcja": "Tworzy kolekcję zagnieżdżoną w bieżącej kolekcji (zaznaczone assety możesz od razu do niej "
+                        "przenieść).",
     "Foldery synchronizowane": "Foldery pilnowane przez program – nowe pliki dochodzą do biblioteki same, usunięte z "
                                "dysku znikają. Dwuklik zmienia kolekcję i podfoldery.",
     "Dodaj folder synchronizowany": "Wybierz folder, którego pliki mają same trafiać do biblioteki.",
