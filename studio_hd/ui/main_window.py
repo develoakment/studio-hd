@@ -6,8 +6,9 @@ import json
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal, QObject
-from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QImage, QKeySequence, QUndoGroup
+from PySide6.QtCore import QMimeData, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal, QObject
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QGuiApplication, QImage, QKeySequence,
+                           QUndoGroup)
 from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow,
                                QMenu, QMenuBar, QMessageBox, QProgressDialog, QStackedWidget, QTabBar, QTabWidget,
                                QToolBar, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
@@ -38,6 +39,8 @@ from studio_hd.ui.asset_browser import AssetBrowser
 from studio_hd.ui.dialogs import (BatchToolsDialog, EmojiDialog, ExportDialog, FeedPreviewDialog, SaveElementDialog,
                                   StartDialog, VariantsDialog, render_emoji)
 from studio_hd.ui.settings_dialog import SettingsDialog, show_start_dialog
+from studio_hd.ui.update_dialog import UpdateChecker, UpdateDialog
+from studio_hd import update_check as U
 from studio_hd.ui.filters_panel import FiltersPanel
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
@@ -116,6 +119,11 @@ class MainWindow(QMainWindow):
         self.lib.folder_watcher = self.folder_sync
         self.folder_sync.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
         self._sync_started = False
+        self.updates = UpdateChecker(self)              # Pomoc → „Sprawdź aktualizacje…” i sprawdzanie po starcie
+        self.updates.found.connect(self._update_found)
+        self.updates.up_to_date.connect(self._update_none)
+        self.updates.failed.connect(self._update_failed)
+        self._update_dialog_shown = False
         self._autosave_timer = QTimer(self)
         self._autosave_timer.timeout.connect(self._autosave)
         self._apply_settings()
@@ -445,6 +453,7 @@ class MainWindow(QMainWindow):
         m.addAction(icon("film"), tr("Pierwsze kroki w Trybie Wideo"), lambda: self.show_shortcuts("start"))
         m.addAction(icon("folder_plus"), tr("Otwórz folder z logami"), self.open_logs_folder)
         m.addAction(icon("flag"), tr("Zgłoś problem…"), self.report_problem)
+        m.addAction(icon("refresh"), tr("Sprawdź aktualizacje…"), self.check_updates)
         m.addAction(self.a_about)
 
     def _build_toolbars(self):
@@ -1135,6 +1144,8 @@ class MainWindow(QMainWindow):
         if not self._sync_started:              # skan folderów synchronizowanych w tle, gdy okno już widać
             self._sync_started = True
             QTimer.singleShot(1500, self.folder_sync.start)
+            if U.auto_due(self.settings):           # raz na dobę, gdy okno już widać
+                QTimer.singleShot(5000, self, lambda: self.updates.check(manual=False))
 
     def closeEvent(self, e):
         if not self._confirm_discard():
@@ -2339,6 +2350,49 @@ class MainWindow(QMainWindow):
         elif cut:
             self.statusBar().showMessage(tr("Pełny raport skopiowano do schowka – możesz go wkleić w opis "
                                             "zgłoszenia."), 8000)
+
+    # ------------------------------------------------------------ aktualizacje
+    def check_updates(self):
+        """Pomoc → „Sprawdź aktualizacje…”: wynik zawsze w oknie (także „masz najnowszą wersję” i błąd)."""
+        self.statusBar().showMessage(tr("Sprawdzanie aktualizacji…"), 10000)
+        self.updates.check(manual=True)
+
+    def _update_found(self, rel, manual: bool):
+        if not manual:
+            U.mark_checked(self.settings)
+            if not U.should_notify(rel, self.settings, manual=False) or self._update_dialog_shown:
+                return
+            if QApplication.activeModalWidget() is not None:    # np. okno eksportu – zapytamy, gdy się zamknie
+                QTimer.singleShot(15000, self, lambda: self._update_found(rel, False))
+                return
+        self.statusBar().clearMessage()
+        self._update_dialog_shown = True
+        dlg = UpdateDialog(rel, self)
+        dlg.exec()
+        if dlg.choice == "skip":
+            U.skip_version(self.settings, rel.version)
+
+    def _update_none(self, rel, manual: bool):
+        if not manual:
+            U.mark_checked(self.settings)
+            return
+        self.statusBar().clearMessage()
+        QMessageBox.information(self, tr("Aktualizacje"), tr("Masz najnowszą wersję {app} ({v}).").format(
+            app=APP_NAME, v=__version__))
+
+    def _update_failed(self, err: str, manual: bool):
+        if not manual:                              # bez sieci przy starcie – spróbujemy przy następnym
+            return
+        self.statusBar().clearMessage()
+        box = QMessageBox(QMessageBox.Icon.Warning, tr("Aktualizacje"),
+                          tr("Nie udało się sprawdzić aktualizacji ({err}). Sprawdź połączenie z internetem "
+                             "albo zajrzyj na stronę wydań.").format(err=err), parent=self)
+        page = box.addButton(tr("Otwórz stronę wydań"), QMessageBox.ButtonRole.ActionRole)
+        set_tip(page, "Otwórz stronę wydań")
+        box.addButton(QMessageBox.StandardButton.Close)
+        box.exec()
+        if box.clickedButton() is page:
+            QDesktopServices.openUrl(QUrl(U.RELEASES_URL))
 
     def about(self):
         from studio_hd.ui.help_dialog import AboutDialog

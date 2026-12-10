@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QChe
                                QScrollArea, QSpinBox, QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
+from studio_hd import update_check as U
 from studio_hd.i18n import LANGUAGES, tr
 from studio_hd.ui import theme as T
 from studio_hd.ui.icons import icon
@@ -37,7 +38,13 @@ def _defaults() -> dict:
         "social/lang": "",                                  # język animacji CTA ("" = jak interfejs)
         **_rec_defaults(),                                  # etap 28: nagrywanie głosu
         **_stt_defaults(),                                  # etap 29: mowa i napisy
+        **_update_defaults(),                               # sprawdzanie aktualizacji
     }
+
+
+def _update_defaults() -> dict:
+    from studio_hd.update_check import DEFAULTS
+    return dict(DEFAULTS)
 
 
 def _stt_defaults() -> dict:
@@ -161,17 +168,25 @@ class GeneralPage(SettingsPage):
         f2.addRow(self.show_start)
         f2.addRow(_hint(tr("Wyłączone: program od razu otwiera nowy projekt w ostatnio używanym trybie (Grafika "
                            "albo Wideo). Gdy jest autozapis do odzyskania, okno powitalne pojawi się i tak.")))
-        self.watch(self.lang, self.autosave, self.show_start)
+        f3 = self.group(tr("Aktualizacje"))
+        self.auto_update = QCheckBox(tr("Sprawdzaj aktualizacje przy starcie (raz na dobę)"))
+        set_tip(self.auto_update, "Sprawdzaj aktualizacje przy starcie")
+        f3.addRow(self.auto_update)
+        f3.addRow(_hint(tr("Program pyta GitHub tylko o numer najnowszej wersji – nie wysyła żadnych danych o Tobie "
+                           "ani o projektach. Ręcznie: Pomoc → „Sprawdź aktualizacje…”.")))
+        self.watch(self.lang, self.autosave, self.show_start, self.auto_update)
 
     def load(self, s) -> None:
         _combo_set(self.lang, s.value("language", "pl"))
         self.autosave.setValue(int(s.value("autosave_min", 2)))
         self.show_start.setChecked(show_start_dialog(s))
+        self.auto_update.setChecked(_bool(s.value(U.KEY_AUTO, U.DEFAULTS[U.KEY_AUTO])))
 
     def save(self, s) -> None:
         s.setValue("language", self.lang.currentData())
         s.setValue("autosave_min", self.autosave.value())
         s.setValue("start/show_dialog", self.show_start.isChecked())
+        s.setValue(U.KEY_AUTO, self.auto_update.isChecked())
 
 
 # ---------------------------------------------------------------- Wygląd

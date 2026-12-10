@@ -2,6 +2,15 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.8 – (w przygotowaniu)
+
+- **Sprawdzanie aktualizacji**: raz na dobę, kilka sekund po starcie, program sprawdza w tle, czy na GitHubie jest
+  nowsza wersja. Jeśli jest – okno z numerem wersji, opisem zmian i przyciskami **Pobierz instalator** (pobieranie
+  w przeglądarce; instalator aktualizuje program w miejscu), **Strona wydania**, **Pomiń tę wersję** i **Później**.
+  Ręcznie: **Pomoc → Sprawdź aktualizacje…** (pokazuje też „Masz najnowszą wersję” albo powód błędu). Wyłączysz to
+  w **Ustawienia → Ogólne → Aktualizacje**. Program wysyła tylko zapytanie o numer wersji – żadnych danych o Tobie,
+  komputerze ani projektach; bez internetu nic się nie dzieje.
+
 ## 2.3.7 – 2026-12-09
 
 - **Kolekcje zagnieżdżone**: podfoldery importowanego albo synchronizowanego folderu stają się podkolekcjami –

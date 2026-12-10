@@ -18,6 +18,8 @@ os.environ.setdefault("STUDIOHD_NO_AUDIO", "1")
 # ocena sprzętu i automatyczne proxy nie startują same w testach (osobne testy je włączają)
 os.environ.setdefault("STUDIOHD_NO_HWCHECK", "1")
 os.environ.setdefault("STUDIOHD_NO_PROXY", "1")
+# testy nie pytają GitHuba o nową wersję (sprawdzanie aktualizacji ma własne testy z podstawionym zapytaniem)
+os.environ.setdefault("STUDIOHD_NO_UPDATE_CHECK", "1")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

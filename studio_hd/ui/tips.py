@@ -165,6 +165,17 @@ TIPS: dict[str, str] = {
     "Zgłoś problem": "Otwiera w przeglądarce formularz zgłoszeń na stronie Studio-HD wypełniony raportem: wersja "
                      "i system, a przy błędzie także kod, opis i końcówka logu – bez nazwy użytkownika, komputera "
                      "i ścieżki katalogu domowego. Przed wysłaniem zobaczysz całą treść; wysyłasz ją sam.",
+    # --- aktualizacje
+    "Sprawdź aktualizacje": "Pyta GitHub o numer najnowszej wersji Studio-HD. Gdy jest nowsza, pokazuje opis zmian i "
+                            "link do instalatora. Nie wysyła żadnych danych o Tobie ani o projektach.",
+    "Sprawdzaj aktualizacje przy starcie": "Raz na dobę, kilka sekund po uruchomieniu, program sprawdza w tle, czy jest"
+                                           " nowa wersja. Bez internetu nic się nie dzieje.",
+    "Pobierz instalator": "Otwiera w przeglądarce pobieranie instalatora nowej wersji. Uruchom go po pobraniu – "
+                          "zaktualizuje program, a projekty i ustawienia zostaną.",
+    "Pomiń tę wersję": "Nie przypomina o tej wersji przy starcie. Pomoc → „Sprawdź aktualizacje…” nadal ją pokaże.",
+    "Strona wydania": "Otwiera stronę wydania na GitHubie: pełny opis zmian, instalator i sumy kontrolne SHA-256.",
+    "Przypomnij później": "Zamyka okno – przypomnienie wróci przy kolejnym sprawdzeniu (najwcześniej za dobę).",
+    "Otwórz stronę wydań": "Otwiera w przeglądarce stronę z najnowszym wydaniem Studio-HD.",
     # --- okno błędu
     "Pokaż szczegóły": "Pokazuje pełny raport błędu: system, stos wywołań i ostatnie linie logu.",
     "Ukryj szczegóły": "Chowa pełny raport błędu.",
