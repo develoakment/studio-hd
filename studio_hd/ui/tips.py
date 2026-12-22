@@ -165,6 +165,17 @@ TIPS: dict[str, str] = {
     "Zgłoś problem": "Otwiera w przeglądarce formularz zgłoszeń na stronie Studio-HD wypełniony raportem: wersja "
                      "i system, a przy błędzie także kod, opis i końcówka logu – bez nazwy użytkownika, komputera "
                      "i ścieżki katalogu domowego. Przed wysłaniem zobaczysz całą treść; wysyłasz ją sam.",
+    # --- aktualizacje
+    "Sprawdź aktualizacje": "Pyta GitHub o numer najnowszej wersji Studio-HD. Gdy jest nowsza, pokazuje opis zmian i "
+                            "link do instalatora. Nie wysyła żadnych danych o Tobie ani o projektach.",
+    "Sprawdzaj aktualizacje przy starcie": "Raz na dobę, kilka sekund po uruchomieniu, program sprawdza w tle, czy jest"
+                                           " nowa wersja. Bez internetu nic się nie dzieje.",
+    "Pobierz instalator": "Otwiera w przeglądarce pobieranie instalatora nowej wersji. Uruchom go po pobraniu – "
+                          "zaktualizuje program, a projekty i ustawienia zostaną.",
+    "Pomiń tę wersję": "Nie przypomina o tej wersji przy starcie. Pomoc → „Sprawdź aktualizacje…” nadal ją pokaże.",
+    "Strona wydania": "Otwiera stronę wydania na GitHubie: pełny opis zmian, instalator i sumy kontrolne SHA-256.",
+    "Przypomnij później": "Zamyka okno – przypomnienie wróci przy kolejnym sprawdzeniu (najwcześniej za dobę).",
+    "Otwórz stronę wydań": "Otwiera w przeglądarce stronę z najnowszym wydaniem Studio-HD.",
     # --- okno błędu
     "Pokaż szczegóły": "Pokazuje pełny raport błędu: system, stos wywołań i ostatnie linie logu.",
     "Ukryj szczegóły": "Chowa pełny raport błędu.",
@@ -1046,4 +1057,30 @@ TIPS.update({
     "Własny pasek tytułu okna": "Ciemny, niższy pasek tytułu w kolorach motywu zamiast paska Windows. "
                                 "Przeciąganie, przyciąganie do krawędzi i układy Windows 11 działają jak zwykle. "
                                 "Zmiana po ponownym uruchomieniu programu.",
+})
+
+# miejsca bazowe animacji, domyślne Shortsy, layout bazowy grafik (Ustawienia)
+TIPS.update({
+    "Płótno miejsca bazowego": (
+        "Które miejsce ustawiasz: dla filmów poziomych 16:9 (także kwadratowych) czy pionowych 9:16."),
+    "Animacja miejsca bazowego": (
+        "Animacja, której miejsce i rozmiar ustawiasz – każda ma własne."),
+    "Środek w poziomie": (
+        "Położenie środka animacji od lewej krawędzi kadru (50 % = środek)."),
+    "Środek w pionie": (
+        "Położenie środka animacji od góry kadru (50 % = środek)."),
+    "Szerokość animacji": (
+        "Szerokość animacji jako część szerokości kadru; wysokość zmienia się proporcjonalnie."),
+    "Domyślne miejsce": (
+        "Przywraca wbudowane miejsce i rozmiar tej animacji na tym płótnie."),
+    "Wzorzec nazwy Shorta": (
+        "Nazwa nowego Shorta z highlightu, np. „{źródło} – {highlight}” albo „Short {nr} – {highlight}”."
+        " Pusta zmienna znika razem z separatorem."),
+    "Wybierz layout bazowy": (
+        "Otwiera galerię layoutów (wbudowane i Twoje) pasujących do tej orientacji."),
+    "Bez layoutu bazowego": (
+        "Nowe grafiki tej orientacji zaczynają się od pustej kartki."),
+    "Zacznij od layoutu bazowego": (
+        "Nowa grafika dostaje elementy i tło layoutu bazowego z Ustawień → Grafika, dopasowane do "
+        "wybranego formatu. Odznacz, aby zacząć od pustej kartki."),
 })

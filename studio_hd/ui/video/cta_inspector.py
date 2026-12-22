@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QLineEdit, QPushButt
 from studio_hd.i18n import tr
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.prop_form import Page, PropForm, hint, spin
-from studio_hd.ui.widgets import ColorButton
+from studio_hd.ui.widgets import ColorButton, link_hint
 from studio_hd.video import cta as C
 from studio_hd.video import edit as E
 from studio_hd.video.transform import clip_rect, is_element
@@ -128,6 +128,9 @@ class CtaTab(Page):
         f.row("", hint(tr("Awatar, nazwę kanału i @handle ustawisz raz w Ustawieniach → Social media (osobno dla "
                           "każdej platformy). Położenie i skalę zmienisz w zakładce Wideo albo uchwytami na "
                           "podglądzie, wejście i wyjście – w zakładce Animacja.")))
+        f.row("", link_hint(tr("Miejsce, w którym pojawiają się nowe takie animacje, ustawisz w {link}."),
+                            tr("Ustawienia → Social media → Miejsce bazowe"),
+                            lambda: self.ws.social_place_settings(self._spec().get("template"))))
         f.section(tr("Na tym komputerze"))
         self.b_save = QPushButton(tr("Zapisz jako domyślne"))
         set_tip(self.b_save, "Zapisz animację jako domyślną")

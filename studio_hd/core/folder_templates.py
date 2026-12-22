@@ -146,10 +146,11 @@ def delete_template(uid: str) -> None:
 
 
 # ---------------------------------------------------------------- wzory
-def render(pattern: str, values: dict, aliases: dict | None = None) -> str:
+def render(pattern: str, values: dict, aliases: dict | None = None, safe: bool = True) -> str:
     """Wzór → nazwa pliku/folderu. Nieznana zmienna zostaje jak jest; pusta wartość znika razem z separatorem przed
     nią (na początku – za nią): „Odcinek 013 – {tytuł}” bez tytułu → „Odcinek 013”. ``aliases`` – własne zmienne
-    (np. nazwy plików eksportu wideo) zamiast zmiennych szablonu folderów."""
+    (np. nazwy plików eksportu wideo) zamiast zmiennych szablonu folderów. ``safe=False`` – nazwa, która nie jest
+    plikiem (Short w projekcie): znaki typu „?” zostają."""
     aliases = _ALIASES if aliases is None else aliases
 
     def sub(m):
@@ -168,7 +169,9 @@ def render(pattern: str, values: dict, aliases: dict | None = None) -> str:
         else:
             out = re.sub(f"^[{seps}]*\uE000[{seps}]*", "", out, count=1)
     out = out.strip()
-    return safe_filename(out) if out else ""
+    if not out:
+        return ""
+    return safe_filename(out) if safe else out
 
 
 def format_number(n: int, digits: int) -> str:

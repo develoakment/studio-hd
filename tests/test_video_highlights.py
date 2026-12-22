@@ -431,7 +431,13 @@ def test_vertical_dialog_range_mode(qapp):
     from tests.test_ui import _all_buttons_without_tip
     one = [{"uid": "a", "name": "Boss", "start": 10.0, "end": 85.0}]
     dlg = VerticalDialog("Odcinek", ["YouTube klasyk"], ranges=one, duration_s=120)
-    assert dlg.top_from_name.isChecked() and not dlg.top.isEnabled() and dlg.name.text() == "Boss"
+    assert dlg.template.currentData() == "titles" and dlg.name.text() == "Boss"
+    assert not dlg.top_from_name.isChecked() and dlg.top.isEnabled() and dlg.top.text() == "TYTUŁ"
+    dlg.top.setText("Mój napis")
+    dlg.top_from_name.setChecked(True)
+    assert dlg.top.text() == "Boss" and not dlg.top.isEnabled()
+    dlg.top_from_name.setChecked(False)
+    assert dlg.top.text() == "Mój napis" and dlg.top.isEnabled()
     assert dlg.span() == (10.0, 85.0) and "60" in dlg.range_len.text()          # ostrzeżenie > 60 s
     dlg.range_end.setValue(40)
     assert "60" not in dlg.range_len.text()
@@ -440,7 +446,9 @@ def test_vertical_dialog_range_mode(qapp):
     # kilka highlightów: „Utwórz” = jeden sklejony Short (nazwa „H1 + H2” w kolejności na osi, łączna długość)
     rs = one + [{"uid": "b", "name": "Klucz", "start": 1, "end": 2}]
     dlg = VerticalDialog("Odcinek", ["YouTube klasyk"], ranges=rs, duration_s=120)
-    assert dlg.joined and dlg.name.text() == "Klucz + Boss" and dlg.top.text() == "Klucz + Boss"
+    assert dlg.joined and dlg.name.text() == "Klucz + Boss" and dlg.top.text() == "TYTUŁ"
+    dlg.top_from_name.setChecked(True)
+    assert dlg.top.text() == "Klucz + Boss"
     assert "76,0" in dlg.range_len.text() and "60" in dlg.range_len.text()
     assert not _all_buttons_without_tip(dlg)
     dlg.name.setText("Najlepsze")

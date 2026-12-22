@@ -2,6 +2,26 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.8 – 2026-12-22
+
+- **Miejsce bazowe animacji Social**: w **Ustawienia → Social media** na przykładowym kadrze ustawisz, gdzie i w jakim
+  rozmiarze pojawia się każda animacja – osobno dla filmu 16:9 i pionowego Shorta 9:16 (z zaznaczonymi obszarami, które
+  zasłania aplikacja). Miejsca używa zakładka Social i „Co X minut…”; w obu, i we Właściwościach animacji, jest
+  odnośnik do tego ustawienia.
+- **Domyślne Shortsy**: **Ustawienia → Tryb Wideo → Shortsy** – szablon bazowy, napisy, styl, tło i wzór nazwy Shorta
+  (`{highlight}`, `{nr}`, `{źródło}`, `{projekt}`). „Napis u góry = nazwa highlightu” jest teraz domyślnie odznaczone.
+- **Layout bazowy grafik**: **Ustawienia → Grafika** – layout, od którego zaczyna się nowa grafika, osobno dla formatów
+  poziomych, pionowych i kwadratowych. Przy tworzeniu grafiki można go wyłączyć.
+- **Sprawdzanie aktualizacji**: raz na dobę, kilka sekund po starcie, program sprawdza w tle, czy na GitHubie jest
+  nowsza wersja. Jeśli jest – okno z numerem wersji, opisem zmian i przyciskami **Pobierz instalator** (pobieranie
+  w przeglądarce; instalator aktualizuje program w miejscu), **Strona wydania**, **Pomiń tę wersję** i **Później**.
+  Ręcznie: **Pomoc → Sprawdź aktualizacje…** (pokazuje też „Masz najnowszą wersję” albo powód błędu). Wyłączysz to
+  w **Ustawienia → Ogólne → Aktualizacje**. Program wysyła tylko zapytanie o numer wersji – żadnych danych o Tobie,
+  komputerze ani projektach; bez internetu nic się nie dzieje.
+
+- **Szybsza biblioteka**: miniatury wczytują się w tle i tylko dla widocznych kafelków, więc wyszukiwanie z tysiącami
+  wyników nie zacina programu; pamięć zajmowana przez miniatury ma limit.
+
 ## 2.3.7 – 2026-12-09
 
 - **Kolekcje zagnieżdżone**: podfoldery importowanego albo synchronizowanego folderu stają się podkolekcjami –

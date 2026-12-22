@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QPushButton, QVBoxLayout)
 
 from studio_hd.i18n import tr
 from studio_hd.ui.tips import set_tip
+from studio_hd.ui.widgets import link_hint
 from studio_hd.video import cta as C
 from studio_hd.video import cta_schedule as CS
 
@@ -41,6 +42,8 @@ def _spin(lo: float, hi: float, step: float, dec: int, suffix: str) -> QDoubleSp
 
 class SocialScheduleDialog(QDialog):
     """``result_action``: "apply" (Wstaw), "remove" (Usuń rozłożone) albo None; wzór – ``pattern()``."""
+
+    place_requested = Signal()               # odnośnik do miejsc bazowych w Ustawieniach
 
     def __init__(self, pattern: dict | None, end_s: float, existing: int = 0, parent=None):
         super().__init__(parent)
@@ -94,6 +97,10 @@ class SocialScheduleDialog(QDialog):
         for w in (self.every, self.first, self.end_gap):
             w.valueChanged.connect(lambda _v: self._update())
         lay.addLayout(form)
+        self.place_info = link_hint(tr("Animacje pojawią się w swoich miejscach bazowych – osobnych dla filmu 16:9 "
+                                       "i Shorta 9:16. Ustawisz je w {link}."),
+                                    tr("Ustawienia → Social media → Miejsce bazowe"), self.place_requested.emit)
+        lay.addWidget(self.place_info)
         self.preview = QLabel()
         self.preview.setWordWrap(True)
         self.preview.setObjectName("Dim")

@@ -558,22 +558,41 @@ class AssetLibrary:
     def _make_thumb(self, aid: int, img: Image.Image) -> None:
         t = img.convert("RGBA")
         t.thumbnail((256, 256), Image.Resampling.LANCZOS)
-        t.save(self.thumbs / f"{aid}.png", "PNG")
+        # przez plik tymczasowy: miniaturę mogą naraz liczyć dwa wątki tła (dwa widoki biblioteki), a trzeci
+        # nie może wczytać pliku zapisanego do połowy
+        dst = self.thumbs / f"{aid}.png"
+        tmp = self.thumbs / f"{aid}.{os.getpid()}.{time.perf_counter_ns()}.tmp"
+        try:
+            t.save(tmp, "PNG")
+            os.replace(tmp, dst)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def thumb_path(self, aid: int) -> str | None:
         p = self.thumbs / f"{aid}.png"
         if p.exists():
             return str(p)
-        a = self.get(aid)
-        if a and a.path and Path(a.path).suffix.lower() in IMAGE_EXT and Path(a.path).exists():
+        return self.thumb_file(self.get(aid))
+
+    def thumb_file(self, a: Asset | None) -> str | None:
+        """Ścieżka miniatury assetu – brakującą tworzy z pliku (obraz, klatka wideo). Nie używa bazy danych,
+        więc można ją wołać w wątku tła (kafelki biblioteki liczą miniatury poza wątkiem GUI)."""
+        if a is None:
+            return None
+        p = self.thumbs / f"{a.id}.png"
+        if p.exists():
+            return str(p)
+        if a.path and Path(a.path).suffix.lower() in IMAGE_EXT and Path(a.path).exists():
             try:
-                self._make_thumb(aid, Image.open(a.path))
+                with Image.open(a.path) as im:
+                    self._make_thumb(a.id, im)
                 return str(p)
             except Exception:
                 return None
-        if a and a.is_media and a.signature and not a.missing:
+        if a.is_media and a.signature and not a.missing:
             try:
-                self._make_thumb(aid, Image.open(MediaCache(a.signature).poster(a.path)))
+                with Image.open(MediaCache(a.signature).poster(a.path)) as im:
+                    self._make_thumb(a.id, im)
                 return str(p)
             except Exception:  # noqa: BLE001
                 return None

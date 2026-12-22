@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QTabWidget, QVBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QTabWidget, QVBoxLayout,
                                QWidget)
 
-from studio_hd.core.formats import FORMATS
+from studio_hd.core.base_layout import base_layout
+from studio_hd.core.formats import FORMATS, get_format
 from studio_hd.i18n import tr
 from studio_hd.ui.dialogs import FormatPicker, VariantsList
 from studio_hd.ui.icons import icon
@@ -36,7 +37,7 @@ def format_name(key: str, w: int, h: int) -> str:
 class NewArtboardDialog(QDialog):
     """Wybór sposobu dodania artboardu. Wynik – ``choice()``:
 
-    ``("blank", fmt_key, w, h, name, bg)`` / ``("variants", keys)`` / ``("duplicate", name)`` / ``("layout", layout)``.
+    ``("blank", fmt_key, w, h, name, bg[, True])`` (True = od layoutu bazowego) / ``("variants", keys)`` / ``("duplicate", name)`` / ``("layout", layout)``.
     """
 
     LABELS = {"blank": "Utwórz", "variants": "Generuj", "duplicate": "Duplikuj", "layout": "Utwórz z layoutu"}
@@ -85,6 +86,12 @@ class NewArtboardDialog(QDialog):
         self.bg = ColorButton("#ffffff")
         set_tip(self.bg, "Kolor tła nowej grafiki")
         form.addRow(tr("Tło"), self.bg)
+        self.use_base = QCheckBox()                      # widoczne, gdy ta orientacja ma layout bazowy
+        self.use_base.setChecked(True)
+        set_tip(self.use_base, "Zacznij od layoutu bazowego")
+        self.use_base.toggled.connect(lambda _on: self._base_state())
+        form.addRow(self.use_base)
+        self._base = None
         lay.addLayout(form)
         self.formats = FormatPicker(selectable=True)
         self.formats.selection_changed.connect(self._format_selected)
@@ -96,7 +103,19 @@ class NewArtboardDialog(QDialog):
             self.formats.select(sc.format_key if sc.format_key in FORMATS else "custom", sc.aw, sc.ah)
         else:
             self.formats.select("yt_thumb")
+        self._base_state()
         return page
+
+    def _base_state(self) -> None:
+        """Layout bazowy orientacji wybranego formatu; jego tło zastępuje pole „Tło”."""
+        self._base = base_layout(self.settings, get_format(*self.formats.value()).orientation)
+        self.use_base.setVisible(self._base is not None)
+        if self._base is not None:
+            self.use_base.setText(tr("Zacznij od layoutu bazowego: {name}").format(name=tr(self._base["name"])))
+        self.bg.setEnabled(not self.with_base())
+
+    def with_base(self) -> bool:
+        return self._base is not None and self.use_base.isChecked()
 
     def _variants_page(self) -> QWidget:
         page = QWidget()
@@ -146,6 +165,7 @@ class NewArtboardDialog(QDialog):
         self._update_ok()
 
     def _format_selected(self, key: str) -> None:
+        self._base_state()
         # nazwa podąża za formatem, dopóki użytkownik jej nie wpisał
         if self.name.text() and self.name.text() != self._auto_name:
             return
@@ -186,7 +206,8 @@ class NewArtboardDialog(QDialog):
             lt = self._picked_layout or self.gallery.current_layout()
             return ("layout", lt)
         key, w, h = self.formats.value()
-        return ("blank", key, w, h, self.name.text().strip(), self.bg.color())
+        blank = ("blank", key, w, h, self.name.text().strip(), self.bg.color())
+        return (*blank, True) if self.with_base() else blank
 
     def accept(self) -> None:
         if self.settings is not None:

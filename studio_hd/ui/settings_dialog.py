@@ -5,7 +5,7 @@ Nowe ustawienie dopisuje się w jednym miejscu: pole na właściwej stronie (``l
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QChe
                                QScrollArea, QSpinBox, QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
+from studio_hd import update_check as U
 from studio_hd.i18n import LANGUAGES, tr
 from studio_hd.ui import theme as T
 from studio_hd.ui.icons import icon
@@ -34,10 +35,18 @@ def _defaults() -> dict:
         "video/proxy_mode": None, "video/proxy_cache_gb": None,     # None = wartość domyślna z proxy_jobs
         **{f"social/{p}/{k}": "" for p in ("default", *_social_platforms())     # profil do animacji CTA
            for k in ("name", "handle", "count", "avatar")},
+        # miejsca bazowe animacji (social/place/…), domyślne wartości Shortsów (shorts/…) i layouty bazowe
+        # (graphics/base_layout/…) nie mają tu wpisów: brak klucza = wartość domyślna
         "social/lang": "",                                  # język animacji CTA ("" = jak interfejs)
         **_rec_defaults(),                                  # etap 28: nagrywanie głosu
         **_stt_defaults(),                                  # etap 29: mowa i napisy
+        **_update_defaults(),                               # sprawdzanie aktualizacji
     }
+
+
+def _update_defaults() -> dict:
+    from studio_hd.update_check import DEFAULTS
+    return dict(DEFAULTS)
 
 
 def _stt_defaults() -> dict:
@@ -127,6 +136,9 @@ class SettingsPage(QWidget):
     def save(self, s) -> None:
         pass
 
+    def focus_on(self, focus) -> None:
+        """Odnośnik z innego okna: pokaż na stronie konkretne ustawienie (``SettingsDialog.show_page``)."""
+
 
 def _hint(text: str) -> QLabel:
     lab = QLabel(text)
@@ -161,17 +173,25 @@ class GeneralPage(SettingsPage):
         f2.addRow(self.show_start)
         f2.addRow(_hint(tr("Wyłączone: program od razu otwiera nowy projekt w ostatnio używanym trybie (Grafika "
                            "albo Wideo). Gdy jest autozapis do odzyskania, okno powitalne pojawi się i tak.")))
-        self.watch(self.lang, self.autosave, self.show_start)
+        f3 = self.group(tr("Aktualizacje"))
+        self.auto_update = QCheckBox(tr("Sprawdzaj aktualizacje przy starcie (raz na dobę)"))
+        set_tip(self.auto_update, "Sprawdzaj aktualizacje przy starcie")
+        f3.addRow(self.auto_update)
+        f3.addRow(_hint(tr("Program pyta GitHub tylko o numer najnowszej wersji – nie wysyła żadnych danych o Tobie "
+                           "ani o projektach. Ręcznie: Pomoc → „Sprawdź aktualizacje…”.")))
+        self.watch(self.lang, self.autosave, self.show_start, self.auto_update)
 
     def load(self, s) -> None:
         _combo_set(self.lang, s.value("language", "pl"))
         self.autosave.setValue(int(s.value("autosave_min", 2)))
         self.show_start.setChecked(show_start_dialog(s))
+        self.auto_update.setChecked(_bool(s.value(U.KEY_AUTO, U.DEFAULTS[U.KEY_AUTO])))
 
     def save(self, s) -> None:
         s.setValue("language", self.lang.currentData())
         s.setValue("autosave_min", self.autosave.value())
         s.setValue("start/show_dialog", self.show_start.isChecked())
+        s.setValue(U.KEY_AUTO, self.auto_update.isChecked())
 
 
 # ---------------------------------------------------------------- Wygląd
@@ -401,12 +421,32 @@ class GraphicsPage(SettingsPage):
         set_tip(self.rulers, "Pokaż linijki")
         f.addRow(self.rulers)
         self.watch(self.snap, self.rulers)
+        from studio_hd.core.base_layout import ORIENTATIONS
+        from studio_hd.ui.base_layout_field import BaseLayoutField
+        f2 = self.group(tr("Layout bazowy nowych grafik"))
+        f2.addRow(_hint(tr("Nowa grafika zaczyna się od tego layoutu zamiast pustej kartki – osobno dla formatów "
+                           "poziomych, pionowych i kwadratowych. Przy tworzeniu grafiki możesz go wyłączyć, a później "
+                           "zmienić w zakładce Layouty.")))
+        self.base: dict[str, BaseLayoutField] = {}
+        for k, label in ORIENTATIONS.items():
+            self.base[k] = BaseLayoutField(k)
+            self.base[k].changed.connect(self.changed.emit)
+            f2.addRow(tr(label), self.base[k])
 
     def load(self, s) -> None:
+        from studio_hd.core.base_layout import key
         self.snap.setChecked(_bool(s.value("snap", True)))
         self.rulers.setChecked(_bool(s.value("rulers", True)))
+        for k, field in self.base.items():
+            field.set_value(str(s.value(key(k), "") or ""))
 
     def save(self, s) -> None:
+        from studio_hd.core.base_layout import key
+        for k, field in self.base.items():
+            if field.value:
+                s.setValue(key(k), field.value)
+            else:
+                s.remove(key(k))
         s.setValue("snap", self.snap.isChecked())
         s.setValue("rulers", self.rulers.isChecked())
 
@@ -477,6 +517,7 @@ class VideoPage(SettingsPage):
         self.script_dur.setSuffix(" s")
         set_tip(self.script_dur, "Długość napisu scenariusza")
         fa.addRow(tr("Długość napisu scenariusza"), self.script_dur)
+        self._build_shorts()
         f2 = self.group(tr("Eksport"))
         self.normalize = QCheckBox(tr("Normalizuj głośność (−14 LUFS)"))
         set_tip(self.normalize, "Normalizuj głośność (−14 LUFS)")
@@ -541,7 +582,89 @@ class VideoPage(SettingsPage):
         if d:
             self.rec_dir.setText(d)
 
+    def _build_shorts(self) -> None:
+        """Domyślne wartości okna „Szablon pionowy” (cały film i Short z highlightu)."""
+        from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
+        from studio_hd.video import shorts_defaults as SDF
+        from studio_hd.video.layouts import TEMPLATES
+        f = self.group(tr("Shortsy (szablon pionowy)"))
+        self.shorts_box = f.parentWidget()
+        self.sh_template = QComboBox()
+        for k, label in TEMPLATES.items():
+            self.sh_template.addItem(tr(label), k)
+        set_tip(self.sh_template, "Szablon pionowy")
+        f.addRow(tr("Szablon bazowy"), self.sh_template)
+        self.sh_top_from_name = QCheckBox(tr("Napis u góry = nazwa highlightu"))
+        set_tip(self.sh_top_from_name, "Napis u góry = nazwa highlightu")
+        f.addRow(self.sh_top_from_name)
+        self.sh_top = QLineEdit()
+        set_tip(self.sh_top, "Napis u góry")
+        f.addRow(tr("Napis u góry"), self.sh_top)
+        self.sh_bottom = QLineEdit()
+        set_tip(self.sh_bottom, "Napis na dole")
+        f.addRow(tr("Napis na dole"), self.sh_bottom)
+        self.sh_style = QComboBox()
+        for name in BUILTIN_TEXT_STYLES:
+            self.sh_style.addItem(name, name)
+        set_tip(self.sh_style, "Styl napisów")
+        f.addRow(tr("Styl napisów"), self.sh_style)
+        self.sh_blur = QCheckBox(tr("Rozmyte tło zamiast czarnych pasów"))
+        set_tip(self.sh_blur, "Rozmyte tło zamiast czarnych pasów")
+        f.addRow(self.sh_blur)
+        self.sh_share = QSpinBox()
+        self.sh_share.setRange(20, 60)
+        self.sh_share.setSuffix(" %")
+        set_tip(self.sh_share, "Wysokość kamerki")
+        f.addRow(tr("Kamerka – wysokość"), self.sh_share)
+        self.sh_name = QLineEdit()
+        self.sh_name.setPlaceholderText(SDF.NAME_PATTERN)
+        set_tip(self.sh_name, "Wzorzec nazwy Shorta")
+        f.addRow(tr("Nazwa Shorta"), self.sh_name)
+        self.sh_example = QLabel()
+        self.sh_example.setObjectName("Dim")
+        f.addRow("", self.sh_example)
+        self.sh_name.textChanged.connect(self._short_example)
+        self._short_example()
+        f.addRow(_hint(tr("Od tych wartości zaczyna okno „Szablon pionowy” – przy każdym Shorcie możesz je zmienić. "
+                          "Nazwa Shorta z highlightu: {highlight} – nazwa highlightu, {nr} – jego numer w filmie, "
+                          "{źródło} – sekwencja źródłowa, {projekt} – nazwa projektu.")))
+        self.watch(self.sh_template, self.sh_top_from_name, self.sh_top, self.sh_bottom, self.sh_style, self.sh_blur,
+                   self.sh_share, self.sh_name)
+
+    def _short_example(self, *_a) -> None:
+        from studio_hd.video.shorts_defaults import short_name
+        self.sh_example.setText(tr("np. {name}").format(
+            name=short_name(self.sh_name.text(), "Boss", tr("Odcinek 12"), tr("Moja gra"), 3)))
+
+    def _load_shorts(self, s) -> None:
+        from studio_hd.video import shorts_defaults as SDF
+        d = SDF.load(s)
+        _combo_set(self.sh_template, d["template"])
+        self.sh_top_from_name.setChecked(d["top_from_name"])
+        self.sh_top.setText(d["top_text"])
+        self.sh_bottom.setText(d["bottom_text"])
+        _combo_set(self.sh_style, d["style"])
+        self.sh_blur.setChecked(d["blur_bg"])
+        self.sh_share.setValue(d["facecam_share"])
+        self.sh_name.setText(d["name_pattern"])
+
+    def _save_shorts(self, s) -> None:
+        from studio_hd.video import shorts_defaults as SDF
+        SDF.save(s, {"template": self.sh_template.currentData(), "top_from_name": self.sh_top_from_name.isChecked(),
+                     "top_text": self.sh_top.text().strip(), "bottom_text": self.sh_bottom.text().strip(),
+                     "style": self.sh_style.currentData(), "blur_bg": self.sh_blur.isChecked(),
+                     "facecam_share": self.sh_share.value(),
+                     "name_pattern": self.sh_name.text().strip() or SDF.NAME_PATTERN})
+
+    def focus_on(self, focus) -> None:
+        if focus != "shorts":
+            return
+        area = self.dlg.stack.currentWidget()
+        # po ułożeniu strony (okno mogło się jeszcze nie pokazać)
+        QTimer.singleShot(0, self, lambda: area.verticalScrollBar().setValue(self.shorts_box.y()))
+
     def load(self, s) -> None:
+        self._load_shorts(s)
         from studio_hd.ui.video.keymap import DEFAULT_SCHEME
         from studio_hd.ui.video.visuals import wave_scale, wave_style
         _combo_set(self.scheme, str(s.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME))
@@ -577,6 +700,7 @@ class VideoPage(SettingsPage):
         self.rec_tip.setChecked(rec_opt(s, "video/rec_tip"))
 
     def save(self, s) -> None:
+        self._save_shorts(s)
         s.setValue("video/keymap", self.scheme.currentData())
         s.setValue("video/trans_dur", round(self.trans_dur.value(), 1))
         s.setValue("video/wave_style", self.wave_style.currentData())
@@ -1373,7 +1497,16 @@ class SocialPage(SettingsPage):
 
     def build(self) -> None:
         from studio_hd.video import cta as C
+        from studio_hd.ui.social_place import PlaceEditor
         from studio_hd.video.cta import PLATFORMS
+        f = self.group(tr("Miejsce bazowe animacji"))
+        f.addRow(_hint(tr("Tu pojawia się każda nowa animacja – wstawiona z zakładki Social i rozłożona co X minut. "
+                          "Film 16:9 i pionowy Short 9:16 mają osobne miejsca. Przeciągnij animację na przykładowym "
+                          "kadrze, a rozmiar zmień narożnikiem. Wstawione animacje się nie przesuwają – rozłożone co "
+                          "X minut przeniesiesz przyciskiem „Zastąp” w oknie „Co X minut…”.")))
+        self.place = PlaceEditor(self.dlg.settings)
+        self.place.changed.connect(self.changed.emit)
+        f.addRow(self.place)
         self._lay.addWidget(_hint(tr("Awatar, nazwa kanału i @handle trafiają do animacji z zakładki Social w Trybie "
                                      "Wideo (karta kanału, awatar z plusem, komentarz). Puste pole platformy bierze "
                                      "wartość z profilu wspólnego. Zmiana dotyczy nowo wstawianych animacji – "
@@ -1435,6 +1568,7 @@ class SocialPage(SettingsPage):
 
     def load(self, s) -> None:
         from studio_hd.video import cta as C
+        self.place.load(s)
         for plat, row in self.rows.items():
             for k in self.FIELDS:
                 row[k].setText(str(s.value(f"social/{plat}/{k}", "") or ""))
@@ -1455,6 +1589,7 @@ class SocialPage(SettingsPage):
 
     def save(self, s) -> None:
         from studio_hd.video import cta as C
+        self.place.save(s)
         for plat, row in self.rows.items():
             for k in self.FIELDS:
                 s.setValue(f"social/{plat}/{k}", row[k].text().strip())
@@ -1472,6 +1607,10 @@ class SocialPage(SettingsPage):
             C.clear_all_presets(s)
             self._clear, self._n_presets = False, 0
             self._presets_label()
+
+    def focus_on(self, focus) -> None:
+        """``focus`` = (płótno, szablon) – miejsce bazowe tej animacji (grupa jest na górze strony)."""
+        self.place.select(*focus)
 
     # ------------------------------------------------------------ wersje językowe
     def _keep_shown(self) -> None:
@@ -1891,8 +2030,11 @@ class SettingsDialog(QDialog):
         if it is not None:
             self.settings.setValue("settings/page", it.data(Qt.ItemDataRole.UserRole))
 
-    def show_page(self, key: str) -> None:
+    def show_page(self, key: str, focus=None) -> None:
+        """Strona ``key``; ``focus`` – konkretne ustawienie na niej (``SettingsPage.focus_on``)."""
         self.nav.setCurrentRow([k for k, *_ in PAGES].index(key))
+        if focus is not None:
+            self.pages[key].focus_on(focus)
 
     def load(self, s) -> None:
         for page in self.pages.values():

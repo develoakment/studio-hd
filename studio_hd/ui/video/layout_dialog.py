@@ -9,7 +9,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 from studio_hd.i18n import tr
 from studio_hd.ui.theme import set_role
 from studio_hd.ui.tips import set_tip
-from studio_hd.video.layouts import DEFAULT_FACECAM, FACECAM_SHARE, TEMPLATES, TITLE_STYLE
+from studio_hd.ui.widgets import link_hint
+from studio_hd.video import shorts_defaults as SDF
+from studio_hd.video.layouts import DEFAULT_FACECAM, TEMPLATES
 
 ACCENT = QColor("#7c5cff")
 
@@ -129,18 +131,25 @@ class VerticalDialog(QDialog):
     ``ranges`` (etap 8): highlighty [{"uid", "name", "start", "end"}] w sekundach. Jeden – zakres do poprawienia
     w polach „Zakres”. Kilka – „Utwórz” skleja je w **jednego** Shorta (kolejność na osi, ``joined``), a przycisk
     „Osobny Short z każdego” robi Shorta z każdego (``all_selected``).
+
+    ``defaults`` – wartości początkowe z Ustawień (``shorts_defaults.load``), ``project`` – nazwa projektu do wzoru
+    nazwy Shorta; ``ranges`` mogą mieć ``"nr"`` – numer highlightu w filmie.
     """
 
     facecam_requested = Signal()
+    settings_requested = Signal()            # odnośnik „Ustawienia → Tryb Wideo”
 
     def __init__(self, source_name: str, styles: list[str], parent=None, has_facecam: bool = False,
-                 ranges: list[dict] | None = None, duration_s: float = 0.0, warn_s: float = 60.0):
+                 ranges: list[dict] | None = None, duration_s: float = 0.0, warn_s: float = 60.0,
+                 defaults: dict | None = None, project: str = ""):
         super().__init__(parent)
         self.setWindowTitle(tr("Szablon pionowy (Shorts)"))
         self.ranges = list(ranges or [])
         self.all_selected = False            # „Osobny Short z każdego”
         self.joined = len(self.ranges) > 1   # kilka highlightów – domyślnie jeden sklejony Short
         self.warn_s = warn_s
+        self.source_name, self.project_name = source_name, project
+        self.defaults = dict(defaults or SDF.defaults())
         form = QFormLayout(self)
         if self.ranges:
             r0 = self.ranges[0]
@@ -156,7 +165,6 @@ class VerticalDialog(QDialog):
         self.share = QSpinBox()
         self.share.setRange(20, 60)
         self.share.setSuffix(" %")
-        self.share.setValue(int(FACECAM_SHARE * 100))
         set_tip(self.share, "Wysokość kamerki")
         form.addRow(tr("Kamerka – wysokość"), self.share)
         self.b_cam = QPushButton(tr("Zaznacz kamerkę w nagraniu…"))
@@ -165,25 +173,24 @@ class VerticalDialog(QDialog):
         self.cam_state = QLabel()
         self.set_facecam_state(has_facecam)
         form.addRow(self.b_cam, self.cam_state)
-        self.top = QLineEdit(tr("TYTUŁ"))
+        self.top = QLineEdit()
         set_tip(self.top, "Napis u góry")
-        self.bottom = QLineEdit(tr("Subskrybuj!"))
+        self.bottom = QLineEdit()
         set_tip(self.bottom, "Napis na dole")
         self.style = QComboBox()
         for s in styles:
             self.style.addItem(s)
-        self.style.setCurrentIndex(max(0, self.style.findText(TITLE_STYLE)))
         set_tip(self.style, "Styl napisów")
         form.addRow(tr("Napis u góry"), self.top)
         form.addRow(tr("Napis na dole"), self.bottom)
         form.addRow(tr("Styl napisów"), self.style)
         self.blur_bg = QCheckBox(tr("Rozmyte tło zamiast czarnych pasów"))
-        self.blur_bg.setChecked(True)
         set_tip(self.blur_bg, "Rozmyte tło zamiast czarnych pasów")
         form.addRow(self.blur_bg)
         self.top_from_name = QCheckBox(tr("Napis u góry = nazwa highlightu"))
         set_tip(self.top_from_name, "Napis u góry = nazwa highlightu")
-        self.top_from_name.toggled.connect(lambda on: self.top.setEnabled(not on))
+        self._own_top = ""                   # własny napis u góry – wraca po odznaczeniu pola
+        self.top_from_name.toggled.connect(self._top_mode)
         self.range_start = QDoubleSpinBox()
         self.range_end = QDoubleSpinBox()
         for sp, key in ((self.range_start, "Początek zakresu Shorta"), (self.range_end, "Koniec zakresu Shorta")):
@@ -196,14 +203,10 @@ class VerticalDialog(QDialog):
         self.range_len = QLabel()
         if self.joined:
             form.addRow(self.top_from_name)
-            self.top_from_name.setChecked(True)
-            self.top.setText(self.default_joined_name())
             form.addRow(tr("Długość"), self.range_len)
             self._joined_info()
         elif self.ranges:
             form.addRow(self.top_from_name)
-            self.top_from_name.setChecked(True)
-            self.top.setText(self.ranges[0]["name"])
             self.range_start.setValue(self.ranges[0]["start"])
             self.range_end.setValue(self.ranges[0]["end"])
             row = QHBoxLayout()
@@ -213,9 +216,10 @@ class VerticalDialog(QDialog):
             row.addWidget(self.range_len, 1)
             form.addRow(tr("Zakres"), row)
             self._range_info()
-        self.name = QLineEdit(self.default_joined_name() if self.joined else self.ranges[0]["name"] if self.ranges else
-                              tr("{name} – Shorts").format(name=source_name))
+        self.name = QLineEdit()
         form.addRow(tr("Nazwa"), self.name)
+        form.addRow(link_hint(tr("Szablon bazowy, napisy i wzór nazwy Shorta ustawisz w {link}."),
+                              tr("Ustawienia → Tryb Wideo → Shortsy"), self.settings_requested.emit))
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Utwórz"))
         bb.accepted.connect(self.accept)
@@ -229,7 +233,44 @@ class VerticalDialog(QDialog):
         form.addRow(bb)
         self._rows = form
         self.template.currentIndexChanged.connect(self._sync)
+        self.set_defaults(self.defaults)
         self._sync()
+
+    def set_defaults(self, d: dict) -> None:
+        """Wartości z Ustawień → Tryb Wideo → Shortsy (otwarcie okna i powrót z Ustawień po zmianie)."""
+        self.defaults = dict(d)
+        self.template.setCurrentIndex(max(0, self.template.findData(d["template"])))
+        self.share.setValue(d["facecam_share"])
+        self.bottom.setText(d["bottom_text"])
+        self.style.setCurrentIndex(max(0, self.style.findText(d["style"])))
+        self.blur_bg.setChecked(d["blur_bg"])
+        self.top_from_name.setChecked(False)
+        self.top.setText(d["top_text"])
+        self.top_from_name.setChecked(bool(self.ranges) and d["top_from_name"])
+        self.name.setText(self.default_name())
+
+    def _top_mode(self, from_name: bool) -> None:
+        if from_name:
+            self._own_top = self.top.text()
+        self.top.setText(self.highlight_name() if from_name else self._own_top)
+        self.top.setEnabled(not from_name)
+
+    def highlight_name(self) -> str:
+        """Nazwa highlightu (kilku sklejonych – „H1 + H2…”)."""
+        return self.default_joined_name() if len(self.ranges) > 1 else self.ranges[0]["name"] if self.ranges else ""
+
+    def auto_name(self, r: dict) -> str:
+        """Nazwa Shorta z jednego highlightu według wzoru z Ustawień."""
+        return SDF.short_name(self.defaults["name_pattern"], r["name"], self.source_name, self.project_name,
+                              r.get("nr") or self.ranges.index(r) + 1)
+
+    def default_name(self) -> str:
+        if not self.ranges:
+            return tr("{name} – Shorts").format(name=self.source_name)
+        first = min(self.ranges, key=lambda r: r["start"])
+        return self.auto_name(first) if len(self.ranges) == 1 else SDF.short_name(
+            self.defaults["name_pattern"], self.highlight_name(), self.source_name, self.project_name,
+            first.get("nr") or 1)
 
     def _accept_all(self) -> None:
         self.all_selected, self.joined = True, False
@@ -250,8 +291,8 @@ class VerticalDialog(QDialog):
         return " + ".join(r["name"] for r in sorted(self.ranges, key=lambda r: r["start"]) if r["name"])
 
     def joined_name(self) -> str:
-        """Nazwa połączonego Shorta: z pola „Nazwa” (puste – „H1 + H2…”)."""
-        return self.name.text().strip() or self.default_joined_name()
+        """Nazwa połączonego Shorta: z pola „Nazwa” (puste – według wzoru, domyślnie „H1 + H2…”)."""
+        return self.name.text().strip() or self.default_name()
 
     def _joined_info(self) -> None:
         total = self.joined_length()

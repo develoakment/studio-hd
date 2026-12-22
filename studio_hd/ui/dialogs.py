@@ -375,6 +375,12 @@ class StartDialog(QDialog):
         self.format_cards = self.formats.cards
         self.cw, self.ch = self.formats.cw, self.formats.ch
         nv.addWidget(self.formats)
+        from studio_hd.core.base_layout import any_set
+        self.use_base = QCheckBox(tr("Zacznij od layoutu bazowego (Ustawienia → Grafika)"))
+        self.use_base.setChecked(True)
+        set_tip(self.use_base, "Zacznij od layoutu bazowego")
+        self.use_base.setVisible(any_set(self.settings))
+        nv.addWidget(self.use_base)
         nv.addStretch(1)
         tabs.addTab(new, icon("new"), tr("Format"))
         gal = LayoutsGallery(compact=False)
@@ -387,6 +393,8 @@ class StartDialog(QDialog):
         payload = {"mode": "graphics", "format": key}
         if key == "custom":
             payload.update(w=w, h=h)
+        if not self.use_base.isChecked():
+            payload["base_layout"] = False
         self._done("new", payload)
 
     # ------------------------------------------------------------ krok 2 – Wideo

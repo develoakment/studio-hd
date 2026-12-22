@@ -88,7 +88,7 @@ def ui_tables() -> dict[str, list[str]]:
         "script": list(SC.POSITIONS.values()) + [SC.PLAIN],                           # etap 24
         "batch export scopes": list(BED.SCOPES.values()),                            # etap 27
         "cta": [t.label for t in CTA.TEMPLATES.values()] + [c[1] for c in CTA.CATEGORIES]
-               + list(CTA.TEXT_KEYS.values())
+               + list(CTA.TEXT_KEYS.values()) + [label for label, _size in CTA.CANVASES.values()]
                + [v for _k, v in CI.TOGGLES] + list(CI.LIKE_ICONS.values()),
         "speech": [lab for _c, lab in STT.LANGUAGES] + list(STD.SCOPES.values()) + list(STD.OUTPUTS.values())
                   + list(STJ.DEVICES.values()) + [c for c in SD.SpeechPage.COLS if c]
