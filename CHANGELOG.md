@@ -4,6 +4,14 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 
 ## Następna wersja
 
+- **Znaczniki prosto z OBS-a**: skrypt do OBS-a (**Ustawienia → OBS → Zapisz skrypt**) dodaje klawisze „znacznik”,
+  „highlight – początek / koniec” i „rozdział”. Naciśnięte w trakcie nagrywania pojawiają się na osi czasu razem ze
+  wstawianym nagraniem (jedno Ctrl+Z cofa całość). Działa z każdym formatem nagrań, z pauzą i z dzieleniem nagrania na
+  pliki. Bez skryptu program wczytuje też rozdziały zapisane przez OBS w plikach Hybrid MP4 / MOV.
+- **Odcinki z OBS-a**: przy starcie nagrywania OBS zakłada folder odcinka z następnym numerem – według tego samego
+  szablonu co Studio-HD – i nagrywa do niego plik o tej samej nazwie („Odcinek 044”). Projekt z nagraniem i znacznikami
+  na osi tworzysz potem z okna startowego, z **Plik → Odcinki z OBS…** albo przyciskiem na pasku stanu; przy okazji
+  można dopisać tytuł. Folder nagrań ustawiony w OBS zostaje bez zmian.
 - **Własne schematy skrótów Trybu Wideo**: **Edytuj skróty…** (menu Wideo → „Schemat skrótów” albo **Ustawienia →
   Tryb Wideo → Montaż**) – zmiana skrótu każdej akcji, kilka skrótów na akcję, tworzenie, zmiana nazwy i usuwanie
   schematów. Program od razu pokazuje, że skrót jest już używany i przez którą akcję – można go przenieść;

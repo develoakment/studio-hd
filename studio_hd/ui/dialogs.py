@@ -235,7 +235,8 @@ def _video_preset_title(label: str) -> str:
 class StartDialog(QDialog):
     """Okno startowe w dwóch krokach: tryb (Grafika / Wideo) → format.
 
-    Wynik w atrybutach ``action`` ('new' | 'layout' | 'open' | 'recover' | 'discard_recover') i ``payload``.
+    Wynik w atrybutach ``action`` ('new' | 'layout' | 'open' | 'obs_episode' | 'recover' | 'discard_recover') i
+    ``payload``. Dla 'obs_episode' (nagranie z OBS bez projektu): ``{"root": folder odcinka, "title"}``.
     Dla 'new': ``{"mode": "graphics", "format": k, "w"?, "h"?}`` albo
     ``{"mode": "video", "seq": {"w", "h", "fps": "60/1", "name"} | None (= dopasuj do nagrania), "name"}``.
     """
@@ -309,6 +310,9 @@ class StartDialog(QDialog):
             db.clicked.connect(lambda: self._done("discard_recover", a))
             hb.addWidget(db)
             lay.addWidget(bar)
+        self.obs_bar = self._obs_bar()
+        if self.obs_bar is not None:
+            lay.addWidget(self.obs_bar)
         lay.addWidget(self._title(tr("Co chcesz zrobić?")))
         row = QHBoxLayout()
         row.setSpacing(18)
@@ -343,6 +347,35 @@ class StartDialog(QDialog):
         self.recent_list.setVisible(self.recent_list.count() > 0)
         lay.addStretch(1)
         return page
+
+    def _obs_bar(self) -> QFrame | None:
+        """Pasek „Nowe nagranie z OBS” – gdy skrypt OBS założył folder odcinka, a projektu jeszcze nie ma."""
+        if self.settings is None:
+            return None
+        from studio_hd.ui import obs_episodes as OE
+        eps = OE.ready(self.settings)
+        if not eps:
+            return None
+        bar = QFrame()
+        bar.setObjectName("Card")
+        hb = QHBoxLayout(bar)
+        ic = QLabel()
+        ic.setPixmap(pixmap("record", "#7c5cff", 18))
+        hb.addWidget(ic)
+        hb.addWidget(QLabel(tr("Nowe nagranie z OBS") + f": {OE.summary(eps)}"))
+        hb.addStretch(1)
+        b = QPushButton(tr("Utwórz projekt…"))
+        b.setObjectName("Primary")
+        set_tip(b, "Utwórz projekt z nagrania OBS")
+        b.clicked.connect(self._obs_episode)
+        hb.addWidget(b)
+        return bar
+
+    def _obs_episode(self) -> None:
+        from studio_hd.ui.obs_episodes import ObsEpisodesDialog
+        dlg = ObsEpisodesDialog(self.settings, self)
+        if dlg.exec() and dlg.value():
+            self._done("obs_episode", dlg.value())
 
     # ------------------------------------------------------------ krok 2 – Grafika
     def _step_head(self, title: str, sub: str) -> QHBoxLayout:

@@ -32,6 +32,11 @@ FIRST_STEPS = [
     ("Folder nagrań OBS", "„Importuj” → „Importuj cały folder…” z polem „Synchronizuj ten folder” – nowe nagrania "
                           "trafiają wtedy do biblioteki same (gdy OBS skończy zapis), a pliki usunięte z dysku znikają "
                           "z biblioteki. Listę folderów zmienisz w Ustawieniach → Biblioteka."),
+    ("Znaczniki i odcinki z OBS", "Ustawienia → OBS → „Zapisz skrypt”, potem w OBS: Narzędzia → Skrypty → „+” i wklej "
+                                  "ścieżkę. Klawisze ustawisz w skrótach klawiszowych OBS. Znaczniki naciśnięte w "
+                                  "trakcie nagrywania pojawią się na osi razem z nagraniem, a OBS założy folder "
+                                  "odcinka z następnym numerem. Projekt utworzysz w oknie startowym albo przez Plik → "
+                                  "„Odcinki z OBS…”."),
     ("Odtwarzanie", "{play} – odtwórz / pauza, {shuttle_back} / {shuttle_stop} / {shuttle_fwd} – do tyłu / stop / do "
                     "przodu (kolejne {shuttle_fwd} przyspiesza), "
                     "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę (także "

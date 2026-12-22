@@ -148,6 +148,7 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     from studio_hd.ui.settings_dialog import PAGES, SettingsDialog
     from studio_hd.ui.help_dialog import AboutDialog, HelpDialog
     from studio_hd.ui.main_window import SHORTCUTS_HELP
+    from studio_hd.ui.obs_episodes import ObsEpisodesDialog
     from studio_hd.ui.video import keymap as KM
     from studio_hd.ui.video.chapters_dialog import ChaptersDialog
     from studio_hd.ui.video.export_dialog import VideoExportDialog
@@ -186,7 +187,7 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
         batch.scope.setCurrentIndex(i)
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
                SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, KM.find(w.settings, "base2"), "video", w), AboutDialog("x", "y", w),
-               batch, ws.edit_shortcuts(run=False)]
+               batch, ws.edit_shortcuts(run=False), ObsEpisodesDialog(w.settings, w)]
     settings_dlg = dialogs[2]                            # etap 17: każda strona okna Ustawień
     for key, *_r in PAGES:
         settings_dlg.show_page(key)

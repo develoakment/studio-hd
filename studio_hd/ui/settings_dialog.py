@@ -5,10 +5,13 @@ Nowe ustawienie dopisuje się w jednym miejscu: pole na właściwej stronie (``l
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
-                               QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
+                               QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
+                               QHeaderView,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                                QScrollArea, QSpinBox, QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
@@ -41,7 +44,13 @@ def _defaults() -> dict:
         **_rec_defaults(),                                  # etap 28: nagrywanie głosu
         **_stt_defaults(),                                  # etap 29: mowa i napisy
         **_update_defaults(),                               # sprawdzanie aktualizacji
+        **_obs_defaults(),                                  # skrypt OBS: znaczniki i odcinki
     }
+
+
+def _obs_defaults() -> dict:
+    from studio_hd.core.obs_bridge import DEFAULTS
+    return dict(DEFAULTS)
 
 
 def _update_defaults() -> dict:
@@ -1366,6 +1375,143 @@ class FolderTemplatesPage(SettingsPage):
                 self.F.save_template(t)
 
 
+# ---------------------------------------------------------------- OBS
+class ObsPage(SettingsPage):
+    """Skrypt do OBS-a (instalacja), foldery odcinków zakładane przez OBS i znaczniki z nagrań."""
+    key = "obs"
+
+    def build(self) -> None:
+        from studio_hd.core import folder_templates as F, obs_bridge as OB
+        self.F, self.OB = F, OB
+        f = self.group(tr("Skrypt do OBS-a"))
+        f.addRow(_hint(tr("Skrypt dodaje w OBS klawisze: znacznik, highlight (początek / koniec) i rozdział. Naciśnięte "
+                          "w trakcie nagrywania trafią na oś czasu razem z nagraniem.")))
+        row = QHBoxLayout()
+        self.b_install = QPushButton(icon("save"), tr("Zapisz skrypt"))
+        set_tip(self.b_install, "Zapisz skrypt OBS")
+        self.b_install.clicked.connect(self.install)
+        self.b_copy = QPushButton(icon("copy"), tr("Kopiuj ścieżkę"))
+        set_tip(self.b_copy, "Kopiuj ścieżkę skryptu OBS")
+        self.b_copy.clicked.connect(self.copy_path)
+        self.b_show = QPushButton(icon("folder_open"), tr("Pokaż w folderze"))
+        set_tip(self.b_show, "Pokaż skrypt OBS w folderze")
+        self.b_show.clicked.connect(self._reveal)
+        for b in (self.b_install, self.b_copy, self.b_show):
+            row.addWidget(b)
+        row.addStretch(1)
+        f.addRow(row)
+        self.state = _hint("")
+        self.state.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        f.addRow(self.state)
+
+        f2 = self.group(tr("Odcinki"))
+        self.episodes = QCheckBox(tr("OBS zakłada folder odcinka przy starcie nagrywania"))
+        set_tip(self.episodes, "OBS zakłada folder odcinka")
+        f2.addRow(self.episodes)
+        self.template = QComboBox()
+        set_tip(self.template, "Szablon odcinków z OBS")
+        f2.addRow(tr("Szablon"), self.template)
+        brow = QHBoxLayout()
+        self.base = QLineEdit()
+        set_tip(self.base, "Folder bazowy odcinków z OBS")
+        brow.addWidget(self.base, 1)
+        self.b_browse = QToolButton()
+        self.b_browse.setIcon(icon("folder_open"))
+        set_tip(self.b_browse, "Wybierz folder bazowy")
+        self.b_browse.clicked.connect(self._browse)
+        brow.addWidget(self.b_browse)
+        f2.addRow(tr("Folder bazowy"), brow)
+        self.preview = _hint("")
+        f2.addRow(self.preview)
+        f2.addRow(_hint(tr("Nagranie dostaje ten sam numer co odcinek i trafia do podfolderu nagrań. Projekt utworzysz "
+                           "jednym kliknięciem: okno startowe, Plik → „Odcinki z OBS…” albo przycisk na pasku stanu. "
+                           "Folder nagrań ustawiony w OBS zostaje bez zmian.")))
+
+        f3 = self.group(tr("Znaczniki"))
+        self.markers = QCheckBox(tr("Wstawiaj znaczniki z OBS razem z nagraniem"))
+        set_tip(self.markers, "Wstawiaj znaczniki z OBS")
+        f3.addRow(self.markers)
+        self.watch(self.episodes, self.template, self.base, self.markers)
+        for sig in (self.episodes.toggled, self.template.currentIndexChanged, self.base.textChanged):
+            sig.connect(lambda *_a: self._refresh())
+
+    def options(self):
+        """Ustawienia z pól strony (puste pole = wartość z okna nowego projektu)."""
+        s = self.dlg.settings
+        base = self.base.text().strip() or str(s.value("start/episode_base", "") or "")
+        tpl = self.template.currentData() or str(s.value("start/folder_template", "") or "")
+        return self.OB.ObsSettings(self.episodes.isChecked(), base, tpl if self.F.get(tpl) else self.F.BUILTIN_UID,
+                                   self.markers.isChecked())
+
+    def _refresh(self) -> None:
+        on = self.episodes.isChecked()
+        for w in (self.template, self.base, self.b_browse):
+            w.setEnabled(on)
+        o = self.options()
+        self.base.setPlaceholderText(str(self.dlg.settings.value("start/episode_base", "") or "")
+                                     or tr("np. D:\\YouTube\\Elden Ring"))
+        if not on:
+            self.preview.setText("")
+        elif not o.base:
+            self.preview.setText(tr("Wybierz folder bazowy odcinków."))
+        elif not Path(o.base).is_dir():
+            self.preview.setText(tr("Folder bazowy nie istnieje: {path}").format(path=o.base))
+        else:
+            t = self.F.get(o.template) or self.F.builtin_template()
+            nr = self.F.next_number(o.base, t) if t.uses_number() else None
+            p = self.F.plan(t, o.base, self.F.values_for(nr, "", t))
+            rec = p.root / p.roles.get("recordings", "") / p.root.name
+            self.preview.setText(tr("Następne nagranie:") + f" {rec}")
+        inst = self.OB.installed()
+        self.b_copy.setEnabled(inst)
+        self.b_show.setEnabled(inst)
+        if inst:
+            self.state.setText(str(self.OB.script_path()) + "\n" + tr(
+                "W OBS: Narzędzia → Skrypty → „+” → wklej tę ścieżkę. Potem Ustawienia → Skróty klawiszowe → "
+                "„Studio-HD” i wybierz klawisze."))
+        else:
+            self.state.setText(tr("Skrypt nie jest jeszcze zapisany."))
+
+    def install(self) -> None:
+        try:
+            self.OB.install_script(self.options())
+        except OSError as e:
+            QMessageBox.warning(self, tr("Skrypt do OBS-a"), tr("Nie udało się zapisać skryptu") + f":\n{e}")
+            return
+        self.copy_path()
+        self._refresh()
+
+    def copy_path(self) -> None:
+        QApplication.clipboard().setText(str(self.OB.script_path()))
+
+    def _reveal(self) -> None:
+        from studio_hd.diagnostics import open_folder
+        open_folder(self.OB.obs_dir())
+
+    def _browse(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, tr("Folder bazowy odcinków"), self.options().base)
+        if d:
+            self.base.setText(str(Path(d)))
+
+    def load(self, s) -> None:
+        self.template.clear()
+        self.template.addItem(tr("Jak w oknie nowego projektu"), "")
+        for t in self.F.all_templates():
+            self.template.addItem(icon("folder_open"), t.name, t.uid)
+        _combo_set(self.template, str(s.value(self.OB.KEY_TEMPLATE, "") or ""))
+        self.episodes.setChecked(_bool(s.value(self.OB.KEY_EPISODES, True)))
+        self.base.setText(str(s.value(self.OB.KEY_BASE, "") or ""))
+        self.markers.setChecked(_bool(s.value(self.OB.KEY_MARKERS, True)))
+        self._refresh()
+
+    def save(self, s) -> None:
+        s.setValue(self.OB.KEY_EPISODES, self.episodes.isChecked())
+        s.setValue(self.OB.KEY_TEMPLATE, self.template.currentData() or "")
+        s.setValue(self.OB.KEY_BASE, self.base.text().strip())
+        s.setValue(self.OB.KEY_MARKERS, self.markers.isChecked())
+        self.OB.refresh(self.OB.load_settings(s))
+
+
 # ---------------------------------------------------------------- Zaawansowane
 class AdvancedPage(SettingsPage):
     key = "advanced"
@@ -1978,6 +2124,7 @@ class SpeechPage(SettingsPage):
 PAGES: list[tuple[str, str, str, type]] = [
     ("general", "Ogólne", "settings", GeneralPage),
     ("folders", "Szablony folderów", "folder_open", FolderTemplatesPage),
+    ("obs", "OBS", "record", ObsPage),              # po szablonach – zapis bierze już zapisane szablony
     ("appearance", "Wygląd", "palette", AppearancePage),
     ("graphics", "Grafika", "image", GraphicsPage),
     ("video", "Tryb Wideo", "film", VideoPage),

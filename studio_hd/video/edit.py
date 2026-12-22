@@ -463,6 +463,33 @@ def add_range(seq: Sequence, start: int, end: int, name: str = "", color: str | 
     return add_marker(seq, a, name or f"Highlight {n}", color or MARKER_COLORS[1], b, note)
 
 
+def add_recording_markers(seq: Sequence, clip: Clip, marks, names: dict[str, str] | None = None) -> int:
+    """Znaczniki zapisane w trakcie nagrywania (``obs_bridge.ObsMarker``, sekundy pliku) na osi – w miejscach, w
+    których leży wstawiony ``clip``. Pomija te spoza wstawionego fragmentu i już istniejące; zwraca liczbę dodanych.
+
+    ``names`` – nazwy domyślne z ``{n}`` dla rodzajów ``marker`` / ``highlight`` / ``chapter``. Highlight bez końca
+    (nagranie skończyło się wcześniej) zostaje punktem w swoim kolorze."""
+    names = names or {}
+    frame = int(frame_ticks(seq.fps))
+    n = 0
+    for m in marks:
+        src = s_to_ticks(m.time)
+        if not clip.src_in <= src < clip.src_out:
+            continue
+        t = snap_to_frame(clip.start + src - clip.src_in, seq.fps)
+        end = min(clip.start + s_to_ticks(m.end) - clip.src_in, clip.end) if m.end is not None else None
+        chapter, rng = m.kind == "chapter", m.kind == "highlight"
+        if any(abs(int(x["time"]) - t) < frame and bool(x.get("chapter")) == chapter
+               and is_range(x) == (end is not None) for x in seq.markers):
+            continue
+        same = sum(1 for x in seq.markers if (bool(x.get("chapter")) if chapter else is_range(x) if rng
+                                              else not x.get("chapter") and not is_range(x)))
+        name = m.name or (names[m.kind].format(n=same + 1) if m.kind in names else "")
+        add_marker(seq, t, name, MARKER_COLORS[1] if rng else None, end, chapter=chapter)
+        n += 1
+    return n
+
+
 def is_range(m: dict) -> bool:
     return m.get("end") is not None and int(m["end"]) > int(m["time"])
 

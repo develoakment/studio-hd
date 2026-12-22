@@ -1714,8 +1714,11 @@ class VideoWorkspace(QWidget):
         from studio_hd.ui.video import stt_jobs as STJ
         from studio_hd.video.media import voice_positions
         mics = voice_positions(ref.info.audio) if STJ.stt_opt(self.settings, "stt/auto_voice") else []
+        marks = self._recording_markers(ref)
+        added = 0
 
         def fn():
+            nonlocal added
             if match:
                 edit.match_media(seq, ref)
             before = {x.uid for x in seq.tracks if x.voice}
@@ -1728,6 +1731,9 @@ class VideoWorkspace(QWidget):
                     tr_, _c = edit.find_clip(seq, c.uid)
                     if tr_ is not None and tr_.kind == "audio" and not tr_.voice:
                         tr_.music = True
+            if marks and clips:                          # znaczniki naciśnięte w OBS – ten sam wpis cofania
+                added = edit.add_recording_markers(seq, clips[0], marks, {
+                    "marker": tr("Znacznik {n}"), "highlight": tr("Highlight {n}"), "chapter": tr("Rozdział {n}")})
             return clips
         clips = self.doc.edit(tr("Dodaj klip"), fn) or []
         self.auto_match.discard(seq.uid)
@@ -1735,12 +1741,22 @@ class VideoWorkspace(QWidget):
             self.proxies.evaluate([ref])                 # ciężkie nagranie (4K, HEVC 10-bit…) – proxy w tle
         if clips:
             self.timeline.select([c.uid for c in clips])
-            self.status.emit(tr("Dodano: {name} ({dur})").format(
-                name=ref.display_name, dur=format_duration(ticks_to_s(clips[0].duration))))
+            text = tr("Dodano: {name} ({dur})").format(
+                name=ref.display_name, dur=format_duration(ticks_to_s(clips[0].duration)))
+            if added:
+                text += " · " + tr("znaczniki z OBS: {n}").format(n=added)
+            self.status.emit(text)
             if match:
                 self.preview.set_aspect(seq.width, seq.height)
                 self._fill_tabs()
         return clips
+
+    def _recording_markers(self, ref: MediaRef) -> list:
+        """Znaczniki, które użytkownik nacisnął w OBS w trakcie tego nagrania (Ustawienia → OBS)."""
+        from studio_hd.core import obs_bridge as OB
+        if not ref.info.has_video or not OB.load_settings(self.settings).markers:
+            return []
+        return OB.read_markers(ref.path)
 
     def _prefer_track(self, clips, track_uid: str | None) -> None:
         """Upuszczony na konkretną ścieżkę: przenosi tam klip, jeżeli jest miejsce. ``NEW_VISUAL`` / ``NEW_AUDIO``

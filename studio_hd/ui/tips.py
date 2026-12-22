@@ -1092,3 +1092,18 @@ TIPS.update({
         "Nowa grafika dostaje elementy i tło layoutu bazowego z Ustawień → Grafika, dopasowane do "
         "wybranego formatu. Odznacz, aby zacząć od pustej kartki."),
 })
+
+# skrypt OBS – znaczniki i odcinki (Ustawienia → OBS, okno „Odcinki z OBS”)
+TIPS.update({
+    "Zapisz skrypt OBS": "Zapisuje skrypt na dysku i kopiuje jego ścieżkę do schowka. Studio-HD samo go potem aktualizuje.",
+    "Kopiuj ścieżkę skryptu OBS": "Kopiuje ścieżkę do pliku – wklej ją w OBS: Narzędzia → Skrypty → „+”.",
+    "Pokaż skrypt OBS w folderze": "Otwiera folder, w którym leży skrypt.",
+    "OBS zakłada folder odcinka": "Przy starcie nagrywania OBS tworzy folder z następnym wolnym numerem i nagrywa do niego. W skrypcie w OBS wybierzesz też jeden odcinek na kilka nagrań.",
+    "Szablon odcinków z OBS": "Podfoldery i wzór nazwy odcinka. „Jak w oknie nowego projektu” – szablon wybrany tam ostatnio.",
+    "Folder bazowy odcinków z OBS": "Folder, w którym OBS zakłada odcinki. Puste – ten sam, którego używa okno nowego projektu.",
+    "Wstawiaj znaczniki z OBS": "Znaczniki, highlighty i rozdziały naciśnięte w OBS pojawiają się na osi razem ze wstawianym nagraniem. Jedno Ctrl+Z cofa całość.",
+    "Utwórz projekt z nagrania OBS": "Nagranie z OBS ma już folder odcinka. Kliknij, aby utworzyć w nim projekt z nagraniem i znacznikami na osi.",
+    "Odcinki z OBS": "Nagrania z OBS, które nie mają jeszcze projektu – najnowsze na górze. Dwuklik tworzy projekt.",
+    "Tytuł odcinka z OBS": "Tytuł trafi do nazwy folderu i projektu. Pusty – zostaje sam numer.",
+    "Pokaż folder odcinka": "Otwiera folder odcinka w Eksploratorze.",
+})

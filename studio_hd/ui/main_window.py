@@ -92,6 +92,9 @@ class _BgWorker(QObject):
             self.failed.emit(str(e))
 
 
+OBS_POLL_MS = 10_000        # co tyle sprawdzamy, czy OBS skończył nowy odcinek
+
+
 class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None, library: AssetLibrary | None = None):
         super().__init__()
@@ -273,6 +276,7 @@ class MainWindow(QMainWindow):
         A = self._act
         self.a_new = A("Nowy projekt…", self.new_project_dialog, "Ctrl+N", "new")
         self.a_open = A("Otwórz…", self.open_dialog, "Ctrl+O", "open")
+        self.a_obs = A("Odcinki z OBS…", self.obs_episodes_dialog, None, "record")
         self.a_save = A("Zapisz", self.save, "Ctrl+S", "save")
         self.a_save_as = A("Zapisz jako…", self.save_as, "Ctrl+Shift+S")
         self.a_export = A("Eksportuj…", self.export_dialog, "Ctrl+E", "export")
@@ -372,6 +376,7 @@ class MainWindow(QMainWindow):
             m.addAction(a)
         self.recent_menu = m.addMenu(tr("Ostatnie"))
         self.recent_menu.aboutToShow.connect(self._fill_recent)
+        m.addAction(self.a_obs)
         m.addSeparator()
         for a in (self.a_save, self.a_save_as):
             m.addAction(a)
@@ -516,6 +521,18 @@ class MainWindow(QMainWindow):
         self.size_label = QLabel()
         self.pos_label = QLabel()
         self.zoom_label = QLabel("100%")
+        # nagranie z OBS bez projektu – przycisk zamiast okna, które wyskakiwałoby w trakcie montażu
+        self.obs_btn = QToolButton()
+        self.obs_btn.setIcon(icon("record"))
+        self.obs_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        set_tip(self.obs_btn, "Utwórz projekt z nagrania OBS")
+        self.obs_btn.clicked.connect(lambda: self.obs_episodes_dialog())
+        self.obs_btn.setVisible(False)
+        self._obs_seen: set[str] = set()
+        self._obs_timer = QTimer(self)
+        self._obs_timer.setInterval(OBS_POLL_MS)
+        self._obs_timer.timeout.connect(self.check_obs_episodes)
+        sb.addPermanentWidget(self.obs_btn)
         sb.addPermanentWidget(self.size_label)
         sb.addPermanentWidget(self.pos_label)
         sb.addPermanentWidget(self.zoom_label)
@@ -692,6 +709,9 @@ class MainWindow(QMainWindow):
         elif action == "new" and payload.get("mode") == "video":
             head = tr("Tworzenie projektu")
             name = (payload.get("seq") or {}).get("name") or payload.get("name") or ""
+        elif action == "obs_episode":
+            head = tr("Tworzenie projektu")
+            name = Path(payload["root"]).name
         else:
             return self._handle_start(action, payload)
         with L.loading(self, head, name) as lw:
@@ -726,6 +746,8 @@ class MainWindow(QMainWindow):
             return True
         if action == "open":
             return self.open_path(payload)
+        if action == "obs_episode":
+            return self.create_obs_project(payload["root"], payload.get("title", ""))
         if action in ("recover", "discard_recover"):
             if action == "recover":
                 L.report(tr("Wczytywanie autozapisu…"), 0.1)
@@ -743,11 +765,15 @@ class MainWindow(QMainWindow):
     def setup_episode(self, ep: dict) -> bool:
         """Nowy projekt w folderze odcinka: tworzy foldery z szablonu, zapisuje .shd w środku i zapamiętuje role
         (Film, Shorts, Miniatury…) w projekcie. Błąd – komunikat, projekt zostaje bez folderu."""
-        from studio_hd.core import folder_templates as F
         from studio_hd.ui.episode_box import episode_plan
         plan = episode_plan(ep)
         if plan is None or not self.project:
             return False
+        return self._save_in_episode(plan)
+
+    def _save_in_episode(self, plan) -> bool:
+        """Bieżący projekt trafia do folderu odcinka: podfoldery, plik .shd i role w projekcie."""
+        from studio_hd.core import folder_templates as F
         try:
             F.create(plan)
         except OSError as e:
@@ -764,6 +790,47 @@ class MainWindow(QMainWindow):
             return False
         log.info("Utworzono folder odcinka %s", plan.root)
         self.statusBar().showMessage(tr("Utworzono folder odcinka") + f": {plan.root}", 6000)
+        return True
+
+    # ------------------------------------------------------------ odcinki z OBS
+    def check_obs_episodes(self) -> None:
+        """Nagrania z OBS, które czekają na projekt → przycisk na pasku stanu (nowe – także komunikat)."""
+        from studio_hd.ui import obs_episodes as OE
+        eps = OE.ready(self.settings)
+        self.obs_btn.setText(OE.summary(eps))
+        self.obs_btn.setVisible(bool(eps))
+        roots = {str(e.root) for e in eps}
+        if roots - self._obs_seen:
+            self.statusBar().showMessage(tr("Nowe nagranie z OBS") + f": {OE.summary(eps)}", 8000)
+        self._obs_seen = roots
+
+    def obs_episodes_dialog(self) -> None:
+        """Plik → „Odcinki z OBS…”: projekt w folderze odcinka, który założył OBS."""
+        from studio_hd.ui.obs_episodes import ObsEpisodesDialog
+        dlg = ObsEpisodesDialog(self.settings, self)
+        if not dlg.exec() or not dlg.value() or not self._confirm_discard():
+            return
+        self._start_action("obs_episode", dlg.value())
+
+    def create_obs_project(self, root: str, title: str = "") -> bool:
+        """Projekt Trybu Wideo w folderze odcinka z OBS: tytuł w nazwie folderu, .shd w środku, nagrania po kolei na
+        osi razem ze znacznikami. False – folder zniknął, ma już projekt albo OBS jeszcze w nim nagrywa."""
+        from studio_hd.core import obs_bridge as OB
+        ep = OB.read_episode(root)
+        if ep is None or ep.busy:
+            L.suspend()
+            QMessageBox.warning(self, tr("Odcinki z OBS"),
+                                tr("OBS jeszcze nagrywa ten odcinek. Spróbuj po zakończeniu nagrywania.") if ep
+                                else tr("Ten folder nie czeka już na projekt") + f":\n{root}")
+            return False
+        plan = OB.claim(ep, title)
+        self._new_video_project({"seq": None, "name": tr("Sekwencja 1")})
+        saved = self._save_in_episode(plan)
+        L.report(tr("Wstawianie nagrania…"), 0.85)
+        self.video.insert_paths([str(p) for p in OB.recordings_after(ep, plan)], 0)
+        if saved and self.save():
+            OB.mark_done(plan.root)
+        self.check_obs_episodes()
         return True
 
     def _new_video_project(self, payload: dict) -> None:
@@ -1155,6 +1222,10 @@ class MainWindow(QMainWindow):
         if not self._sync_started:              # skan folderów synchronizowanych w tle, gdy okno już widać
             self._sync_started = True
             QTimer.singleShot(1500, self.folder_sync.start)
+            from studio_hd.core import obs_bridge as OB
+            OB.refresh(OB.load_settings(self.settings))     # skrypt OBS z tej wersji programu i jego ustawienia
+            QTimer.singleShot(2000, self, self.check_obs_episodes)
+            self._obs_timer.start()
             if U.auto_due(self.settings):           # raz na dobę, gdy okno już widać
                 QTimer.singleShot(5000, self, lambda: self.updates.check(manual=False))
 
@@ -1163,6 +1234,7 @@ class MainWindow(QMainWindow):
             e.ignore()
             return
         self.folder_sync.stop()
+        self._obs_timer.stop()
         if self.project:
             self.project.clear_autosave()
         if self.video is not None:
@@ -2336,6 +2408,7 @@ class MainWindow(QMainWindow):
         from studio_hd.ui.theme import apply_from_settings
         apply_from_settings(QApplication.instance(), self.settings)
         self._apply_settings()
+        self.check_obs_episodes()                   # folder odcinków z OBS mógł się zmienić
         if self.video is not None:                  # pliki podglądowe, schemat skrótów, długość przejścia
             self.video.apply_video_settings()
 

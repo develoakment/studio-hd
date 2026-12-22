@@ -171,6 +171,8 @@ class EpisodeBox(QFrame):
         self.settings.setValue(KEY_TEMPLATE, self.template.currentData() or "")
         if self.base.text().strip():
             self.settings.setValue(KEY_BASE, self.base.text().strip())
+        from studio_hd.core import obs_bridge as OB
+        OB.refresh(OB.load_settings(self.settings))          # OBS bez własnego folderu nagrywa tam, gdzie ostatnio
 
     def problem(self) -> str:
         """Pusty tekst = można tworzyć; inaczej powód (folder bazowy nie istnieje…)."""

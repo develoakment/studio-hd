@@ -13,7 +13,7 @@ Changelog = "https://github.com/develoakment/studio-hd/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 ai = ["rembg[cpu]>=2.0"]
-dev = ["pytest>=8.0", "pytest-qt>=4.4"]
+dev = ["pytest>=8.0", "pytest-qt>=4.4", "lupa>=2.4"]     # lupa – testy skryptu OBS (Lua)
 
 [project.gui-scripts]
 studio-hd = "studio_hd.launch:main"
