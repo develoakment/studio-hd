@@ -7,11 +7,12 @@ odświeżają się same po każdej zmianie biblioteki (``AssetLibrary.subscribe`
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from pathlib import Path
 
 from PySide6.QtCore import QMimeData, QObject, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import (QAction, QColor, QDrag, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap,
-                           QShortcut)
+from PySide6.QtGui import (QAction, QColor, QDrag, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPainter,
+                           QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox,
                                QPushButton, QStyle, QStyleOptionComboBox, QStylePainter, QToolButton, QVBoxLayout,
@@ -31,7 +32,27 @@ from studio_hd.ui.progress import Progress
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.widgets import ColorButton, hint
 
-_icon_cache: dict[tuple[int, float], QIcon] = {}
+# Ikony kafelków (miniatura ~208×156 lub 256×144 RGBA ≈ 130–150 KB) – ograniczona pamięć podręczna LRU wspólna dla
+# wszystkich widoków. Bez limitu przejrzenie biblioteki 12 tys. assetów zajmowało ok. 1,5 GB RAM.
+ICON_CACHE_MAX = 1500
+_icon_cache: OrderedDict[tuple, QIcon] = OrderedDict()
+
+
+def _cache_get(key) -> QIcon | None:
+    ic = _icon_cache.get(key)
+    if ic is not None:
+        _icon_cache.move_to_end(key)
+    return ic
+
+
+def _cache_put(key, ic: QIcon) -> QIcon:
+    _icon_cache[key] = ic
+    _icon_cache.move_to_end(key)
+    while len(_icon_cache) > ICON_CACHE_MAX:
+        _icon_cache.popitem(last=False)
+    return ic
+
+
 _th = _theme.current
 _font_ids: dict[str, int] = {}          # ścieżka pliku -> id w QFontDatabase
 BIG_FILE = 8 * 1024 * 1024              # od tego rozmiaru okno postępu pojawia się od razu
@@ -186,6 +207,12 @@ class AssetGrid(QListWidget):
     def leaveEvent(self, e) -> None:
         self.stop_scrub()
         super().leaveEvent(e)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        timer = getattr(self.browser, "_vis_timer", None)
+        if timer is not None:           # więcej miejsca – więcej widocznych kafelków do wczytania
+            timer.start()
 
     def stop_scrub(self) -> None:
         if self._scrub_item is not None and self._scrub_icon is not None:
@@ -362,6 +389,42 @@ class _StripJob(QRunnable):
             self.signals.failed.emit(self.aid)
 
 
+class _ThumbSignals(QObject):
+    done = Signal(object, object, object)   # klucz ikony, Asset, QImage przeskalowana do kanwy (albo None)
+
+
+def load_thumb_image(lib: AssetLibrary, a: Asset, canvas: tuple[int, int]) -> QImage | None:
+    """Miniatura assetu wczytana i przeskalowana do kanwy kafelka (brakującą tworzy z pliku). Bez bazy danych
+    i bez QPixmap – można ją wołać w wątku tła."""
+    tp = lib.thumb_file(a)
+    if not tp:
+        return None
+    img = QImage(tp)
+    if img.isNull():
+        return None
+    return img.scaled(canvas[0], canvas[1], Qt.AspectRatioMode.KeepAspectRatio,
+                      Qt.TransformationMode.SmoothTransformation)
+
+
+class _ThumbJob(QRunnable):
+    """Miniatura kafelka liczona w tle: odczyt PNG i skalowanie (dawniej w wątku GUI – zacinało wyszukiwanie przy
+    tysiącach wyników), a brakująca miniatura – także jej utworzenie z oryginału albo klatki wideo."""
+
+    def __init__(self, key: tuple, a: Asset, lib: AssetLibrary, canvas: tuple[int, int], signals: _ThumbSignals):
+        super().__init__()
+        self.key, self.a, self.lib, self.canvas, self.signals = key, a, lib, canvas, signals
+
+    def run(self) -> None:
+        try:
+            img = load_thumb_image(self.lib, self.a, self.canvas)
+        except Exception:  # noqa: BLE001 – uszkodzony plik: kafelek dostaje ikonę zastępczą
+            img = None
+        try:
+            self.signals.done.emit(self.key, self.a, img)
+        except RuntimeError:            # widok zamknięty w trakcie liczenia
+            pass
+
+
 def _media_badge(pm: QPixmap, a: Asset) -> None:
     """Na miniaturze mediów: ikona typu, czas trwania, znacznik linku lub brakującego pliku."""
     info = a.media_info
@@ -452,6 +515,20 @@ class AssetView(QWidget):
         self._strip_signals.failed.connect(lambda aid: self._strips.__setitem__(aid, None))
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(2)
+        # miniatury kafelków: liczone w tle i tylko dla widocznych kafelków (z zapasem) – lista dostaje najpierw
+        # ikonę zastępczą, więc wyszukiwanie z tysiącami wyników nie czeka na wczytanie wszystkich miniatur
+        self._thumb_pool = QThreadPool(self)
+        self._thumb_pool.setMaxThreadCount(2)
+        self._thumb_signals = _ThumbSignals(self)
+        self._thumb_signals.done.connect(self._thumb_ready)
+        self._lazy: dict[int, Asset] = {}        # kafelki bieżącej listy z ikoną zastępczą: id -> asset
+        self._lazy_next: dict[int, Asset] = {}   # zbierane przy budowaniu elementów, podmieniane w ``_fill``
+        self._rows: dict[int, int] = {}          # id assetu -> wiersz listy
+        self._queued: set = set()                # klucze ikon zleconych w tle
+        self._vis_timer = QTimer(self)
+        self._vis_timer.setSingleShot(True)
+        self._vis_timer.setInterval(15)
+        self._vis_timer.timeout.connect(self._request_visible)
         self._stale = False
         self._lib_timer = QTimer(self)
         self._lib_timer.setSingleShot(True)
@@ -472,6 +549,8 @@ class AssetView(QWidget):
         sc = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), lst)
         sc.setContext(Qt.ShortcutContext.WidgetShortcut)
         sc.activated.connect(lambda: self.selected_ids() and self._delete(self.selected_ids()))
+        lst.verticalScrollBar().valueChanged.connect(lambda _v: self._vis_timer.start())
+        lst.verticalScrollBar().rangeChanged.connect(lambda *_a: self._vis_timer.start())
 
     # ------------------------------------------------------------ odświeżanie po zmianach biblioteki
     def _reload(self) -> None:
@@ -489,6 +568,7 @@ class AssetView(QWidget):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        self._vis_timer.start()
         if self._stale:
             self._stale = False
             self.refresh_collections()
@@ -514,15 +594,21 @@ class AssetView(QWidget):
         bar = lst.verticalScrollBar()
         pos = bar.value()
         lst.setUpdatesEnabled(False)
+        self._lazy, self._lazy_next = self._lazy_next, {}
+        self._rows = {}
         try:
             lst.clear()
-            for li in items:
+            for row, li in enumerate(items):
                 lst.addItem(li)
-                if li.data(Qt.ItemDataRole.UserRole) in keep:
+                key = li.data(Qt.ItemDataRole.UserRole)
+                if isinstance(key, int):
+                    self._rows[key] = row
+                if key in keep:
                     li.setSelected(True)
             bar.setValue(min(pos, bar.maximum()))
         finally:
             lst.setUpdatesEnabled(True)
+        self._vis_timer.start()
 
     def asset_tip(self, a: Asset) -> str:
         tip = media_tooltip(a) if a.is_media else f"{a.name}\n{tr(KINDS.get(a.kind, a.kind))}"
@@ -538,45 +624,130 @@ class AssetView(QWidget):
             tip += "\n#" + " #".join(a.tags)
         return tip + "\n" + tr("Dwuklik = użyj, prawy przycisk = więcej opcji")
 
-    def _icon_for(self, a: Asset) -> QIcon:
-        cw, ch = self.CANVAS
-        key = ((a.id, a.added, a.path, a.missing) if a.is_media else (a.id, a.added)) + (self.CANVAS,)
-        if key in _icon_cache:
-            return _icon_cache[key]
-        ic = None
+    def _icon_key(self, a: Asset) -> tuple:
+        return ((a.id, a.added, a.path, a.missing) if a.is_media else (a.id, a.added)) + (self.CANVAS,)
+
+    def _placeholder(self) -> QIcon:
+        """Pusty kafelek w barwie motywu – do czasu wczytania miniatury w tle."""
+        key = ("placeholder", self.CANVAS)
+        ic = _cache_get(key)
+        if ic is None:
+            pm = QPixmap(*self.CANVAS)
+            pm.fill(QColor(_th().tile))
+            ic = _cache_put(key, QIcon(pm))
+        return ic
+
+    def _decorate(self, a: Asset, base: QIcon, base_key) -> QIcon:
+        """Ikona kafelka z dodatkami widoku (Tryb Wideo: ▶ dźwięku, ✓ użytych) – tu bez zmian."""
+        return base
+
+    def _icon_for(self, a: Asset, lazy: bool = True) -> QIcon:
+        """Ikona kafelka. Miniatura spoza pamięci podręcznej (``lazy``) – ikona zastępcza, a właściwa ikona
+        wczytuje się w tle, gdy kafelek jest widoczny (``_request_visible``)."""
+        key = self._icon_key(a)
+        ic = _cache_get(key)
+        if ic is not None:
+            return ic
         if a.kind == "font":
             fams = (a.json or {}).get("families") or register_font_file(a.path)
-            ic = _font_icon(fams[0] if fams else a.name)
-        elif a.kind == "palette":
-            ic = _palette_icon((a.json or {}).get("colors", []))
-        elif a.kind == "textstyle":
-            ic = _style_icon(a.json or {})
-        else:
-            tp = self.lib.thumb_path(a.id)
-            if tp:
-                src = QPixmap(tp)
-                pm = QPixmap(cw, ch)
-                pm.fill(QColor(_th().tile))
-                p = QPainter(pm)
-                p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                sc = src.scaled(cw, ch, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                p.drawPixmap((cw - sc.width()) // 2, (ch - sc.height()) // 2, sc)
-                p.end()
-                if a.is_media:
-                    _media_badge(pm, a)
-                ic = QIcon(pm)
-            elif a.is_media:
-                pm = QPixmap(cw, ch)
-                pm.fill(QColor(_th().tile))
-                p = QPainter(pm)
-                p.drawPixmap(QRect((cw - 56) // 2, (ch - 56) // 2 - 10, 56, 56),
-                             pixmap("film" if a.kind == "video" else "music", "dim", 56))
-                p.end()
+            return _cache_put(key, _font_icon(fams[0] if fams else a.name))
+        if a.kind == "palette":
+            return _cache_put(key, _palette_icon((a.json or {}).get("colors", [])))
+        if a.kind == "textstyle":
+            return _cache_put(key, _style_icon(a.json or {}))
+        if not lazy or self.lib is None:
+            img = load_thumb_image(self.lib, a, self.CANVAS) if self.lib is not None else None
+            return _cache_put(key, self._compose_icon(a, img))
+        self._lazy_next[a.id] = a
+        return self._placeholder()
+
+    def _compose_icon(self, a: Asset, img: QImage | None) -> QIcon:
+        """Kafelek z wczytanej (przeskalowanej) miniatury – albo ikona typu mediów, gdy miniatury nie ma."""
+        cw, ch = self.CANVAS
+        if img is not None:
+            pm = QPixmap(cw, ch)
+            pm.fill(QColor(_th().tile))
+            p = QPainter(pm)
+            p.drawImage((cw - img.width()) // 2, (ch - img.height()) // 2, img)
+            p.end()
+            if a.is_media:
                 _media_badge(pm, a)
-                ic = QIcon(pm)
-        ic = ic or icon("image")
-        _icon_cache[key] = ic
-        return ic
+            return QIcon(pm)
+        if a.is_media:
+            pm = QPixmap(cw, ch)
+            pm.fill(QColor(_th().tile))
+            p = QPainter(pm)
+            p.drawPixmap(QRect((cw - 56) // 2, (ch - 56) // 2 - 10, 56, 56),
+                         pixmap("film" if a.kind == "video" else "music", "dim", 56))
+            p.end()
+            _media_badge(pm, a)
+            return QIcon(pm)
+        return icon("image")
+
+    def _request_visible(self) -> None:
+        """Zleca w tle miniatury kafelków widocznych (z zapasem pół ekranu w górę i ekranu w dół). Zlecenia
+        jeszcze nierozpoczęte, a już niewidoczne (przewinięcie, nowe wyszukiwanie), są porzucane."""
+        lst = self.list
+        if lst is None or not self._lazy or not lst.isVisible():
+            return
+        try:
+            lst.executeDelayedItemsLayout()      # układ po ``_fill`` mógł jeszcze nie zapaść
+        except (AttributeError, RuntimeError):
+            pass
+        n = lst.count()
+        vp = lst.viewport().rect()
+        top, bottom = vp.top() - vp.height() // 2, vp.bottom() + vp.height()
+        lo, hi = 0, n                            # kafelki idą wierszami – pierwszy sięgający widoku: bisekcja
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if lst.visualItemRect(lst.item(mid)).bottom() < top:
+                lo = mid + 1
+            else:
+                hi = mid
+        self._thumb_pool.clear()
+        self._queued.clear()
+        for row in range(lo, n):
+            li = lst.item(row)
+            if lst.visualItemRect(li).top() > bottom:
+                break
+            a = self._lazy.get(li.data(Qt.ItemDataRole.UserRole))
+            if a is None:
+                continue
+            key = self._icon_key(a)
+            ic = _cache_get(key)
+            if ic is not None:                   # wczytana tymczasem przez drugi widok
+                self._apply_icon(a, key, ic)
+            elif key not in self._queued:
+                self._queued.add(key)
+                self._thumb_pool.start(_ThumbJob(key, a, self.lib, self.CANVAS, self._thumb_signals))
+
+    def _thumb_ready(self, key, a: Asset, img) -> None:
+        self._queued.discard(key)
+        ic = _cache_put(key, self._compose_icon(a, img))
+        cur = self._lazy.get(a.id)
+        if cur is not None and self._icon_key(cur) == key:
+            self._apply_icon(cur, key, ic)
+
+    def _apply_icon(self, a: Asset, key, base: QIcon) -> None:
+        self._lazy.pop(a.id, None)
+        lst = self.list
+        row = self._rows.get(a.id)
+        li = lst.item(row) if row is not None else None
+        if li is None or li.data(Qt.ItemDataRole.UserRole) != a.id:
+            return
+        ic = self._decorate(a, base, key)
+        if lst._scrub_item is li:                # przewijanie klatek wideo – po nim kafelek wróci do tej ikony
+            lst._scrub_icon = ic
+        else:
+            li.setIcon(ic)
+
+    def wait_icons(self) -> None:
+        """Czeka na miniatury widocznych kafelków (testy, pomiary)."""
+        from PySide6.QtWidgets import QApplication
+        self._vis_timer.stop()
+        self._request_visible()
+        self._thumb_pool.waitForDone()
+        QApplication.processEvents()
 
     def strip_frames(self, aid: int) -> list[QIcon] | None:
         """Klatki podglądu dla wideo pod kursorem; pierwsze wywołanie zleca liczenie w tle (zwraca None)."""
@@ -954,7 +1125,6 @@ class AssetView(QWidget):
         for i in ids:
             a = self.lib.get(i)
             self.lib.update(i, favorite=not a.favorite)
-        _icon_cache.clear()
         self.refresh()
 
     def _add_tags(self, ids):
@@ -1031,7 +1201,6 @@ class AssetView(QWidget):
         return removed
 
     def _after_delete(self) -> None:
-        _icon_cache.clear()
         self.refresh_collections()
         self.refresh()
 

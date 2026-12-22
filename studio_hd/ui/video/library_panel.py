@@ -23,8 +23,8 @@ from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QHBoxLayout, QLabel, Q
 from studio_hd.core import folder_templates as FT
 from studio_hd.core.assets_db import IMAGE_EXT, KINDS, Asset, coll_leaf, coll_parent, collection_folder
 from studio_hd.i18n import tr
-from studio_hd.ui.asset_browser import (AssetGrid, AssetView, accept_file_drag, local_files, reveal_folder,
-                                        reveal_in_explorer)
+from studio_hd.ui.asset_browser import (AssetGrid, AssetView, _cache_get, _cache_put, accept_file_drag, local_files,
+                                        reveal_folder, reveal_in_explorer)
 from studio_hd.ui import theme as _theme
 from studio_hd.ui.icons import icon, pixmap
 from studio_hd.ui.tips import set_tip
@@ -418,6 +418,7 @@ class VideoAssetView(AssetView):
         self.video_mode = True
         self.kinds = TAB_KINDS[tab]
         self.preview = preview
+        self._used: set[str] = set()
         self.page: LibraryPage | None = None
         self.text = ""
         self.large = False
@@ -545,6 +546,7 @@ class VideoAssetView(AssetView):
             return
         if self.page is not None:
             self.page.set_categories(self.categories())
+        self._used = self.used_signatures()      # raz na odświeżenie (przechodzi wszystkie sekwencje projektu)
         cat = self.category
         items: list[QListWidgetItem] = []
         if cat == "project":
@@ -612,14 +614,34 @@ class VideoAssetView(AssetView):
                          "przeciągnąć z Eksploratora na tę siatkę."))
         return li
 
+    def _is_used(self, a: Asset) -> bool:
+        return bool(a.is_media and a.signature and a.signature in self._used)
+
+    def _decorate(self, a: Asset, base: QIcon, base_key) -> QIcon:
+        """▶ / ■ na kafelku dźwięku i ✓ na użytym – gotowe kafelki w pamięci podręcznej (dawniej rysowane od nowa
+        przy każdym odświeżeniu, także po każdym starcie i zatrzymaniu odsłuchu)."""
+        audio = a.kind in TAB_KINDS["audio"] and not a.missing
+        used = self._is_used(a)
+        if not audio and not used:
+            return base
+        playing = audio and self.preview.current == a.id
+        key = (base_key, "deco", audio, playing, used)
+        ic = _cache_get(key)
+        if ic is None:
+            cw, ch = self.CANVAS
+            ic = base
+            if audio:
+                ic = _with_play(ic, cw, ch, playing)
+            if used:
+                ic = _with_used(ic, cw, ch)
+            ic = _cache_put(key, ic)
+        return ic
+
     def _asset_item(self, a: Asset) -> QListWidgetItem:
-        ic = self._icon_for(a)
-        cw, ch = self.CANVAS
-        used = bool(a.is_media and a.signature and a.signature in self.used_signatures())
-        if a.kind in TAB_KINDS["audio"] and not a.missing:
-            ic = _with_play(ic, cw, ch, self.preview.current == a.id)
-        if used:
-            ic = _with_used(ic, cw, ch)
+        base = self._icon_for(a)
+        base_key = ("placeholder", self.CANVAS) if a.id in self._lazy_next else self._icon_key(a)
+        ic = self._decorate(a, base, base_key)
+        used = self._is_used(a)
         li = QListWidgetItem(ic, ("★ " if a.favorite else "") + a.name[:32])
         li.setData(Qt.ItemDataRole.UserRole, a.id)
         li.setData(USED_ROLE, used)
@@ -632,7 +654,7 @@ class VideoAssetView(AssetView):
         return li
 
     def _ref_item(self, r) -> QListWidgetItem:
-        used = r.signature in self.used_signatures()
+        used = r.signature in self._used
         info = r.info
         ic = self._special_icon("film" if info.has_video else "music", r.display_name[:22],
                                 "" if not r.missing else tr("Brak pliku"), format_duration(info.duration))
