@@ -267,6 +267,7 @@ class FakeObs:
         self.lua, self.now, self.frames, self.output, self.logs = lua, 5_000_000_000_000, 0, {}, []
         self.config = {("AdvOut", "RecFilePath"): videos.as_posix(), ("Output", "FilenameFormatting"): "%CCYY-%MM-%DD"}
         self.keys, self.on_event, self.on_split = {}, None, None
+        self.active, self.on_start = False, None
 
     # dane (obs_data) = słowniki Pythona
     def obs_data_create(self): return {}
@@ -314,7 +315,17 @@ class FakeObs:
     def obs_get_video_frame_time(self): return self.now
     def obs_video_info(self): return self.lua.table(fps_num=60, fps_den=1)
     def obs_get_video_info(self, _o): return True
-    def obs_frontend_recording_active(self): return False
+    def obs_frontend_recording_active(self): return self.active
+    def obs_frontend_recording_start(self): self.on_start()
+
+    # okno skryptu
+    def obs_properties_create(self): return {}
+    def obs_properties_add_button(self, p, name, text, fn): p[name] = {"text": text, "fn": fn}
+    def obs_properties_add_text(self, p, name, text, _kind): p[name] = {"text": text}
+    def obs_properties_add_list(self, p, name, text, *_a): return p.setdefault(name, {"text": text})
+    def obs_property_list_add_string(self, *_a): pass
+    def obs_properties_get(self, p, name): return p[name]
+    def obs_property_set_description(self, prop, text): prop["text"] = text
     def obs_frontend_get_recording_output(self): return self.output
     def obs_output_get_settings(self, o): return o
     def obs_output_get_total_frames(self, _o): return self.frames
@@ -336,23 +347,40 @@ class Obs:
     """Skrypt uruchomiony na ``FakeObs`` + skróty do kolejnych kroków nagrywania."""
 
     def __init__(self, tmp_path, opts: OB.ObsSettings, **settings):
-        lupa = pytest.importorskip("lupa")
+        lupa = pytest.importorskip("lupa.luajit21")          # OBS ma wbudowany LuaJIT (składnia Lua 5.1)
         path = OB.install_script(opts)
         self.videos = tmp_path / "Wideo"
         self.videos.mkdir(exist_ok=True)
         lua = lupa.LuaRuntime(unpack_returned_tuples=True, encoding="utf-8")
         self.api = FakeObs(lua, self.videos)
         members = {k: getattr(self.api, k) for k in dir(FakeObs) if not k.startswith("_")}
+        if os.environ.get("STUDIOHD_LUAJIT") != "1":        # kompilator przerywa próby wyjątkiem, który faulthandler
+            lua.execute("jit.off()")                        # pokazuje jako „Windows fatal exception 0xe24c4a02”
         g = lua.globals()
         g.obslua = lua.table_from(members)
         g.script_path = lambda: path.parent.as_posix() + "/"
         lua.execute(path.read_text(encoding="utf-8"))
+        self.api.on_start = self.start
+        self.lua = g
         self.settings = dict({"mode": "each", "title": ""}, **settings)
         g.script_update(self.settings)
         g.script_load(self.settings)
 
+    def click(self, button: str) -> str:
+        """Kliknięcie przycisku w oknie skryptu → tekst stanu pod przyciskami."""
+        p = self.lua.script_properties()
+        assert p[button]["fn"](p, p[button]) is True
+        return p["status"]["text"]
+
+    def stop(self) -> Path:
+        self.wait(5)
+        self.api.active = False
+        self.event("STOPPED")
+        return Path(self.api.output["path"])
+
     def event(self, name):
         self.api.on_event(getattr(self.api, "OBS_FRONTEND_EVENT_RECORDING_" + name))
+        assert not [t for t in self.api.logs if "[string" in t]                 # skrypt sam łapie swoje błędy (pcall)
 
     def start(self) -> Path:
         self.event("STARTING")
@@ -364,7 +392,7 @@ class Obs:
             n += 1
             p = folder / f"{name} ({n}).mkv"
         p.write_bytes(b"x")
-        self.api.output = {"path": p.as_posix()}
+        self.api.output, self.api.active = {"path": p.as_posix()}, True
         self.event("STARTED")
         return p
 
@@ -376,10 +404,8 @@ class Obs:
         self.api.keys["studiohd_" + kind](False)
 
     def record(self) -> Path:
-        p = self.start()
-        self.wait(5)
-        self.event("STOPPED")
-        return p
+        self.start()
+        return self.stop()
 
 
 @pytest.fixture
@@ -428,6 +454,78 @@ def test_lua_records_as_before_without_episode(tmp_path, base, case):
     o.wait(2)
     o.key("marker")
     assert [m.time for m in OB.read_markers(p)] == [2.0]                        # znaczniki działają i tak
+
+
+def test_lua_record_buttons_and_keys(tmp_path, base):
+    opts = OB.ObsSettings(True, str(base), F.BUILTIN_UID)
+    o = Obs(tmp_path, opts)
+    status = lambda: o.lua.script_properties()["status"]["text"]          # noqa: E731
+    assert status().startswith("Nowy odcinek: Odcinek 044\nOstatni odcinek: ODCINEK 43 – Boss\n")
+    now = "Nagrywanie do: " + (base / "Odcinek 044" / "Nagrania").as_posix()
+    assert o.click("record_new") == now and o.click("record_new") == now         # już nagrywa – drugi raz nic nie robi
+    assert o.stop().name == "Odcinek 044.mkv"
+    assert status().startswith("Nowy odcinek: Odcinek 045\nOstatni odcinek: Odcinek 044\n")
+    before = dict(o.api.config)
+    o = Obs(tmp_path, opts, title="Finał")                                       # po ponownym uruchomieniu OBS
+    o.key("record_last")
+    assert o.stop() == base / "Odcinek 044" / "Nagrania" / "Odcinek 044 (2).mkv" and o.api.config == before
+    assert o.settings["title"] == "Finał"                                        # tytuł czeka na nowy odcinek
+    o.key("record_new")
+    assert o.stop().name == "Odcinek 045 – Finał.mkv" and o.settings["title"] == ""
+    assert o.record().name == "Odcinek 046.mkv"                                  # zwykły start – według trybu
+    assert not (base / "Odcinek 047").exists()
+
+
+def test_lua_record_buttons_win_over_mode(tmp_path, base):
+    opts = OB.ObsSettings(True, str(base), F.BUILTIN_UID)
+    o = Obs(tmp_path, opts, mode="same")
+    o.record()
+    o.click("record_new")
+    assert o.stop().name == "Odcinek 045.mkv" and o.record().name == "Odcinek 045 (2).mkv"
+    o = Obs(tmp_path, opts, mode="off")
+    o.click("record_last")
+    assert o.stop().name == "Odcinek 045 (3).mkv" and o.record().parent == o.videos
+    # start odrzucony przez OBS (np. brak miejsca): po chwili zwykły start nie trafia już do odcinka
+    o.api.on_start = lambda: None
+    o.click("record_new")
+    o.wait(11)
+    assert o.record().parent == o.videos
+
+
+def test_lua_record_into_folder_made_elsewhere(tmp_path, base):
+    """Ostatni folder założony ręcznie: bez projektu dostaje opis (Studio-HD go wykryje), z projektem – nie."""
+    opts = OB.ObsSettings(True, str(base), F.BUILTIN_UID)
+    o = Obs(tmp_path, opts)
+    o.click("record_last")
+    root = base / "ODCINEK 43 – Boss"
+    p = o.stop()
+    assert p == root / "Nagrania" / "ODCINEK 43 – Boss.mkv"
+    os.utime(p, (time.time() - 60,) * 2)
+    ep = OB.pending_episodes(base)[0]
+    assert (ep.root, ep.nr, ep.title) == (root, 43, "") and OB.claim(ep).root == root
+    OB.mark_done(root)
+    (root / "Boss.shd").write_bytes(b"x")
+    o.click("record_last")
+    assert o.stop().name == "ODCINEK 43 – Boss (2).mkv" and not (root / OB.EPISODE_FILE).exists()
+    empty = tmp_path / "pusta"
+    empty.mkdir()
+    o = Obs(tmp_path, OB.ObsSettings(True, str(empty), F.BUILTIN_UID))
+    assert "Ostatni odcinek: brak" in o.lua.script_properties()["status"]["text"]
+    o.click("record_last")                                                       # nie ma ostatniego – zakłada pierwszy
+    assert o.stop().name == "Odcinek 001.mkv"
+
+
+def test_lua_last_episode_without_numbers(tmp_path, base):
+    F.save_template(F.FolderTemplate(uid="bez_nr", name="Data", folder_pattern="{data}", project_pattern="{data}",
+                                     folders=F.builtin_template().folders))
+    try:
+        o = Obs(tmp_path, OB.ObsSettings(True, str(base), "bez_nr"))
+    finally:
+        F.delete_template("bez_nr")
+    first = o.record()
+    (base / "zzz").mkdir()
+    o.click("record_last")
+    assert o.stop() == first.with_name(first.stem + " (2).mkv")
 
 
 def test_lua_markers_with_pause(tmp_path, base):

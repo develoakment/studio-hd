@@ -12,6 +12,9 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   szablonu co Studio-HD – i nagrywa do niego plik o tej samej nazwie („Odcinek 044”). Projekt z nagraniem i znacznikami
   na osi tworzysz potem z okna startowego, z **Plik → Odcinki z OBS…** albo przyciskiem na pasku stanu; przy okazji
   można dopisać tytuł. Folder nagrań ustawiony w OBS zostaje bez zmian.
+- **„Nagraj nowy odcinek” i „Nagraj w ostatnim odcinku”**: przyciski w oknie skryptu OBS i klawisze, które od razu
+  zaczynają nagrywanie. Dogrywka trafia do folderu z największym numerem jako „Odcinek 044 (2)”, także po ponownym
+  uruchomieniu OBS. Zwykły start nagrywania działa tak, jak wybrano w oknie skryptu.
 - **Własne schematy skrótów Trybu Wideo**: **Edytuj skróty…** (menu Wideo → „Schemat skrótów” albo **Ustawienia →
   Tryb Wideo → Montaż**) – zmiana skrótu każdej akcji, kilka skrótów na akcję, tworzenie, zmiana nazwy i usuwanie
   schematów. Program od razu pokazuje, że skrót jest już używany i przez którą akcję – można go przenieść;

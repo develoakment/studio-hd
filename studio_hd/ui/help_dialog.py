@@ -35,7 +35,9 @@ FIRST_STEPS = [
     ("Znaczniki i odcinki z OBS", "Ustawienia → OBS → „Zapisz skrypt”, potem w OBS: Narzędzia → Skrypty → „+” i wklej "
                                   "ścieżkę. Klawisze ustawisz w skrótach klawiszowych OBS. Znaczniki naciśnięte w "
                                   "trakcie nagrywania pojawią się na osi razem z nagraniem, a OBS założy folder "
-                                  "odcinka z następnym numerem. Projekt utworzysz w oknie startowym albo przez Plik → "
+                                  "odcinka z następnym numerem. Dogrywkę do ostatniego odcinka zaczniesz przyciskiem "
+                                  "albo klawiszem „Nagraj w ostatnim odcinku”. Projekt utworzysz w oknie startowym "
+                                  "albo przez Plik → "
                                   "„Odcinki z OBS…”."),
     ("Odtwarzanie", "{play} – odtwórz / pauza, {shuttle_back} / {shuttle_stop} / {shuttle_fwd} – do tyłu / stop / do "
                     "przodu (kolejne {shuttle_fwd} przyspiesza), "
