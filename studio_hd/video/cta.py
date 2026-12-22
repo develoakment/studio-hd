@@ -1052,6 +1052,69 @@ def initial_rect(template: str, seq_w: float, seq_h: float) -> list[float]:
     return [x, y, w, h]
 
 
+# ---------------------------------------------------------------- miejsce bazowe z Ustawień
+# social/place/<płótno>/<szablon> = "cx;cy;szer" – środek i szerokość w ułamkach kadru; brak = ``initial_rect``
+
+CANVASES: dict[str, tuple[str, tuple[int, int]]] = {
+    "landscape": ("Poziome 16:9 (film)", (1920, 1080)),
+    "portrait": ("Pionowe 9:16 (Shorts, TikTok, Rolki)", (1080, 1920)),
+}
+MIN_PLACE_W = 0.05
+
+
+def canvas_of(seq_w: float, seq_h: float) -> str:
+    """Płótno sekwencji: pionowa – ``portrait``, pozioma i kwadratowa – ``landscape``."""
+    return "landscape" if seq_w >= seq_h else "portrait"
+
+
+def place_key(canvas: str, template: str) -> str:
+    return f"social/place/{canvas}/{template}"
+
+
+def place_rect(place, template: str, seq_w: float, seq_h: float) -> list[float]:
+    """Miejsce (środek i szerokość w ułamkach kadru) → prostokąt w pikselach, w całości w kadrze."""
+    W, H = TEMPLATES.get(template, TEMPLATES[DEFAULT_TEMPLATE]).size
+    w = seq_w * min(1.0, max(MIN_PLACE_W, place[2]))
+    w = min(w, seq_h * W / H)
+    h = w * H / W
+    x = min(max(0.0, place[0] * seq_w - w / 2), seq_w - w)
+    y = min(max(0.0, place[1] * seq_h - h / 2), seq_h - h)
+    return [x, y, w, h]
+
+
+def rect_place(rect, seq_w: float, seq_h: float) -> tuple[float, float, float]:
+    x, y, w, h = rect
+    return ((x + w / 2) / seq_w, (y + h / 2) / seq_h, w / seq_w)
+
+
+def default_place(canvas: str, template: str) -> tuple[float, float, float]:
+    size = CANVASES[canvas][1]
+    return rect_place(initial_rect(template, *size), *size)
+
+
+def load_place(settings, canvas: str, template: str) -> tuple[float, float, float] | None:
+    """Miejsce ustawione przez użytkownika (None – domyślne albo zapis uszkodzony)."""
+    raw = settings.value(place_key(canvas, template), "") if settings is not None else ""
+    try:
+        cx, cy, w = (float(v) for v in str(raw or "").split(";"))
+    except ValueError:
+        return None
+    return (cx, cy, w) if all(math.isfinite(v) and 0 <= v <= 1 for v in (cx, cy, w)) else None
+
+
+def save_place(settings, canvas: str, template: str, place) -> None:
+    if place is None:
+        settings.remove(place_key(canvas, template))
+    else:
+        settings.setValue(place_key(canvas, template), ";".join(f"{v:.5f}" for v in place))
+
+
+def base_rect(settings, template: str, seq_w: float, seq_h: float) -> list[float]:
+    """Prostokąt nowej animacji: miejsce z Ustawień dla płótna sekwencji, a bez niego ``initial_rect``."""
+    place = load_place(settings, canvas_of(seq_w, seq_h), template)
+    return place_rect(place, template, seq_w, seq_h) if place else initial_rect(template, seq_w, seq_h)
+
+
 def is_cta(c) -> bool:
     return getattr(c, "stream", "") == "element" and isinstance(c.props.get("cta"), dict)
 
@@ -1263,16 +1326,23 @@ class CtaRenderer:
 _THUMB_AVATARS = AvatarCache()          # miniatury rysuje tylko wątek interfejsu
 
 
+def still_time(spec: dict) -> float:
+    """Chwila nieruchomej miniatury: przyciski – tuż przed kliknięciem (kolor platformy), reakcje – po."""
+    tpl = spec.get("template") if spec.get("template") in TEMPLATES else DEFAULT_TEMPLATE
+    dur = TEMPLATES[tpl].dur
+    tc = click_time(spec, dur)
+    t = {"button": tc - 0.05, "button_minimal": tc - 0.15, "card": tc - 0.05, "avatar_follow": tc - 0.05,
+         "combo": tc + 0.9, "comment": tc + 1.6}.get(tpl, tc + 0.9)
+    return min(t, dur - OUTRO_S - 0.01)
+
+
 def thumbnail(spec: dict, w: int, h: int, t: float | None = None, bg: QColor | None = None) -> QImage:
     """Miniatura do panelu biblioteki: klatka tuż po kliknięciu (albo w chwili ``t``) wpisana w ``w``×``h``."""
     tpl = spec.get("template") if spec.get("template") in TEMPLATES else DEFAULT_TEMPLATE
     T = TEMPLATES[tpl]
     dur = T.dur
-    if t is None:                               # przyciski – tuż przed kliknięciem (kolor platformy), reakcje – po
-        tc = click_time(spec, dur)
-        t = {"button": tc - 0.05, "button_minimal": tc - 0.15, "card": tc - 0.05, "avatar_follow": tc - 0.05,
-             "combo": tc + 0.9, "comment": tc + 1.6}.get(tpl, tc + 0.9)
-        t = min(t, dur - OUTRO_S - 0.01)
+    if t is None:
+        t = still_time(spec)
     W, H = T.size
     m = margin(tpl) * 0.35
     s = min(w / (W + 2 * m), h / (H + 2 * m))

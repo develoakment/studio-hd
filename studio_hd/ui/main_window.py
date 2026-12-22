@@ -28,6 +28,7 @@ from studio_hd.core.export import build_name, export_scene
 from studio_hd.core.filters import default_filter, extract_palette
 from studio_hd.core.formats import FORMATS, get_format
 from studio_hd.core.imaging import load_source, pil_to_qimage, qimage_to_pil
+from studio_hd.core.base_layout import base_artboard
 from studio_hd.core.layouts import layout_to_artboard, save_user_layout
 from studio_hd.core.project import EXT, Project, new_artboard_data, pending_autosaves
 from studio_hd.core.reformat import reformat_artboard
@@ -707,7 +708,9 @@ class MainWindow(QMainWindow):
             if payload.get("mode") == "video":
                 self._new_video_project(payload)
             else:
-                d = new_artboard_data(payload["format"], payload.get("w"), payload.get("h"), master=True)
+                fmt = (payload["format"], payload.get("w"), payload.get("h"))
+                d = (base_artboard(self.settings, *fmt, master=True) if payload.get("base_layout", True) else None) \
+                    or new_artboard_data(*fmt, master=True)
                 self.set_project(Project(tr("Bez tytułu"), [d]))
                 self.set_mode("graphics")
             self._welcome()
@@ -768,7 +771,8 @@ class MainWindow(QMainWindow):
         „Dopasuj do nagrania” (rozmiar i kl/s pierwszego wstawionego pliku)."""
         from studio_hd.video.formats import parse_fps
         from studio_hd.video.timeline import Sequence
-        p = Project(tr("Bez tytułu"), [new_artboard_data("yt_thumb", master=True)], mode="video")
+        thumb = base_artboard(self.settings, "yt_thumb", master=True) or new_artboard_data("yt_thumb", master=True)
+        p = Project(tr("Bez tytułu"), [thumb], mode="video")
         s = payload.get("seq")
         name = (s or {}).get("name") or payload.get("name") or tr("Sekwencja 1")
         if s:
@@ -2143,10 +2147,11 @@ class MainWindow(QMainWindow):
             d = layout_to_artboard(lt, name=self.project.unique_scene_name(tr(lt["name"])), master=False)
             sc = self._add_artboard(d)
         else:
-            _k, key, w, h, name, bg = choice
+            _k, key, w, h, name, bg, *rest = choice           # 7. element: True = zacznij od layoutu bazowego
             from studio_hd.ui.new_artboard_dialog import format_name
             name = name or self.project.unique_scene_name(format_name(key, w, h))
-            sc = self._add_artboard(new_artboard_data(key, w, h, name=name, bg=bg))
+            d = base_artboard(self.settings, key, w, h, name=name) if rest and rest[0] else None
+            sc = self._add_artboard(d or new_artboard_data(key, w, h, name=name, bg=bg))
         self.layers.rebuild()
         self.statusBar().showMessage(tr("Dodano grafikę") + f": {sc.name}", 3000)
         return sc
@@ -2312,11 +2317,11 @@ class MainWindow(QMainWindow):
         self._on_selection()
 
     # ================================================================ misc dialogs
-    def settings_dialog(self, page: str | None = None):
+    def settings_dialog(self, page: str | None = None, focus=None):
         """Okno Ustawień (etap 17): Zastosuj / OK wołają ``apply_settings_now``."""
         dlg = SettingsDialog(self.settings, self)
         if page:
-            dlg.show_page(page)
+            dlg.show_page(page, focus)
         dlg.exec()
 
     def apply_settings_now(self) -> None:

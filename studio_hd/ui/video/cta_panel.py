@@ -15,6 +15,7 @@ from studio_hd.canvas.view import ITEM_MIME
 from studio_hd.i18n import tr
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.fx_browser import Tile, TilePanel
+from studio_hd.ui.widgets import link_hint
 from studio_hd.video import cta as C
 
 THUMB_W, THUMB_H = 192, 108
@@ -57,6 +58,7 @@ class CtaTile(Tile):
 class CtaPanel(TilePanel):
     cta_chosen = Signal(str, str)            # szablon, platforma
     schedule_requested = Signal()            # „Co X minut…” – animacje rozłożone przez cały film
+    place_requested = Signal()               # odnośnik do miejsc bazowych w Ustawieniach
 
     CATEGORIES = C.CATEGORIES
 
@@ -65,6 +67,10 @@ class CtaPanel(TilePanel):
                             "Awatar, nazwę kanału i @handle ustawisz w Ustawieniach → Social media; teksty, kolory "
                             "i chwilę kliknięcia – we Właściwościach (zakładka Social), gdzie zapiszesz je też "
                             "jako domyślne na tym komputerze."), parent)
+        self.place_info = link_hint(tr("Miejsce i rozmiar, w którym pojawia się każda animacja (osobno 16:9 i 9:16), "
+                                       "ustawisz w {link}."), tr("Ustawienia → Social media → Miejsce bazowe"),
+                                    self.place_requested.emit)
+        self.body_layout.insertWidget(1, self.place_info)
         self.spec_fn = spec_fn or (lambda t, p, lang=None: C.make_spec(t, p, None, lang))
         self.settings = settings
         self._specs: dict[str, dict] = {}

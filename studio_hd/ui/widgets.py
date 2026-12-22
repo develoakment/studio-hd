@@ -242,6 +242,20 @@ class Collapsible(QWidget):
         self.btn.setIcon(icon("chevron_down" if on else "chevron_up", "dim"))
 
 
+def link_hint(text: str, link: str, callback) -> QLabel:
+    """Podpowiedź z odnośnikiem: ``{link}`` w ``text`` staje się klikalnym tekstem ``link``."""
+    from html import escape
+
+    from studio_hd.ui import theme as T
+    a = f"<a href='#' style='color:{T.current_accent()}'>{escape(link)}</a>"
+    lb = hint(escape(text).replace("{link}", a))
+    lb.setTextFormat(Qt.TextFormat.RichText)
+    lb.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                               | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+    lb.linkActivated.connect(lambda _l: callback())
+    return lb
+
+
 def hint(text: str) -> QLabel:
     lb = QLabel(text)
     lb.setObjectName("Hint")

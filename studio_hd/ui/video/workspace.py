@@ -367,6 +367,7 @@ class VideoWorkspace(QWidget):
         self.social = CtaPanel(self.cta_spec, self.settings)     # animacje Subskrybuj / Like / Dzwonek
         self.social.cta_chosen.connect(lambda tid, plat: self.add_cta(tid, plat))
         self.social.schedule_requested.connect(self.social_schedule_dialog)
+        self.social.place_requested.connect(lambda: self.social_place_settings())
         from studio_hd.ui.video.voice_panel import VoicePanel, VoiceRecording
         self.voice = VoiceRecording(self)                 # etap 28: nagrywanie głosu (stan) + zakładka „Głos”
         self.voice_panel = VoicePanel(self.voice)
@@ -3029,9 +3030,12 @@ class VideoWorkspace(QWidget):
             return
         from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
         from studio_hd.ui.video.layout_dialog import VerticalDialog
+        from studio_hd.video import shorts_defaults as SDF
         from studio_hd.video.layouts import vertical_sequence
         main = self._main_media()
-        dlg = VerticalDialog(src.name, list(BUILTIN_TEXT_STYLES), self, bool(main and main.facecam))
+        dlg = VerticalDialog(src.name, list(BUILTIN_TEXT_STYLES), self, bool(main and main.facecam),
+                             defaults=SDF.load(self.settings), project=self.project.name)
+        dlg.settings_requested.connect(lambda: self._shorts_settings(dlg))
         if template:
             dlg.template.setCurrentIndex(max(0, dlg.template.findData(template)))
         dlg.facecam_requested.connect(lambda: dlg.set_facecam_state(self.edit_facecam() or bool(
@@ -3052,6 +3056,14 @@ class VideoWorkspace(QWidget):
         self.set_current(seq.uid)
         self.sequences_changed.emit()
         self.status.emit(tr("Utworzono sekwencję pionową: {name}").format(name=seq.name))
+
+    def _shorts_settings(self, dlg) -> None:
+        """Odnośnik w oknie „Szablon pionowy”: Ustawienia → Tryb Wideo → Shortsy; zmienione wartości trafiają do okna."""
+        from studio_hd.video import shorts_defaults as SDF
+        self.open_settings("video", "shorts")
+        new = SDF.load(self.settings)
+        if new != dlg.defaults:
+            dlg.set_defaults(new)
 
     # ================================================================ highlighty i Shortsy seryjnie (etap 8)
     def _sequence_name(self, uid: str) -> str | None:
@@ -3150,15 +3162,19 @@ class VideoWorkspace(QWidget):
             return []
         from studio_hd.canvas.items.text import BUILTIN_TEXT_STYLES
         from studio_hd.ui.video.layout_dialog import VerticalDialog
+        from studio_hd.video import shorts_defaults as SDF
+        order = [m["uid"] for m in sorted((m for m in src.markers if edit.is_range(m)), key=lambda m: m["time"])]
         ranges = []
         for u in uids:
             m = self._marker(u)
             a, b = edit.short_span(src, m)
             ranges.append({"uid": u, "name": m.get("name") or tr("Short"), "start": ticks_to_s(a),
-                           "end": ticks_to_s(b)})
+                           "end": ticks_to_s(b), "nr": order.index(u) + 1 if u in order else 1})
         main = self._main_media()
         dlg = VerticalDialog(src.name, list(BUILTIN_TEXT_STYLES), self, bool(main and main.facecam), ranges=ranges,
-                             duration_s=ticks_to_s(src.duration), warn_s=edit.SHORT_WARN_S)
+                             duration_s=ticks_to_s(src.duration), warn_s=edit.SHORT_WARN_S,
+                             defaults=SDF.load(self.settings), project=self.project.name)
+        dlg.settings_requested.connect(lambda: self._shorts_settings(dlg))
         dlg.facecam_requested.connect(lambda: dlg.set_facecam_state(self.edit_facecam() or bool(
             main and main.facecam)))
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -3168,9 +3184,11 @@ class VideoWorkspace(QWidget):
                   blur_bg=dlg.blur_bg.isChecked(),
                   top_text=None if dlg.top_from_name.isChecked() else dlg.top.text().strip())
         if dlg.joined:
+            if kw["top_text"] is None and dlg.name.text().strip() == dlg.default_name() != dlg.highlight_name():
+                kw["top_text"] = dlg.highlight_name()        # wzór nazwy nie trafia do napisu u góry
             return self.create_joined_short(uids, dlg.template.currentData(), name=dlg.joined_name(), **kw)
         if dlg.all_selected:
-            return self.create_shorts(uids, dlg.template.currentData(), **kw)
+            return self.create_shorts(uids, dlg.template.currentData(), names=[dlg.auto_name(r) for r in ranges], **kw)
         a, b = dlg.span()
         return self.create_shorts([uids[0]], dlg.template.currentData(), spans=[(s_to_ticks(a), s_to_ticks(b))],
                                   names=[dlg.name.text().strip()], **kw)
@@ -3739,16 +3757,17 @@ class VideoWorkspace(QWidget):
         self.library.schedule_refresh()
 
     # ================================================================ napisy z głosu (etapy 28–29)
-    def open_settings(self, page: str | None = None) -> None:
-        """Okno Ustawień na stronie ``page`` (np. „speech” – modele rozpoznawania mowy)."""
+    def open_settings(self, page: str | None = None, focus=None) -> None:
+        """Okno Ustawień na stronie ``page`` (np. „speech” – modele rozpoznawania mowy); ``focus`` – ustawienie na
+        tej stronie (``SettingsPage.focus_on``)."""
         win = self.window()
         if win is not self and hasattr(win, "settings_dialog"):
-            win.settings_dialog(page)
+            win.settings_dialog(page, focus)
             return
         from studio_hd.ui.settings_dialog import SettingsDialog
         dlg = SettingsDialog(self.settings, self)
         if page:
-            dlg.show_page(page)
+            dlg.show_page(page, focus)
         dlg.exec()
         self.apply_video_settings()
 
@@ -4307,6 +4326,17 @@ class VideoWorkspace(QWidget):
         from studio_hd.video import cta as CTA
         return CTA.spec_from_settings(self.settings, template, platform, lang)
 
+    def cta_rect(self, template: str, w: float, h: float) -> list[float]:
+        """Miejsce bazowe animacji z Ustawień → Social media (osobno 16:9 i 9:16)."""
+        from studio_hd.video import cta as CTA
+        return CTA.base_rect(self.settings, template, w, h)
+
+    def social_place_settings(self, template: str | None = None) -> None:
+        """Ustawienia → Social media → Miejsce bazowe: płótno bieżącej sekwencji i wskazana animacja."""
+        from studio_hd.video import cta as CTA
+        canvas = CTA.canvas_of(self.seq.width, self.seq.height) if self.seq else "landscape"
+        self.open_settings("social", (canvas, template))
+
     def add_cta(self, template: str, platform: str | None = None, at: int | None = None,
                 track_uid: str | None = None) -> list:
         """Zakładka „Social”: animacja (Subskrybuj, karta kanału, like…) w miejscu głowicy albo upuszczenia.
@@ -4319,8 +4349,8 @@ class VideoWorkspace(QWidget):
         spec = self.cta_spec(template, plat, self.social.lang())
         tpl = CTA.TEMPLATES[template]
         new = self.insert_element(CTA.element_data(template), CTA.label(spec), at, track_uid, seconds=tpl.dur,
-                                  show=False, props={"cta": spec, "rect": CTA.initial_rect(template, self.seq.width,
-                                                                                           self.seq.height)})
+                                  show=False, props={"cta": spec, "rect": self.cta_rect(template, self.seq.width,
+                                                                                        self.seq.height)})
         if new:
             self.show_properties("cta")
         return new
@@ -4334,6 +4364,7 @@ class VideoWorkspace(QWidget):
         pat = CS.current_pattern(self.seq) or saved_pattern(self.settings) or \
             {"platform": self.social.platform(), "lang": self.social.lang()}
         dlg = SocialScheduleDialog(pat, ticks_to_s(CS.content_end(self.seq)), len(CS.auto_clips(self.seq)), self)
+        dlg.place_requested.connect(lambda: self.social_place_settings(next(iter(dlg.chosen_templates()), None)))
         if not dlg.exec():
             return
         if dlg.result_action == "remove":
@@ -4349,7 +4380,8 @@ class VideoWorkspace(QWidget):
         if not self.doc:
             return []
         new = self.doc.edit(tr("Animacje social media co X minut"),
-                            lambda: CS.apply(self.seq, pattern, lambda t, p, lang: self.cta_spec(t, p, lang))) or []
+                            lambda: CS.apply(self.seq, pattern, lambda t, p, lang: self.cta_spec(t, p, lang),
+                                             self.cta_rect)) or []
         p = CS.norm_pattern(pattern)
         if new:
             self.timeline.select([c.uid for c in new])

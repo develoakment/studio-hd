@@ -96,13 +96,16 @@ def _social_track(seq: Sequence, prefer: str | None) -> Track:
 
 
 Specs = Callable[[str, str, str], dict]     # (szablon, platforma, język) -> specyfikacja CTA
+Rects = Callable[[str, float, float], list]  # (szablon, szerokość, wysokość sekwencji) -> prostokąt
 
 
-def apply(seq: Sequence, pattern: dict, spec_fn: Specs | None = None) -> list[Clip]:
+def apply(seq: Sequence, pattern: dict, spec_fn: Specs | None = None, rect_fn: Rects | None = None) -> list[Clip]:
     """Rozkłada animacje według wzoru na ścieżce „Social” (poprzednio rozłożone – zastąpione). ``spec_fn`` daje
-    specyfikację z Ustawień tego komputera (profil, wersja językowa, zapisane domyślne)."""
+    specyfikację z Ustawień tego komputera (profil, wersja językowa, zapisane domyślne), ``rect_fn`` – miejsce
+    bazowe z Ustawień (bez niego ``initial_rect``)."""
     p = norm_pattern(pattern)
     spec_fn = spec_fn or (lambda t, pl, lang: C.make_spec(t, pl, None, lang))
+    rect_fn = rect_fn or C.initial_rect
     old = auto_clips(seq)
     prefer = old[0][0].uid if old else None
     for t, c in old:                                  # ścieżkę zostawiamy – nowe animacje trafią na nią
@@ -120,7 +123,7 @@ def apply(seq: Sequence, pattern: dict, spec_fn: Specs | None = None) -> list[Cl
         spec = spec_fn(tpl, p["platform"], p["lang"])
         c = seq.insert_element(C.element_data(tpl), s_to_ticks(t_s), s_to_ticks(C.TEMPLATES[tpl].dur), track,
                                C.label(spec))
-        c.props.update({"cta": spec, "rect": C.initial_rect(tpl, seq.width, seq.height),
+        c.props.update({"cta": spec, "rect": rect_fn(tpl, seq.width, seq.height),
                         AUTO_KEY: copy.deepcopy(p)})
         out.append(c)
     return out

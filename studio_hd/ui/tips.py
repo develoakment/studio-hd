@@ -1058,3 +1058,29 @@ TIPS.update({
                                 "Przeciąganie, przyciąganie do krawędzi i układy Windows 11 działają jak zwykle. "
                                 "Zmiana po ponownym uruchomieniu programu.",
 })
+
+# miejsca bazowe animacji, domyślne Shortsy, layout bazowy grafik (Ustawienia)
+TIPS.update({
+    "Płótno miejsca bazowego": (
+        "Które miejsce ustawiasz: dla filmów poziomych 16:9 (także kwadratowych) czy pionowych 9:16."),
+    "Animacja miejsca bazowego": (
+        "Animacja, której miejsce i rozmiar ustawiasz – każda ma własne."),
+    "Środek w poziomie": (
+        "Położenie środka animacji od lewej krawędzi kadru (50 % = środek)."),
+    "Środek w pionie": (
+        "Położenie środka animacji od góry kadru (50 % = środek)."),
+    "Szerokość animacji": (
+        "Szerokość animacji jako część szerokości kadru; wysokość zmienia się proporcjonalnie."),
+    "Domyślne miejsce": (
+        "Przywraca wbudowane miejsce i rozmiar tej animacji na tym płótnie."),
+    "Wzorzec nazwy Shorta": (
+        "Nazwa nowego Shorta z highlightu, np. „{źródło} – {highlight}” albo „Short {nr} – {highlight}”."
+        " Pusta zmienna znika razem z separatorem."),
+    "Wybierz layout bazowy": (
+        "Otwiera galerię layoutów (wbudowane i Twoje) pasujących do tej orientacji."),
+    "Bez layoutu bazowego": (
+        "Nowe grafiki tej orientacji zaczynają się od pustej kartki."),
+    "Zacznij od layoutu bazowego": (
+        "Nowa grafika dostaje elementy i tło layoutu bazowego z Ustawień → Grafika, dopasowane do "
+        "wybranego formatu. Odznacz, aby zacząć od pustej kartki."),
+})
