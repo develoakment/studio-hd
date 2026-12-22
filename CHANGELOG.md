@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.8 – (w przygotowaniu)
+## 2.3.8 – 2026-12-22
 
 - **Miejsce bazowe animacji Social**: w **Ustawienia → Social media** na przykładowym kadrze ustawisz, gdzie i w jakim
   rozmiarze pojawia się każda animacja – osobno dla filmu 16:9 i pionowego Shorta 9:16 (z zaznaczonymi obszarami, które
@@ -18,6 +18,9 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   Ręcznie: **Pomoc → Sprawdź aktualizacje…** (pokazuje też „Masz najnowszą wersję” albo powód błędu). Wyłączysz to
   w **Ustawienia → Ogólne → Aktualizacje**. Program wysyła tylko zapytanie o numer wersji – żadnych danych o Tobie,
   komputerze ani projektach; bez internetu nic się nie dzieje.
+
+- **Szybsza biblioteka**: miniatury wczytują się w tle i tylko dla widocznych kafelków, więc wyszukiwanie z tysiącami
+  wyników nie zacina programu; pamięć zajmowana przez miniatury ma limit.
 
 ## 2.3.7 – 2026-12-09
 
