@@ -22,7 +22,8 @@ from studio_hd.ui import loading as L
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.inspector import ClipInspector
-from studio_hd.ui.video.keymap import DEFAULT_SCHEME, KEYS, keys_for
+from studio_hd.ui.video import keymap as KM
+from studio_hd.ui.video.keymap import KEYS
 from studio_hd.ui.video.markers_panel import MarkersPanel
 from studio_hd.ui.video.preview import PLAY_RATE_KEY, FullscreenPreview, PreviewWidget, TransportBar, play_rate
 from studio_hd.ui.video.preview_edit import PreviewEditor
@@ -266,7 +267,7 @@ class VideoWorkspace(QWidget):
         self._fullscreen: FullscreenPreview | None = None
         self._resume_after_scrub = False
         self._hl_start: int | None = None        # początek highlightu po pierwszym H
-        self.scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
+        self.scheme = KM.find(self.settings).sid
         self.actions_by_id: dict[str, QAction] = {}
         self.script_window = None              # okno Scenariusza (etap 24), tworzone przy pierwszym otwarciu
         # etap 27: „zmieniona od eksportu” – numer zmiany stosu cofania każdej sekwencji i skrót liczony raz na zmianę
@@ -624,10 +625,12 @@ class VideoWorkspace(QWidget):
         self.apply_scheme(self.scheme)
 
     def apply_scheme(self, scheme: str) -> None:
-        self.scheme = scheme if scheme in ("filmora", "camtasia") else DEFAULT_SCHEME
-        self.settings.setValue("video/keymap", self.scheme)
+        sch = KM.find(self.settings, scheme)
+        self.scheme = sch.sid
+        self.settings.setValue(KM.KEY_ACTIVE, self.scheme)
+        resolved = sch.resolved()
         for aid, a in self.actions_by_id.items():
-            keys = [QKeySequence(k) for k in keys_for(aid, self.scheme)]
+            keys = [QKeySequence(k) for k in resolved[aid]]
             a.setShortcuts(keys)
             set_tip(a, KEYS[aid][0])
             if keys:
@@ -759,10 +762,29 @@ class VideoWorkspace(QWidget):
 
     def _add_scheme_menu(self, m: QMenu) -> None:
         km = m.addMenu(tr("Schemat skrótów"))
-        for key, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
-            a = km.addAction(tr(label), lambda k=key: self.apply_scheme(k))
+        self._fill_scheme_menu(km)
+        km.aboutToShow.connect(lambda: self._fill_scheme_menu(km))         # własne schematy mogły się zmienić
+
+    def _fill_scheme_menu(self, km: QMenu) -> None:
+        km.clear()
+        for sch in KM.all_schemes(self.settings):
+            a = km.addAction(sch.name.replace("&", "&&"), lambda k=sch.sid: self.apply_scheme(k))
             a.setCheckable(True)
-            km.aboutToShow.connect(lambda a=a, k=key: a.setChecked(self.scheme == k))
+            a.setChecked(self.scheme == sch.sid)
+        km.addSeparator()
+        a = km.addAction(icon("settings"), tr("Edytuj skróty…"), lambda: self.edit_shortcuts())
+        set_tip(a, "Edytuj skróty…")
+
+    def edit_shortcuts(self, run: bool = True):
+        """Okno edycji schematów skrótów; OK zapisuje schematy i włącza wybrany."""
+        from studio_hd.ui.video.keymap_dialog import KeymapDialog
+        win = self.window()
+        reserved = win.video_reserved_keys() if hasattr(win, "video_reserved_keys") else {}
+        dlg = KeymapDialog(self.settings, self.scheme, reserved, self)
+        dlg.accepted.connect(lambda: self.apply_scheme(dlg.scheme.sid))
+        if run:
+            dlg.exec()
+        return dlg
 
     def _fill_full_menu(self, m: QMenu) -> None:
         """Wszystkie polecenia Trybu Wideo na jednej liście (pozycja „Pokaż wszystkie”)."""
@@ -2894,9 +2916,7 @@ class VideoWorkspace(QWidget):
         (etap 18)."""
         self.timeline.set_wave_style(wave_style(self.settings), wave_scale(self.settings))
         self.set_play_rate(play_rate(self.settings))
-        scheme = str(self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
-        if scheme != self.scheme:
-            self.apply_scheme(scheme)
+        self.apply_scheme(KM.find(self.settings).sid)
         try:
             dur = float(self.settings.value("video/trans_dur", self.trans_dur_s) or self.trans_dur_s)
         except (TypeError, ValueError):

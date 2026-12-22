@@ -61,7 +61,7 @@ def ui_tables() -> dict[str, list[str]]:
         "TIPS (opisy)": list(T.TIPS.values()),
         "GENERIC": list(T.GENERIC.values()),
         "KEYS": [v[0] for v in K.KEYS.values()],
-        "SCHEMES": [],                                       # nazwy własne (Filmora, Camtasia) – bez tłumaczenia
+        "SCHEMES": [],                                       # nazwy własne (Base 1, Base 2) – bez tłumaczenia
         "SHORTCUTS_HELP": [v for _k, v in MW.SHORTCUTS_HELP],
         "FIRST_STEPS": [s for pair in H.FIRST_STEPS for s in pair],
         "vfx": [d.label for d in VFX.FX.values()] + [p.label for d in VFX.FX.values() for p in d.params],
@@ -148,6 +148,7 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     from studio_hd.ui.settings_dialog import PAGES, SettingsDialog
     from studio_hd.ui.help_dialog import AboutDialog, HelpDialog
     from studio_hd.ui.main_window import SHORTCUTS_HELP
+    from studio_hd.ui.video import keymap as KM
     from studio_hd.ui.video.chapters_dialog import ChaptersDialog
     from studio_hd.ui.video.export_dialog import VideoExportDialog
     from tests.media_samples import make_video
@@ -184,8 +185,8 @@ def test_runtime_texts_have_english(qapp, tmp_path, english):
     for i in range(batch.scope.count()):
         batch.scope.setCurrentIndex(i)
     dialogs = [VideoExportDialog(ws.seq, w.project.media, w.project.name, w.settings, ws), ChaptersDialog(ws.seq, ws),
-               SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, "camtasia", "video", w), AboutDialog("x", "y", w),
-               batch]
+               SettingsDialog(w.settings, w), HelpDialog(SHORTCUTS_HELP, KM.find(w.settings, "base2"), "video", w), AboutDialog("x", "y", w),
+               batch, ws.edit_shortcuts(run=False)]
     settings_dlg = dialogs[2]                            # etap 17: każda strona okna Ustawień
     for key, *_r in PAGES:
         settings_dlg.show_page(key)
@@ -273,9 +274,10 @@ def _user_text(s: str) -> bool:
 def test_new_dialogs_have_tips(qapp, tmp_path):
     from studio_hd.ui.help_dialog import AboutDialog, HelpDialog, license_path
     from studio_hd.ui.main_window import SHORTCUTS_HELP
+    from studio_hd.ui.video import keymap as KM
     from tests.test_ui import _all_buttons_without_tip
     about = AboutDialog("x", "y")
-    help_ = HelpDialog(SHORTCUTS_HELP, "filmora", "start")
+    help_ = HelpDialog(SHORTCUTS_HELP, KM.builtin_schemes()[0], "start")
     assert _all_buttons_without_tip(about) == [] and _all_buttons_without_tip(help_) == []
     assert license_path("LICENSE") is not None and license_path("THIRD-PARTY-LICENSES.md") is not None
     assert "github.com/develoakment/studio-hd" in about.label.text()

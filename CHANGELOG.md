@@ -2,6 +2,14 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## Następna wersja
+
+- **Własne schematy skrótów Trybu Wideo**: **Edytuj skróty…** (menu Wideo → „Schemat skrótów” albo **Ustawienia →
+  Tryb Wideo → Montaż**) – zmiana skrótu każdej akcji, kilka skrótów na akcję, tworzenie, zmiana nazwy i usuwanie
+  schematów. Program od razu pokazuje, że skrót jest już używany i przez którą akcję – można go przenieść;
+  skrótów całego programu (np. Ctrl+S) nie da się zająć.
+- Schematy wbudowane nazywają się teraz **Base 1** i **Base 2**; dotychczasowy wybór zostaje.
+
 ## 2.3.8 – 2026-12-22
 
 - **Miejsce bazowe animacji Social**: w **Ustawienia → Social media** na przykładowym kadrze ustawisz, gdzie i w jakim

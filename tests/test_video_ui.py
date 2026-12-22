@@ -240,10 +240,10 @@ def test_keymap_schemes(qapp, tmp_path, clip4):
     w, ws, _aid = _video_window(tmp_path, clip4)
     from PySide6.QtGui import QKeySequence
     assert ws.actions_by_id["split"].shortcut() == QKeySequence("Ctrl+B")
-    ws.apply_scheme("camtasia")
+    ws.apply_scheme("base2")
     assert ws.actions_by_id["split"].shortcut() == QKeySequence("S")
-    assert w.settings.value("video/keymap") == "camtasia"
-    ws.apply_scheme("filmora")
+    assert w.settings.value("video/keymap") == "base2"
+    ws.apply_scheme("base1")
     ws.close()
 
 

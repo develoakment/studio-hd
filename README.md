@@ -72,11 +72,11 @@ recognition** page:
 ## Video mode
 
 The **Graphics mode / Video mode** switch is on the top bar – the same `.shd` project. A short guide is built into
-the program: *Help → Getting started with Video Mode* (F1 also shows the shortcuts of both schemes).
+the program: *Help → Getting started with Video Mode* (F1 also shows the shortcuts of every scheme).
 
 - **OBS recordings**: MP4/MKV/MOV 1080p60 up to 2 h, every OBS audio track (game, microphone, Discord) on a separate
   audio track, variable frame rate (VFR) recordings. Recordings are **linked**, not copied.
-- **Timeline** like in Filmora / Camtasia (choice of shortcut scheme): cut, ripple delete, trimming, snapping,
+- **Timeline** with a choice of shortcut schemes (Base 1, Base 2 or your own, with conflict detection): cut, ripple delete, trimming, snapping,
   markers during playback (M), J/K/L, frame by frame, thumbnails and waveforms (growing from the bottom like in
   Camtasia, linear or dB scale), several sequences per project, **nested sequences**. **Copy / cut / paste clips**
   (Ctrl+C / X / V at the playhead, Ctrl+Shift+V paste with ripple, Ctrl+D duplicate, Ctrl+Alt+V paste attributes) –
@@ -215,7 +215,7 @@ simply exports more slowly.
 - **Feed preview** for YouTube / IG profile grid, layers, alignment, snapping, rulers, grid, eyedropper, emoji as
   stickers, batch image converter/compression.
 
-Help and keyboard shortcuts (Graphics, Video mode – Filmora / Camtasia): `F1` in the app. Library data:
+Help and keyboard shortcuts (Graphics, Video mode – Base 1, Base 2 and your own schemes): `F1` in the app. Library data:
 `%APPDATA%\StudioHD`.
 
 ## Logs and crashes

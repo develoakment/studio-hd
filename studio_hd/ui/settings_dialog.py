@@ -456,14 +456,17 @@ class VideoPage(SettingsPage):
     key = "video"
 
     def build(self) -> None:
-        from studio_hd.ui.video.keymap import SCHEMES
         f = self.group(tr("Montaż"))
         self.scheme = QComboBox()
-        for k, label in (("filmora", "Jak w Filmorze"), ("camtasia", "Jak w Camtasii")):
-            if k in SCHEMES:
-                self.scheme.addItem(tr(label), k)
+        self._fill_schemes()
         set_tip(self.scheme, "Schemat skrótów")
-        f.addRow(tr("Schemat skrótów"), self.scheme)
+        self.b_keys = QPushButton(icon("settings"), tr("Edytuj skróty…"))
+        set_tip(self.b_keys, "Edytuj skróty…")
+        self.b_keys.clicked.connect(lambda: self.edit_shortcuts())
+        krow = QHBoxLayout()
+        krow.addWidget(self.scheme, 1)
+        krow.addWidget(self.b_keys)
+        f.addRow(tr("Schemat skrótów"), krow)
         self.trans_dur = QDoubleSpinBox()
         self.trans_dur.setRange(0.1, 5.0)
         self.trans_dur.setSingleStep(0.1)
@@ -648,6 +651,33 @@ class VideoPage(SettingsPage):
         self.sh_share.setValue(d["facecam_share"])
         self.sh_name.setText(d["name_pattern"])
 
+    def _fill_schemes(self) -> None:
+        from studio_hd.ui.video import keymap as KM
+        self.scheme.blockSignals(True)
+        self.scheme.clear()
+        for sch in KM.all_schemes(self.dlg.settings):
+            self.scheme.addItem(sch.name, sch.sid)
+        self.scheme.blockSignals(False)
+
+    def edit_shortcuts(self, run: bool = True):
+        """Edytor schematów. Jego OK zapisuje schematy od razu, a wybór schematu – dopiero Zastosuj / OK Ustawień."""
+        from studio_hd.ui.video.keymap_dialog import KeymapDialog
+        par = self.dlg.parent()
+        reserved = par.video_reserved_keys() if hasattr(par, "video_reserved_keys") else {}
+        d = KeymapDialog(self.dlg.settings, self.scheme.currentData(), reserved, self.dlg)
+        d.accepted.connect(lambda: self._schemes_edited(d.scheme.sid))
+        if run:
+            d.exec()
+        return d
+
+    def _schemes_edited(self, sid: str) -> None:
+        self._fill_schemes()
+        _combo_set(self.scheme, sid)
+        ws = self.dlg.workspace()
+        if ws is not None:                       # bieżący schemat mógł dostać inne klawisze albo zniknąć
+            ws.apply_scheme(ws.scheme)
+        self.changed.emit()
+
     def _save_shorts(self, s) -> None:
         from studio_hd.video import shorts_defaults as SDF
         SDF.save(s, {"template": self.sh_template.currentData(), "top_from_name": self.sh_top_from_name.isChecked(),
@@ -665,9 +695,10 @@ class VideoPage(SettingsPage):
 
     def load(self, s) -> None:
         self._load_shorts(s)
-        from studio_hd.ui.video.keymap import DEFAULT_SCHEME
+        from studio_hd.ui.video import keymap as KM
         from studio_hd.ui.video.visuals import wave_scale, wave_style
-        _combo_set(self.scheme, str(s.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME))
+        sid = str(s.value(KM.KEY_ACTIVE, KM.DEFAULT_SCHEME) or KM.DEFAULT_SCHEME)
+        _combo_set(self.scheme, KM.LEGACY.get(sid, sid))
         _combo_set(self.wave_style, wave_style(s))
         _combo_set(self.wave_scale, wave_scale(s))
         try:

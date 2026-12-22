@@ -1,10 +1,25 @@
-"""Skróty trybu Wideo: schemat jak w Filmorze (domyślny) albo jak w Camtasii."""
+"""Skróty Trybu Wideo: dwa schematy wbudowane (Base 1 – domyślny, Base 2) i schematy własne użytkownika.
+
+Własny schemat to wbudowany + same różnice (``Scheme.keys``), więc akcje dodane w nowszej wersji programu dostają
+skróty z bazy. Schemat nigdy nie ma jednego klawisza na dwóch akcjach (Qt nie wykonałby wtedy żadnej): skrót nadany
+przez użytkownika wygrywa z domyślnym, a ``assign`` zabiera go poprzedniej akcji.
+
+QSettings: ``video/keymap`` – id bieżącego schematu, ``video/keymaps`` – JSON z listą własnych.
+"""
 from __future__ import annotations
 
-SCHEMES = {"filmora": "Filmora", "camtasia": "Camtasia"}
-DEFAULT_SCHEME = "filmora"
+import json
+import uuid
+from dataclasses import dataclass, field
 
-# id: (etykieta, Filmora, Camtasia)
+from PySide6.QtGui import QKeySequence
+
+SCHEMES = {"base1": "Base 1", "base2": "Base 2"}
+DEFAULT_SCHEME = "base1"
+LEGACY = {"filmora": "base1", "camtasia": "base2"}         # id zapisane przez wersje do 2.3.8
+KEY_ACTIVE, KEY_CUSTOM = "video/keymap", "video/keymaps"
+
+# id: (etykieta, Base 1, Base 2)
 KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "play": ("Odtwórz / pauza", "Space", "Space"),
     "split": ("Podziel w miejscu głowicy", "Ctrl+B", "S"),
@@ -25,9 +40,9 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
     "clear_in": ("Usuń początek zakresu", "Alt+I", "Alt+I"),
     "clear_out": ("Usuń koniec zakresu", "Alt+O", "Alt+O"),
     "clear_range": ("Wyczyść zakres", "Alt+X", "Alt+X"),
-    "shuttle_back": ("Odtwarzaj do tyłu (J)", "J", "J"),
-    "shuttle_stop": ("Zatrzymaj (K)", "K", "K"),
-    "shuttle_fwd": ("Odtwarzaj / przyspiesz (L)", "L", "L"),
+    "shuttle_back": ("Odtwarzaj do tyłu", "J", "J"),
+    "shuttle_stop": ("Zatrzymaj", "K", "K"),
+    "shuttle_fwd": ("Odtwarzaj / przyspiesz", "L", "L"),
     "play_faster": ("Szybsze odtwarzanie podglądu", "Ctrl+Shift+.", "Ctrl+Shift+."),
     "play_slower": ("Wolniejsze odtwarzanie podglądu", "Ctrl+Shift+,", "Ctrl+Shift+,"),
     "prev_frame": ("Poprzednia klatka", "Left", "Left"),
@@ -101,7 +116,127 @@ KEYS: dict[str, tuple[str, str | tuple, str | tuple]] = {
 }
 
 
-def keys_for(action: str, scheme: str) -> list[str]:
-    _label, filmora, camtasia = KEYS[action]
-    k = camtasia if scheme == "camtasia" else filmora
+# ---------------------------------------------------------------- porównywanie klawiszy
+# znak z Shiftem → klawisz (układ US / polski programisty): „Ctrl++” i „Ctrl+Shift+=” to te same klawisze
+SHIFTED = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
+
+
+def canon(key: str) -> str:
+    """Postać do porównań: ta sama dla różnych zapisów tych samych klawiszy („Delete” / „Del”, „Ctrl++” / „Ctrl+Shift+=”)."""
+    s = QKeySequence(key).toString(QKeySequence.SequenceFormat.PortableText)
+    if not s:
+        return ""
+    if s.endswith("+"):
+        mods, base = s[:-1], "+"
+    else:
+        mods, _sep, base = s.rpartition("+")
+    ms = {m for m in mods.split("+") if m}
+    if base in SHIFTED:
+        base = SHIFTED[base]
+        ms.add("Shift")
+    return "+".join([*sorted(ms), base])
+
+
+def display(keys: list[str]) -> str:
+    return " / ".join(QKeySequence(k).toString(QKeySequence.SequenceFormat.NativeText) for k in keys)
+
+
+# ---------------------------------------------------------------- schemat
+def _base_keys(action: str, base: str) -> list[str]:
+    k = KEYS[action][2 if base == "base2" else 1]
     return [x for x in (k if isinstance(k, tuple) else (k,)) if x]
+
+
+@dataclass
+class Scheme:
+    sid: str
+    name: str
+    base: str = DEFAULT_SCHEME
+    keys: dict[str, list[str]] = field(default_factory=dict)      # tylko akcje zmienione względem bazy
+
+    @property
+    def builtin(self) -> bool:
+        return self.sid in SCHEMES
+
+    def resolved(self) -> dict[str, list[str]]:
+        """Skróty wszystkich akcji, bez powtórzeń: najpierw zmienione przez użytkownika, potem reszta z bazy."""
+        out: dict[str, list[str]] = {}
+        used: set[str] = set()
+        for aid in KEYS:
+            if aid in self.keys:
+                out[aid] = []
+                for k in self.keys[aid]:
+                    if canon(k) and canon(k) not in used:
+                        used.add(canon(k))
+                        out[aid].append(k)
+        return {aid: out[aid] if aid in out else [k for k in _base_keys(aid, self.base) if canon(k) not in used]
+                for aid in KEYS}
+
+    def owners(self, key: str) -> list[str]:
+        """Akcje, które używają tego skrótu."""
+        c = canon(key)
+        return [aid for aid, keys in self.resolved().items() if c and c in map(canon, keys)]
+
+    def assign(self, action: str, key: str, add: bool = False) -> list[str]:
+        """Nadaje skrót (``add`` – obok obecnych) i zabiera go innym akcjom; zwraca te akcje."""
+        now = self.resolved()
+        c = canon(key)
+        taken = [aid for aid in self.owners(key) if aid != action]
+        for aid in taken:
+            self.keys[aid] = [k for k in now[aid] if canon(k) != c]
+        self.keys[action] = [*(k for k in now[action] if add and canon(k) != c), key]
+        return taken
+
+    def clear(self, action: str) -> None:
+        self.keys[action] = []
+
+    def reset(self, action: str) -> list[str]:
+        """Skrót akcji z bazy. Zwraca skróty, które się nie wróciły, bo ma je teraz inna akcja."""
+        self.keys.pop(action, None)
+        got = self.resolved()[action]
+        return [k for k in _base_keys(action, self.base) if k not in got]
+
+    def changed(self, action: str) -> bool:
+        return self.resolved()[action] != _base_keys(action, self.base)
+
+    def copy(self, name: str) -> "Scheme":
+        return Scheme("own-" + uuid.uuid4().hex[:8], name, self.base, {a: list(k) for a, k in self.keys.items()})
+
+
+def builtin_schemes() -> list[Scheme]:
+    return [Scheme(sid, name, sid) for sid, name in SCHEMES.items()]
+
+
+def custom_schemes(settings) -> list[Scheme]:
+    """Własne schematy z ustawień; uszkodzone wpisy i nieznane akcje są pomijane."""
+    try:
+        data = json.loads(str(settings.value(KEY_CUSTOM, "[]") or "[]"))
+    except ValueError:
+        return []
+    out: list[Scheme] = []
+    for d in data if isinstance(data, list) else []:
+        if not isinstance(d, dict) or not d.get("id") or d["id"] in SCHEMES or any(s.sid == d["id"] for s in out):
+            continue
+        keys = d.get("keys") if isinstance(d.get("keys"), dict) else {}
+        out.append(Scheme(str(d["id"]), str(d.get("name") or d["id"]),
+                          d["base"] if d.get("base") in SCHEMES else DEFAULT_SCHEME,
+                          {a: [str(k) for k in v] for a, v in keys.items() if a in KEYS and isinstance(v, list)}))
+    return out
+
+
+def save_custom(settings, schemes: list[Scheme]) -> None:
+    settings.setValue(KEY_CUSTOM, json.dumps(
+        [{"id": s.sid, "name": s.name, "base": s.base, "keys": s.keys} for s in schemes if not s.builtin],
+        ensure_ascii=False))
+
+
+def all_schemes(settings) -> list[Scheme]:
+    return builtin_schemes() + custom_schemes(settings)
+
+
+def find(settings, sid: str | None = None) -> Scheme:
+    """Schemat o danym id (bez id – bieżący z ustawień); nieznany albo usunięty = domyślny."""
+    sid = str(sid or settings.value(KEY_ACTIVE, DEFAULT_SCHEME) or DEFAULT_SCHEME)
+    sid = LEGACY.get(sid, sid)
+    schemes = all_schemes(settings)
+    return next((s for s in schemes if s.sid == sid), schemes[0])

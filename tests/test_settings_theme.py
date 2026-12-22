@@ -135,7 +135,7 @@ def test_settings_pages_and_roundtrip(app, tmp_path):
     # load → save bez zmian nie zmienia QSettings (poza pamięcią strony/rozmiaru okna)
     s = w.settings
     s.setValue("autosave_min", 7)
-    s.setValue("video/keymap", "camtasia")
+    s.setValue("video/keymap", "base2")
     s.setValue("video/trans_dur", 1.5)
     dlg.load(s)
     before = {k: s.value(k) for k in s.allKeys()}
@@ -143,7 +143,7 @@ def test_settings_pages_and_roundtrip(app, tmp_path):
     after = {k: s.value(k) for k in s.allKeys()}
     for k, v in before.items():
         assert str(after[k]) == str(v), k
-    assert int(s.value("autosave_min")) == 7 and s.value("video/keymap") == "camtasia"
+    assert int(s.value("autosave_min")) == 7 and s.value("video/keymap") == "base2"
     dlg.done(0)
 
 
@@ -211,16 +211,16 @@ def test_video_settings_applied_to_workspace(app, tmp_path):
     ws = w.video
     dlg = SettingsDialog(w.settings, w)
     vp = dlg.page("video")
-    vp.scheme.setCurrentIndex(vp.scheme.findData("camtasia"))
+    vp.scheme.setCurrentIndex(vp.scheme.findData("base2"))
     vp.trans_dur.setValue(1.2)
     vp.normalize.setChecked(False)
     vp.limit.setValue(250)
     dlg.apply_now()
-    assert ws.scheme == "camtasia" and abs(ws.trans_dur_s - 1.2) < 1e-9
+    assert ws.scheme == "base2" and abs(ws.trans_dur_s - 1.2) < 1e-9
     assert abs(ws.transitions.duration.value() - 1.2) < 1e-9
     assert w.settings.value("video/normalize") == "0" and int(w.settings.value("video/limit_mb")) == 250
     dlg.done(0)
-    ws.apply_scheme("filmora")
+    ws.apply_scheme("base1")
     w.project.mark_saved()
 
 

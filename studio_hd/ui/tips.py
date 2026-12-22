@@ -155,8 +155,16 @@ TIPS: dict[str, str] = {
     "Motyw wyglądu": "Kolory okien, paneli, osi czasu i tła płótna. Zmianę widać od razu.",
     "Kolor akcentu": "Kolor zaznaczeń, aktywnych przycisków, suwaków i głównych przycisków.",
     "Wielkość czcionki interfejsu": "Wielkość tekstu w menu, panelach i oknach programu.",
-    "Schemat skrótów": "Skróty klawiszowe Trybu Wideo jak w Filmorze albo jak w Camtasii (to samo co w menu "
+    "Schemat skrótów": "Skróty klawiszowe Trybu Wideo: Base 1, Base 2 albo własny schemat (to samo co w menu "
                        "Trybu Wideo).",
+    "Edytuj skróty…": "Zmienia skróty Trybu Wideo i tworzy własne schematy. Pokazuje, gdy skrót jest już zajęty.",
+    "Nowy schemat…": "Tworzy własny schemat – kopię aktualnie wybranego.",
+    "Zmień nazwę schematu…": "Zmienia nazwę własnego schematu. Base 1 i Base 2 mają stałe nazwy.",
+    "Usuń schemat": "Usuwa własny schemat. „Anuluj” na dole okna cofa usunięcie.",
+    "Przypisz skrót": "Nadaje wybranej akcji naciśnięty skrót zamiast obecnego. Zajęty skrót zabiera tamtej akcji.",
+    "Dodaj jako kolejny": "Dodaje naciśnięty skrót obok obecnych – akcja będzie działać z każdego z nich.",
+    "Usuń skrót": "Zostawia wybraną akcję bez skrótu – nadal działa z menu.",
+    "Przywróć domyślny skrót": "Przywraca wybranej akcji skrót ze schematu, z którego powstał własny.",
     "Folder biblioteki": "Gdzie program przechowuje pliki dodane do biblioteki.",
     "Otwórz folder biblioteki": "Otwiera folder biblioteki w Eksploratorze.",
     "Folder danych programu": "Folder z biblioteką, layoutami, autozapisem, cache i logami programu.",
@@ -189,7 +197,7 @@ TIPS: dict[str, str] = {
     "Przywróć ustawienia domyślne": "Wraca do domyślnych wartości ustawień z tego okna. Lista ostatnich projektów, "
                                     "układ okna i biblioteka zostają.",
     "Konwerter / kompresja obrazów": "Zmienia rozmiar i format oraz kompresuje wiele obrazów naraz.",
-    "Skróty klawiszowe": "Pomoc: skróty trybu Grafika i Trybu Wideo (schemat Filmora i Camtasia) oraz pierwsze kroki "
+    "Skróty klawiszowe": "Pomoc: skróty trybu Grafika i Trybu Wideo (wszystkie schematy) oraz pierwsze kroki "
                          "w Trybie Wideo.",
     "O programie": "Wersja Studio-HD, licencja GPL, link do kodu źródłowego i wersje użytych bibliotek.",
     "Pierwsze kroki w Trybie Wideo": "Krótki przewodnik: od nagrania z OBS na osi czasu do eksportu filmu i Shortsów.",
@@ -298,9 +306,9 @@ TIPS: dict[str, str] = {
     "Usuń początek zakresu": "Usuwa tylko początek zakresu – koniec zostaje na miejscu.",
     "Usuń koniec zakresu": "Usuwa tylko koniec zakresu – początek zostaje na miejscu.",
     "Wyczyść zakres": "Usuwa zaznaczony zakres początek–koniec.",
-    "Odtwarzaj do tyłu (J)": "Odtwarza wstecz; kolejne naciśnięcia przyspieszają (2×, 4×, 8×).",
-    "Zatrzymaj (K)": "Zatrzymuje odtwarzanie.",
-    "Odtwarzaj / przyspiesz (L)": "Odtwarza do przodu; kolejne naciśnięcia przyspieszają (2×, 4×, 8×).",
+    "Odtwarzaj do tyłu": "Odtwarza wstecz; kolejne naciśnięcia przyspieszają (2×, 4×, 8×).",
+    "Zatrzymaj": "Zatrzymuje odtwarzanie.",
+    "Odtwarzaj / przyspiesz": "Odtwarza do przodu; kolejne naciśnięcia przyspieszają (2×, 4×, 8×).",
     "Poprzednia klatka": "Cofa głowicę o jedną klatkę.",
     "Następna klatka": "Przesuwa głowicę o jedną klatkę do przodu.",
     "Poprzednie cięcie": "Przenosi głowicę do poprzedniego początku lub końca klipu.",

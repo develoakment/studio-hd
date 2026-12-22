@@ -820,6 +820,13 @@ class MainWindow(QMainWindow):
         return (acts + list(self.tool_actions.values()) + [m.menuAction() for m in self.gfx_menus]
                 + self.gfx_dock_toggles + self.gfx_tool_actions)
 
+    def video_reserved_keys(self) -> dict[str, str]:
+        """Skróty okna działające też w Trybie Wideo (Zapisz, Cofnij…) → nazwa polecenia. Schemat skrótów Wideo nie
+        może ich użyć – Qt przy dwóch akcjach z tym samym skrótem nie wykonuje żadnej."""
+        gfx = {id(a) for a in self._gfx_actions()}
+        return {s.toString(): a.text().replace("&", "").strip() for a in self.actions() if id(a) not in gfx
+                for s in a.shortcuts()}
+
     def _ensure_video(self):
         if self.video is None:
             if L.current() is None and self.isVisible():       # pierwsze przełączenie na Wideo – ok. 1–2 s
@@ -2333,11 +2340,10 @@ class MainWindow(QMainWindow):
             self.video.apply_video_settings()
 
     def show_shortcuts(self, page: str | None = None):
-        """F1: pomoc – skróty trybu Grafika i Trybu Wideo (Filmora / Camtasia), pierwsze kroki w Trybie Wideo."""
+        """F1: pomoc – skróty trybu Grafika i Trybu Wideo (wszystkie schematy), pierwsze kroki w Trybie Wideo."""
         from studio_hd.ui.help_dialog import HelpDialog
-        from studio_hd.ui.video.keymap import DEFAULT_SCHEME
-        scheme = self.video.scheme if self.video is not None else str(
-            self.settings.value("video/keymap", DEFAULT_SCHEME) or DEFAULT_SCHEME)
+        from studio_hd.ui.video import keymap as KM
+        scheme = KM.find(self.settings)
         page = page or ("video" if self.mode == "video" else "graphics")
         HelpDialog(SHORTCUTS_HELP, scheme, page, self).exec()
 

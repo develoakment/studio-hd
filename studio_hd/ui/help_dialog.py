@@ -1,4 +1,4 @@
-"""Pomoc (F1): skróty trybu Grafika, skróty Trybu Wideo (Filmora / Camtasia), „Pierwsze kroki w Trybie Wideo”;
+"""Pomoc (F1): skróty trybu Grafika, skróty Trybu Wideo (wszystkie schematy), „Pierwsze kroki w Trybie Wideo”;
 okno „O programie” z licencją, linkiem do kodu źródłowego i listą bibliotek (etap 11)."""
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, Q
 from studio_hd import APP_NAME, SOURCE_URL, __version__
 from studio_hd.i18n import tr
 from studio_hd.ui.tips import set_tip
-from studio_hd.ui.video.keymap import KEYS, SCHEMES, keys_for
+from studio_hd.ui.video.keymap import KEYS, Scheme, builtin_schemes, display
 
 # Pierwsze kroki: (tytuł, treść) – treść może zawierać {skrót:id} zamieniane na klawisz bieżącego schematu
 FIRST_STEPS = [
@@ -32,7 +32,8 @@ FIRST_STEPS = [
     ("Folder nagrań OBS", "„Importuj” → „Importuj cały folder…” z polem „Synchronizuj ten folder” – nowe nagrania "
                           "trafiają wtedy do biblioteki same (gdy OBS skończy zapis), a pliki usunięte z dysku znikają "
                           "z biblioteki. Listę folderów zmienisz w Ustawieniach → Biblioteka."),
-    ("Odtwarzanie", "{play} – odtwórz / pauza, J / K / L – do tyłu / stop / do przodu (kolejne L przyspiesza), "
+    ("Odtwarzanie", "{play} – odtwórz / pauza, {shuttle_back} / {shuttle_stop} / {shuttle_fwd} – do tyłu / stop / do "
+                    "przodu (kolejne {shuttle_fwd} przyspiesza), "
                     "{prev_frame} / {next_frame} – klatka. Kliknij linijkę nad osią, aby przenieść głowicę (także "
                     "za koniec projektu). Prędkość podglądu 0,25×–10× – przycisk „1×” pod podglądem albo "
                     "{play_faster} / {play_slower}."),
@@ -116,34 +117,37 @@ FIRST_STEPS = [
                 "Quick Sync), a gdy ten zawiedzie – następny z listy. Rozdziały YouTube zapiszesz razem z filmem."),
     ("Słabszy komputer", "Gdy podgląd się zacina, zmniejsz jakość podglądu albo włącz pliki podglądowe (proxy) w "
                          "Ustawieniach → „Podgląd i sprzęt”. Eksport zawsze używa oryginałów."),
-    ("Skróty jak w Filmorze lub Camtasii", "Menu Wideo → „Schemat skrótów” albo Ustawienia → „Tryb Wideo”. Pełna "
-                                           "lista jest w zakładce obok."),
+    ("Schemat skrótów", "Do wyboru są Base 1 i Base 2: menu Wideo → „Schemat skrótów” albo Ustawienia → „Tryb Wideo”. "
+                        "„Edytuj skróty…” zmienia klawisze i zapisuje je jako własny schemat – program pokaże, gdy "
+                        "skrót jest już zajęty. Pełna lista jest w zakładce obok."),
     ("Wygląd", "Ustawienia → „Wygląd”: motyw (Ciemny, Grafitowy, Jasny, Wysoki kontrast), kolor akcentu i wielkość "
                "czcionki – zmiana od razu, bez ponownego uruchamiania."),
 ]
 
 
-def _step_text(text: str, scheme: str) -> str:
-    keys = {aid: " / ".join(keys_for(aid, scheme)) or "—" for aid in KEYS}
+def _step_text(text: str, scheme: Scheme) -> str:
+    keys = {aid: display(k) or "—" for aid, k in scheme.resolved().items()}
     return tr(text).format(**{k: f"<b>{html.escape(v)}</b>" for k, v in keys.items()})
 
 
-def first_steps_html(scheme: str) -> str:
+def first_steps_html(scheme: Scheme) -> str:
     items = "".join(f"<li><b>{html.escape(tr(t))}</b><br>{_step_text(body, scheme)}</li>" for t, body in FIRST_STEPS)
     return f"<h3>{tr('Pierwsze kroki w Trybie Wideo')}</h3><ol style='margin-left:-20px'>{items}</ol>"
 
 
-def video_keys_html(scheme: str) -> str:
-    """Tabela akcji Trybu Wideo ze skrótami obu schematów (bieżący wyróżniony)."""
-    head = "".join(f"<th align='left' style='padding:3px 14px 3px 0'>{'▶ ' if k == scheme else ''}{v}</th>"
-                   for k, v in SCHEMES.items())
+def video_keys_html(scheme: Scheme) -> str:
+    """Tabela akcji Trybu Wideo ze skrótami schematów wbudowanych i bieżącego (wyróżniony)."""
+    schemes = builtin_schemes() + ([] if scheme.builtin else [scheme])
+    resolved = {s.sid: s.resolved() for s in schemes}
+    head = "".join(f"<th align='left' style='padding:3px 14px 3px 0'>{'▶ ' if s.sid == scheme.sid else ''}{html.escape(s.name)}</th>"
+                   for s in schemes)
     rows = []
     for aid, (label, *_rest) in KEYS.items():
         cells = []
-        for k in SCHEMES:
-            keys = " / ".join(keys_for(aid, k))
+        for k in resolved:
+            keys = display(resolved[k][aid])
             txt = html.escape(keys) if keys else "<span style='color:#888'>—</span>"
-            cells.append(f"<td style='padding:3px 14px 3px 0'>{'<b>' + txt + '</b>' if k == scheme else txt}</td>")
+            cells.append(f"<td style='padding:3px 14px 3px 0'>{'<b>' + txt + '</b>' if k == scheme.sid else txt}</td>")
         rows.append(f"<tr><td style='padding:3px 14px 3px 0'>{html.escape(tr(label))}</td>{''.join(cells)}</tr>")
     return (f"<p>{tr('Schemat skrótów zmienisz w menu Wideo → „Schemat skrótów”.')}</p>"
             f"<table><tr><th align='left' style='padding:3px 14px 3px 0'>{tr('Akcja')}</th>{head}</tr>"
@@ -161,7 +165,7 @@ class HelpDialog(QDialog):
 
     PAGES = ("graphics", "video", "start")
 
-    def __init__(self, graphics_rows: list[tuple[str, str]], scheme: str, page: str = "graphics", parent=None):
+    def __init__(self, graphics_rows: list[tuple[str, str]], scheme: Scheme, page: str = "graphics", parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Pomoc"))
         self.resize(640, 620)
