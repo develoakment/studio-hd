@@ -19,7 +19,7 @@
 #ifndef AppGuid
   #define AppGuid "6F2B8C1E-4D7A-4B6E-9C21-5A1D3E7F9B42"
 #endif
-#define AppVersion "2.3.8"
+#define AppVersion "2.3.9"
 #define AppExe "Studio-HD.exe"
 ; Testy instalatora bez ruszania prawdziwej instalacji: ISCC /DAppName=Studio-HD-Test /DAppGuid=<inny GUID> …
 

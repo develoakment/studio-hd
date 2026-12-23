@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## Następna wersja
+## 2.3.9 – 2026-12-23
 
 - **Znaczniki prosto z OBS-a**: skrypt do OBS-a (**Ustawienia → OBS → Zapisz skrypt**) dodaje klawisze „znacznik”,
   „highlight – początek / koniec” i „rozdział”. Naciśnięte w trakcie nagrywania pojawiają się na osi czasu razem ze
