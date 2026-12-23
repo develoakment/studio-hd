@@ -43,6 +43,16 @@ def read_mode(path: str) -> str | None:
         return None
 
 
+def read_folders(path: str) -> dict[str, str]:
+    """Role podfolderów odcinka zapisane w projekcie – bez wczytywania całego pliku; {} – brak albo błąd odczytu."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            fo = json.loads(z.read("project.json").decode("utf-8")).get("folders")
+    except Exception:  # noqa: BLE001 - uszkodzony plik traktujemy jak projekt bez podfolderów
+        return {}
+    return {str(k): str(v) for k, v in fo.items() if v} if isinstance(fo, dict) else {}
+
+
 def new_artboard_data(fmt_key: str, w: int | None = None, h: int | None = None, name: str | None = None,
                       master: bool = False, bg: str = "#ffffff") -> dict:
     f = get_format(fmt_key, w, h)

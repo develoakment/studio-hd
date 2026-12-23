@@ -4,7 +4,8 @@ Skrypt (``resources/obs/studio-hd-obs.lua``) i Studio-HD rozmawiają tylko plika
 
 * ``<dane>/obs/studio-hd-obs.json`` – ustawienia dla skryptu (pisze Studio-HD): folder bazowy, gotowe wzory nazw,
   podfoldery i role szablonu. Skrypt czyta je przy każdym starcie nagrywania.
-* ``<nagranie>.studiohd.json`` obok filmu – znaczniki (pisze skrypt po każdym naciśnięciu klawisza).
+* ``<nagranie>.studiohd.json`` obok filmu – znaczniki (pisze skrypt po każdym naciśnięciu klawisza) i ``project``, gdy
+  nagranie dołożono do istniejącego projektu (``obs_targets.py``).
 * ``studiohd-odcinek.json`` w folderze odcinka – „ten odcinek założył OBS i nie ma jeszcze projektu”. Studio-HD usuwa
   ten plik, gdy utworzy projekt.
 
@@ -118,6 +119,7 @@ def build_config(opts: ObsSettings) -> dict:
             out = out.replace(mark, var)
         return out
 
+    from studio_hd.core.obs_targets import picker_command
     p = FT.plan(tpl, "x", FT.values_for(1, "", tpl))
     folders = [f.relative_to(p.root).as_posix() for f in p.folders]
     return {"format": "studiohd-obs-config", "version": VERSION, "lang": language(),
@@ -125,7 +127,7 @@ def build_config(opts: ObsSettings) -> dict:
             "template": tpl.uid, "name": name(False), "name_title": name(True),
             "number_pattern": _lua_pattern(tpl.folder_pattern), "digits": int(tpl.nr_digits),
             "recordings": p.roles.get("recordings", ""), "folders": [{"path": f} for f in folders],
-            "roles": p.roles}
+            "roles": p.roles, "picker": picker_command()}
 
 
 def write_config(opts: ObsSettings) -> bool:
@@ -202,7 +204,7 @@ def read_markers(media: str | Path) -> list[ObsMarker]:
     """Znaczniki nagrania: plik skryptu obok filmu, a bez niego – rozdziały zapisane przez OBS w samym filmie
     (Hybrid MP4 / MOV)."""
     d = _read_json(markers_file(media), MARKERS_FORMAT)
-    if d is None:
+    if d is None or not d.get("markers"):       # sam wpis „do tego projektu” nie zasłania rozdziałów z pliku
         return _file_chapters(media)
     out = []
     for m in d.get("markers") if isinstance(d.get("markers"), list) else []:
