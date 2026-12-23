@@ -79,8 +79,9 @@ the program: *Help → Getting started with Video Mode* (F1 also shows the short
 - **Markers and episodes from OBS**: a small OBS script (*Settings → OBS → Save script*, then OBS *Tools → Scripts*) adds
   hotkeys for a marker, a highlight (start / end) and a chapter – they show up on the timeline together with the
   recording. When recording starts, OBS creates the next numbered episode folder from your folder template and records
-  into it; *File → Episodes from OBS…* turns it into a project. The *Record a new episode* and *Record into the last
-  episode* buttons and hotkeys start recording straight away.
+  into it; *File → Episodes from OBS…* turns it into a project. *Record a new episode* (button or hotkey) starts
+  recording straight away; *Record into a chosen project…* first shows a list of all your projects, and Studio-HD then
+  offers to add the new recording to that project's timeline.
 - **Timeline** with a choice of shortcut schemes (Base 1, Base 2 or your own, with conflict detection): cut, ripple delete, trimming, snapping,
   markers during playback (M), J/K/L, frame by frame, thumbnails and waveforms (growing from the bottom like in
   Camtasia, linear or dB scale), several sequences per project, **nested sequences**. **Copy / cut / paste clips**

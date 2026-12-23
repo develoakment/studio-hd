@@ -528,10 +528,18 @@ class MainWindow(QMainWindow):
         set_tip(self.obs_btn, "Utwórz projekt z nagrania OBS")
         self.obs_btn.clicked.connect(lambda: self.obs_episodes_dialog())
         self.obs_btn.setVisible(False)
+        # nagranie dołożone w OBS do otwartego projektu – jedno kliknięcie wstawia je na oś
+        self.obs_add_btn = QToolButton()
+        self.obs_add_btn.setIcon(icon("plus"))
+        self.obs_add_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        set_tip(self.obs_add_btn, "Wstaw nowe nagranie z OBS")
+        self.obs_add_btn.clicked.connect(lambda: self.add_obs_recordings())
+        self.obs_add_btn.setVisible(False)
         self._obs_seen: set[str] = set()
         self._obs_timer = QTimer(self)
         self._obs_timer.setInterval(OBS_POLL_MS)
         self._obs_timer.timeout.connect(self.check_obs_episodes)
+        sb.addPermanentWidget(self.obs_add_btn)
         sb.addPermanentWidget(self.obs_btn)
         sb.addPermanentWidget(self.size_label)
         sb.addPermanentWidget(self.pos_label)
@@ -799,10 +807,38 @@ class MainWindow(QMainWindow):
         eps = OE.ready(self.settings)
         self.obs_btn.setText(OE.summary(eps))
         self.obs_btn.setVisible(bool(eps))
-        roots = {str(e.root) for e in eps}
-        if roots - self._obs_seen:
-            self.statusBar().showMessage(tr("Nowe nagranie z OBS") + f": {OE.summary(eps)}", 8000)
-        self._obs_seen = roots
+        new = self._new_obs_recordings()
+        label = new[0].stem + (f" (+{len(new) - 1})" if len(new) > 1 else "") if new else ""
+        self.obs_add_btn.setText(tr("Wstaw: {name}").format(name=label))
+        self.obs_add_btn.setVisible(bool(new))
+        roots, files = {str(e.root) for e in eps}, {str(p) for p in new}
+        if (roots | files) - self._obs_seen:
+            name = label if files - self._obs_seen else OE.summary(eps)
+            self.statusBar().showMessage(tr("Nowe nagranie z OBS") + f": {name}", 8000)
+        self._obs_seen = roots | files
+
+    def _new_obs_recordings(self) -> list[Path]:
+        """Nagrania zrobione w OBS do otwartego projektu, których jeszcze w nim nie ma."""
+        if not self.project or not self.project.path:
+            return []
+        from studio_hd.core.obs_targets import new_recordings
+        return new_recordings(self.project.path, self.project.folder("recordings", create=False),
+                              [m.path for m in self.project.media])
+
+    def add_obs_recordings(self) -> None:
+        """Nowe nagrania z OBS trafiają na koniec otwartej sekwencji (ze znacznikami). Cofnięcie – Ctrl+Z."""
+        from studio_hd.core.obs_targets import mark_added
+        paths = self._new_obs_recordings()
+        if paths:
+            self.set_mode("video")
+            if self.video.seq is None and self.video.new_sequence() is None:
+                return
+            self.video.insert_paths([str(p) for p in paths], self.video.seq.duration)
+            left = set(self._new_obs_recordings())
+            for p in paths:
+                if p not in left:
+                    mark_added(p)
+        self.check_obs_episodes()
 
     def obs_episodes_dialog(self) -> None:
         """Plik → „Odcinki z OBS…”: projekt w folderze odcinka, który założył OBS."""
@@ -1157,6 +1193,7 @@ class MainWindow(QMainWindow):
         if p.media.missing():
             self.relink_project_media()
         self.settings.setValue("last_dir", str(Path(path).parent))
+        self.check_obs_episodes()                  # nagranie dołożone do tego projektu w OBS
         return True
 
     def relink_project_media(self) -> None:

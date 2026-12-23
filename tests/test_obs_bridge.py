@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import time
 from fractions import Fraction
 from pathlib import Path
@@ -14,6 +15,7 @@ from PySide6.QtCore import QSettings
 
 from studio_hd.core import folder_templates as F
 from studio_hd.core import obs_bridge as OB
+from studio_hd.core import obs_targets as OT
 from studio_hd.video import edit
 from studio_hd.video.timeline import TICKS_PER_SECOND, MediaPool, Sequence, s_to_ticks
 from tests.media_samples import make_video
@@ -254,6 +256,140 @@ def test_dialogs_and_settings_page(qapp, tmp_path, clip3):
         assert not _all_buttons_without_tip(x)
 
 
+# ---------------------------------------------------------------- projekty do nagrywania
+def _shd(path: Path, age: float, folders: dict | None = None) -> Path:
+    import zipfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("project.json", json.dumps({"folders": folders or {}}))
+    os.utime(path, (time.time() - age,) * 2)
+    return path
+
+
+def _old(root: Path, age: float) -> Path:
+    for p in (root / OB.EPISODE_FILE, root / "Nagrania", root):
+        if p.exists():
+            os.utime(p, (time.time() - age,) * 2)
+    return root
+
+
+def test_record_targets_list_every_project(tmp_path):
+    base, docs = tmp_path / "seria", tmp_path / "Dokumenty"
+    _old(_episode(base, "Odcinek 044", None), 50)
+    _shd(base / "Odcinek 043" / "Odcinek 043.shd", 300, {"recordings": "Surowe"})
+    (base / "Muzyka").mkdir()                                                   # zwykły folder – nie projekt
+    a, b = _shd(docs / "Isaac 7.shd", 100), _shd(docs / "Isaac 6.shd", 200)
+    (docs / "notatki.txt").write_text("x")
+    opts = OB.ObsSettings(True, str(base), F.BUILTIN_UID)
+    got = OT.record_targets(opts, [str(a), str(docs / "skasowany.shd")])
+    assert [t.name for t in got] == ["Odcinek 044", "Isaac 7", "Isaac 6", "Odcinek 043"]      # Isaac 6 – sąsiad
+    assert [t.name for t in OT.record_targets(opts, [str(a)], (OT._norm(b), time.time()))][0] == "Isaac 6"
+    by = {t.name: OT.build_choice(t, opts) for t in got}
+    assert by["Isaac 7"] == {"format": OT.CHOICE_FORMAT, "version": 1, "dir": docs.as_posix(), "name": "Isaac 7",
+                             "root": docs.as_posix(), "nr": -1, "project": a.as_posix()}
+    e = by["Odcinek 043"]
+    assert (e["dir"], e["name"], e["nr"]) == ((base / "Odcinek 043/Surowe").as_posix(), "Odcinek 043", 43)
+    e = by["Odcinek 044"]
+    assert (e["dir"], e["project"]) == ((base / "Odcinek 044/Nagrania").as_posix(), "")
+    assert OT.record_targets(OB.ObsSettings(True, "", F.BUILTIN_UID)) == []
+
+
+def test_new_recordings_of_a_project(tmp_path):
+    p = _shd(tmp_path / "Isaac 7.shd", 100)
+    for n, project in (("Isaac 7", str(p)), ("Isaac 7 (2)", "C:/inny/isaac 7.shd"), ("Isaac 8", "C:/x/Isaac 8.shd"),
+                       ("Luzem", None), ("Trwa", str(p))):
+        v = tmp_path / f"{n}.mkv"
+        v.write_bytes(b"x")
+        if n != "Trwa":
+            os.utime(v, (time.time() - 60,) * 2)
+        info = {"format": OB.MARKERS_FORMAT, "version": 1, "markers": [{"kind": "marker", "time": 1}] if n == "Isaac 7" else []}
+        OB.markers_file(v).write_text(json.dumps(info | ({"project": project} if project else {})), encoding="utf-8")
+    names = lambda *known: [x.name for x in OT.new_recordings(p, None, known)]                  # noqa: E731
+    assert names() == ["Isaac 7.mkv", "Isaac 7 (2).mkv"]
+    assert names(str(tmp_path / "Isaac 7.mp4")) == ["Isaac 7 (2).mkv"]          # remuks tego samego nagrania
+    OT.mark_added(tmp_path / "Isaac 7.mkv")
+    OT.mark_added(tmp_path / "Isaac 7 (2).mkv")
+    assert names() == [] and len(OB.read_markers(tmp_path / "Isaac 7.mkv")) == 1                # znaczniki zostają
+    assert not OB.markers_file(tmp_path / "Isaac 7 (2).mkv").exists()           # sam wpis – plik zbędny
+
+
+def test_pick_dialog(qapp, tmp_path):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtTest import QTest
+    from studio_hd.ui import obs_picker as P
+    from tests.test_ui import _all_buttons_without_tip
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    assert P.run(s) == OT.PICK_EMPTY                                            # nie ma czego wybierać – bez okna
+    docs = tmp_path / "Sezon 7"
+    a = _shd(docs / "Isaac 7.shd", 100)
+    _shd(docs / "Isaac 6 test.shd", 200)
+    s.setValue("recent", json.dumps([str(a)]))
+    s.setValue(OT.KEY_LAST, "popsute")
+    d = P.PickDialog(P.targets(s))
+    d.show()
+    assert d.current().name == "Isaac 7" and d.b_ok.isEnabled()                 # Enter od razu – ostatnio używany
+    QTest.keyClick(d.search, Qt.Key.Key_Down)
+    assert d.current().name == "Isaac 6 test"
+    d.search.setText("isaac 7")                                                 # 7 jest też w folderze „Isaac 6 test”
+    assert d.current().name == "Isaac 7" and len(d._visible()) == 1
+    d.search.setText("sezon")
+    assert len(d._visible()) == 2                                               # żadna nazwa nie pasuje – folder
+    d.search.setText("nie ma")
+    assert d.current() is None and not d.b_ok.isEnabled()
+    d.accept()
+    assert d.isVisible()                                                        # nic nie wybrano – okno zostaje
+    d.search.clear()
+    for key, text in ((Qt.Key.Key_W, "w"), (Qt.Key.Key_Return, "\r")):          # klawisz przytrzymany w grze
+        qapp.sendEvent(d.search, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, text, True))
+    assert d.search.text() == "" and d.isVisible()
+    QTest.keyClick(d.search, Qt.Key.Key_Return)
+    assert not d.isVisible() and d.result() == 1
+    assert not _all_buttons_without_tip(d)
+
+
+def test_picker_writes_choice(qapp, tmp_path, monkeypatch):
+    from studio_hd.ui import obs_picker as P
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    a = _shd(tmp_path / "Isaac 7.shd", 100)
+    s.setValue("recent", json.dumps([str(a)]))
+    monkeypatch.setattr(P.PickDialog, "exec", lambda self: 0)
+    assert P.run(s) == OT.PICK_CANCEL and not (OB.obs_dir() / OT.CHOICE_NAME).exists()
+    monkeypatch.setattr(P.PickDialog, "exec", lambda self: 1)
+    assert P.run(s) == OT.PICK_OK
+    assert json.loads((OB.obs_dir() / OT.CHOICE_NAME).read_text(encoding="utf-8"))["project"] == a.as_posix()
+    assert json.loads(s.value(OT.KEY_LAST))[0] == OT._norm(a)
+
+
+def test_recording_added_to_open_project(qapp, tmp_path, clip3):
+    """Nagranie dołożone w OBS do projektu: przycisk na pasku stanu wstawia je na koniec osi, ze znacznikami."""
+    from tests.test_ui import _window
+    w = _window(tmp_path)
+    w.set_mode("video")
+    ws = w.video
+    ws.ask_match = False
+    if ws.seq is None:
+        ws.new_sequence(values=("S", 320, 180, Fraction(30)))
+    ws.insert_paths([clip3], 0)
+    w.project.path = str(tmp_path / "Isaac 7.shd")
+    assert w.save()
+    w.check_obs_episodes()
+    assert w.obs_add_btn.isHidden()
+    v = tmp_path / "Isaac 7.mp4"
+    v.write_bytes(Path(clip3).read_bytes() + b"\0" * 8)                         # inny plik niż ten z osi
+    os.utime(v, (time.time() - 60,) * 2)
+    OB.markers_file(v).write_text(json.dumps({"format": OB.MARKERS_FORMAT, "version": 1, "project": w.project.path,
+                                              "markers": [{"kind": "marker", "time": 1.0}]}), encoding="utf-8")
+    end = ws.seq.duration
+    w.check_obs_episodes()
+    assert not w.obs_add_btn.isHidden() and w.obs_add_btn.text() == "Wstaw: Isaac 7"
+    w.obs_add_btn.click()
+    assert any(c.start == end for t in ws.seq.tracks for c in t.clips) and ws.seq.duration > end
+    assert [m["time"] for m in ws.seq.markers] == [end + SEC]
+    assert w.obs_add_btn.isHidden() and "project" not in json.loads(OB.markers_file(v).read_text(encoding="utf-8"))
+    w.project.mark_saved()
+
+
 # ---------------------------------------------------------------- skrypt Lua
 class FakeObs:
     """Tyle API OBS, ile używa skrypt. Zegar, licznik klatek i konfigurację ustawia test."""
@@ -267,7 +403,7 @@ class FakeObs:
         self.lua, self.now, self.frames, self.output, self.logs = lua, 5_000_000_000_000, 0, {}, []
         self.config = {("AdvOut", "RecFilePath"): videos.as_posix(), ("Output", "FilenameFormatting"): "%CCYY-%MM-%DD"}
         self.keys, self.on_event, self.on_split = {}, None, None
-        self.active, self.on_start = False, None
+        self.active, self.on_start, self.timers = False, None, {}
 
     # dane (obs_data) = słowniki Pythona
     def obs_data_create(self): return {}
@@ -334,8 +470,8 @@ class FakeObs:
     def signal_handler_disconnect(self, *_a): self.on_split = None
     def calldata_string(self, cd, _k): return cd
     def obs_frontend_add_event_callback(self, fn): self.on_event = fn
-    def timer_add(self, *_a): pass
-    timer_remove = timer_add
+    def timer_add(self, fn, ms): self.timers[ms] = fn
+    def timer_remove(self, _fn): self.timers.pop(100, None)
     def script_log(self, _lv, t): self.logs.append(t)
     def obs_hotkey_register_frontend(self, name, _desc, fn):
         self.keys[name] = fn
@@ -346,9 +482,12 @@ class FakeObs:
 class Obs:
     """Skrypt uruchomiony na ``FakeObs`` + skróty do kolejnych kroków nagrywania."""
 
-    def __init__(self, tmp_path, opts: OB.ObsSettings, **settings):
+    def __init__(self, tmp_path, opts: OB.ObsSettings, picker: dict | None = None, **settings):
         lupa = pytest.importorskip("lupa.luajit21")          # OBS ma wbudowany LuaJIT (składnia Lua 5.1)
         path = OB.install_script(opts)
+        cfg = path.with_name(OB.CONFIG_NAME)                 # bez ``picker`` okna nie da się uruchomić
+        none = {"exe": (tmp_path / "nie ma.exe").as_posix(), "args": "", "cwd": tmp_path.as_posix()}
+        cfg.write_text(json.dumps(json.loads(cfg.read_text(encoding="utf-8")) | {"picker": picker or none}), encoding="utf-8")
         self.videos = tmp_path / "Wideo"
         self.videos.mkdir(exist_ok=True)
         lua = lupa.LuaRuntime(unpack_returned_tuples=True, encoding="utf-8")
@@ -371,6 +510,14 @@ class Obs:
         p = self.lua.script_properties()
         assert p[button]["fn"](p, p[button]) is True
         return p["status"]["text"]
+
+    def wait_for_picker(self):
+        """Czasomierz skryptu aż do zamknięcia okna wyboru."""
+        end = time.time() + 20
+        while 100 in self.api.timers and time.time() < end:
+            self.api.timers[100]()
+            time.sleep(0.01)
+        assert 100 not in self.api.timers
 
     def stop(self) -> Path:
         self.wait(5)
@@ -460,11 +607,11 @@ def test_lua_record_buttons_and_keys(tmp_path, base):
     opts = OB.ObsSettings(True, str(base), F.BUILTIN_UID)
     o = Obs(tmp_path, opts)
     status = lambda: o.lua.script_properties()["status"]["text"]          # noqa: E731
-    assert status().startswith("Nowy odcinek: Odcinek 044\nOstatni odcinek: ODCINEK 43 – Boss\n")
+    assert status() == "Nowy odcinek: Odcinek 044\n" + base.as_posix()
     now = "Nagrywanie do: " + (base / "Odcinek 044" / "Nagrania").as_posix()
     assert o.click("record_new") == now and o.click("record_new") == now         # już nagrywa – drugi raz nic nie robi
     assert o.stop().name == "Odcinek 044.mkv"
-    assert status().startswith("Nowy odcinek: Odcinek 045\nOstatni odcinek: Odcinek 044\n")
+    assert status().startswith("Nowy odcinek: Odcinek 045\n")
     before = dict(o.api.config)
     o = Obs(tmp_path, opts, title="Finał")                                       # po ponownym uruchomieniu OBS
     o.key("record_last")
@@ -506,11 +653,13 @@ def test_lua_record_into_folder_made_elsewhere(tmp_path, base):
     OB.mark_done(root)
     (root / "Boss.shd").write_bytes(b"x")
     o.click("record_last")
-    assert o.stop().name == "ODCINEK 43 – Boss (2).mkv" and not (root / OB.EPISODE_FILE).exists()
+    p = o.stop()
+    assert p.name == "ODCINEK 43 – Boss (2).mkv" and not (root / OB.EPISODE_FILE).exists()
+    os.utime(p, (time.time() - 60,) * 2)
+    assert OT.new_recordings(root / "Boss.shd", root / "Nagrania") == [p]        # projekt już jest – to dogrywka
     empty = tmp_path / "pusta"
     empty.mkdir()
     o = Obs(tmp_path, OB.ObsSettings(True, str(empty), F.BUILTIN_UID))
-    assert "Ostatni odcinek: brak" in o.lua.script_properties()["status"]["text"]
     o.click("record_last")                                                       # nie ma ostatniego – zakłada pierwszy
     assert o.stop().name == "Odcinek 001.mkv"
 
@@ -526,6 +675,67 @@ def test_lua_last_episode_without_numbers(tmp_path, base):
     (base / "zzz").mkdir()
     o.click("record_last")
     assert o.stop() == first.with_name(first.stem + " (2).mkv")
+
+
+def _fake_picker(tmp_path, code: int, choice: dict | None = None) -> dict:
+    """Proces udający okno wyboru: zapisuje wybór i kończy się podanym kodem."""
+    f = tmp_path / "okno ąę.py"
+    out = OB.obs_dir() / OT.CHOICE_NAME
+    f.write_text(f"import json, sys\nassert sys.argv[1:] == ['--obs-pick']\nchoice = {choice!r}\n"
+                 f"if choice: open({str(out)!r}, 'w', encoding='utf-8').write(json.dumps(choice, ensure_ascii=False))\n"
+                 f"sys.exit({code})\n", encoding="utf-8")
+    return {"exe": Path(sys.executable).as_posix(), "args": f'"{f.as_posix()}" --obs-pick', "cwd": tmp_path.as_posix()}
+
+
+def test_lua_records_into_chosen_project(tmp_path, base):
+    opts = OB.ObsSettings(True, str(base), F.BUILTIN_UID)
+    project = _shd(tmp_path / "Dokumenty ąę" / "Isaac 7.shd", 100)
+    choice = OT.build_choice(OT.RecordTarget("Isaac 7", project.parent, project), opts)
+    o = Obs(tmp_path, opts, _fake_picker(tmp_path, OT.PICK_OK, choice), mode="off")
+    before = dict(o.api.config)
+    for click in (False, True):
+        if click:
+            assert o.click("record_last") == "Wybierz projekt w oknie Studio-HD."
+        else:
+            o.key("record_last")
+        o.key("record_last")                                                    # okno już jest – drugie się nie otwiera
+        assert not o.api.active
+        o.wait_for_picker()
+        p = o.stop()
+        assert p == project.parent / ("Isaac 7 (2).mkv" if click else "Isaac 7.mkv") and o.api.config == before
+        os.utime(p, (time.time() - 60,) * 2)
+    assert [x.name for x in OT.new_recordings(project)] == ["Isaac 7.mkv", "Isaac 7 (2).mkv"]     # także bez znaczników
+    assert not (project.parent / OB.EPISODE_FILE).exists()
+    p = o.record()                                                              # zwykły start – dalej po staremu
+    assert p.parent == o.videos and not OB.markers_file(p).exists()
+
+
+def test_lua_records_into_chosen_episode(tmp_path, base):
+    opts = OB.ObsSettings(True, str(base), F.BUILTIN_UID)
+    t = next(t for t in OT.record_targets(opts) if t.nr == 42)
+    o = Obs(tmp_path, opts, _fake_picker(tmp_path, OT.PICK_OK, OT.build_choice(t, opts)))
+    o.key("record_last")
+    o.wait_for_picker()
+    p = o.stop()
+    assert p == base / "Odcinek 042" / "Nagrania" / "Odcinek 042.mkv"           # starszy odcinek, nie ostatni
+    os.utime(p, (time.time() - 60,) * 2)
+    assert [e.nr for e in OB.pending_episodes(base)] == [42]
+
+
+def test_lua_picker_cancelled_empty_or_broken(tmp_path, base):
+    opts = OB.ObsSettings(True, str(base), F.BUILTIN_UID)
+    o = Obs(tmp_path, opts, _fake_picker(tmp_path, OT.PICK_CANCEL))
+    o.key("record_last")
+    o.wait_for_picker()
+    assert not o.api.active and not o.api.output                                # rezygnacja – nic się nie nagrywa
+    o = Obs(tmp_path, opts, _fake_picker(tmp_path, OT.PICK_EMPTY))
+    o.key("record_last")
+    o.wait_for_picker()
+    assert o.stop().name == "Odcinek 044.mkv"
+    o = Obs(tmp_path, opts, _fake_picker(tmp_path, 1))                          # okno padło – nagranie i tak rusza
+    o.key("record_last")
+    o.wait_for_picker()
+    assert o.stop().name == "Odcinek 044 (2).mkv" and any("exit code 1" in t for t in o.api.logs)
 
 
 def test_lua_markers_with_pause(tmp_path, base):

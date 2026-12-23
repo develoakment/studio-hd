@@ -7,7 +7,8 @@
 --   * klawisz w trakcie nagrywania zapisuje znacznik w pliku „<nagranie>.studiohd.json” obok filmu,
 --   * start nagrywania zakłada folder odcinka z następnym numerem (szablon i folder bazowy ze Studio-HD)
 --     i kieruje do niego to jedno nagranie; ustawienia OBS-a zaraz po starcie wracają do poprzednich,
---   * przyciski i klawisze „Nagraj nowy odcinek” i „Nagraj w ostatnim odcinku” zaczynają nagrywanie od razu.
+--   * „Nagraj nowy odcinek” (przycisk i klawisz) zaczyna nagrywanie od razu,
+--   * „Nagraj w wybranym projekcie…” pokazuje okno Studio-HD z listą projektów i nagrywa do wybranego.
 -- Format plików opisuje studio_hd/core/obs_bridge.py.
 --
 -- Uwaga dla zmian: klawisze działają w wątku skryptów OBS-a, zdarzenia w wątku okna. W obsłudze klawiszy nie wolno
@@ -16,11 +17,16 @@
 
 local obs = obslua
 
+local ffi_ok, ffi = pcall(require, "ffi")       -- uruchamianie okna Studio-HD (OBS nie ma do tego funkcji)
+
 local CONFIG_FILE = "studio-hd-obs.json"
+local CHOICE_FILE = "studio-hd-wybor.json"
 local EPISODE_FILE = "studiohd-odcinek.json"
 local MARKERS_SUFFIX = ".studiohd.json"
 local VERSION = 1
 local RESTORE_MS = 10000        -- nagrywanie nie ruszyło (błąd) – po tym czasie oddajemy ustawienia OBS-a
+local PICK_CANCEL, PICK_EMPTY = 10, 11          -- kody wyjścia okna wyboru (studio_hd/core/obs_targets.py)
+local PICK_POLL_MS = 100
 local REQUEST_S = 10            -- tyle czeka „Nagraj…”, gdy OBS nie zaczął nagrywać (np. brak miejsca na dysku)
 local VIDEO_EXT = { mkv = true, mp4 = true, mov = true, flv = true, ts = true, m4v = true, avi = true, webm = true }
 
@@ -30,7 +36,7 @@ local TEXTS = {
         highlight = "Studio-HD: highlight – początek / koniec",
         chapter = "Studio-HD: rozdział",
         record_new = "Studio-HD: nagraj nowy odcinek",
-        record_last = "Studio-HD: nagraj w ostatnim odcinku",
+        record_last = "Studio-HD: nagraj w wybranym projekcie…",
         about = "Znaczniki i odcinki dla Studio-HD. Klawisze ustawisz w: Ustawienia → Skróty klawiszowe (szukaj „Studio-HD”).",
         mode = "Zwykły start nagrywania",
         mode_each = "Nowy odcinek przy każdym nagraniu",
@@ -38,10 +44,9 @@ local TEXTS = {
         mode_off = "Nie zakładaj (tylko znaczniki)",
         title = "Tytuł następnego odcinka",
         button_new = "● Nagraj nowy odcinek",
-        button_last = "● Nagraj w ostatnim odcinku",
+        button_last = "● Nagraj w wybranym projekcie…",
         next = "Nowy odcinek: ",
-        last = "Ostatni odcinek: ",
-        none = "brak",
+        picking = "Wybierz projekt w oknie Studio-HD.",
         recording = "Nagrywanie do: ",
         no_config = "Foldery odcinków są wyłączone. Włączysz je w Studio-HD: Ustawienia → OBS.",
         no_base = "Folder bazowy nie istnieje: ",
@@ -51,7 +56,7 @@ local TEXTS = {
         highlight = "Studio-HD: highlight – start / end",
         chapter = "Studio-HD: chapter",
         record_new = "Studio-HD: record a new episode",
-        record_last = "Studio-HD: record into the last episode",
+        record_last = "Studio-HD: record into a chosen project…",
         about = "Markers and episodes for Studio-HD. Set the keys in Settings → Hotkeys (search for “Studio-HD”).",
         mode = "Regular recording start",
         mode_each = "New episode for every recording",
@@ -59,10 +64,9 @@ local TEXTS = {
         mode_off = "Don't create (markers only)",
         title = "Title of the next episode",
         button_new = "● Record a new episode",
-        button_last = "● Record into the last episode",
+        button_last = "● Record into a chosen project…",
         next = "New episode: ",
-        last = "Last episode: ",
-        none = "none",
+        picking = "Choose a project in the Studio-HD window.",
         recording = "Recording to: ",
         no_config = "Episode folders are off. Turn them on in Studio-HD: Settings → OBS.",
         no_base = "The base folder does not exist: ",
@@ -75,9 +79,12 @@ local settings_ref = nil        -- ustawienia skryptu w OBS (klawisze, tryb, tyt
 local mode, title = "each", ""
 local hotkeys = {}              -- nazwa klawisza -> id skrótu
 local saved = nil               -- ustawienia OBS-a podmienione na czas startu nagrywania
-local episode = nil             -- odcinek ostatniego nagrania tej sesji: { dir, name }
+local episode = nil             -- odcinek ostatniego nagrania tej sesji: { root, dir, name, project = plik .shd }
+local target = nil              -- odcinek trwającego nagrania; nil – nagranie poszło po staremu
 local title_used = false        -- tytuł z okna skryptu trafił do nazwy zakładanego odcinka
-local request = nil             -- „Nagraj…”: { kind = "new" / "last", at } – dotyczy najbliższego startu
+local request = nil             -- „Nagraj…”: { kind = "new" / "last" / "pick", at, choice } – dotyczy najbliższego startu
+local picker = nil              -- uchwyt procesu okna wyboru projektu
+local check_picker              -- funkcja czasomierza (definicja niżej)
 local rec = nil                 -- trwające nagranie
 
 local function L(key)
@@ -145,6 +152,12 @@ local function read_config()
         name = s("name"), name_title = s("name_title"), number_pattern = s("number_pattern"),
         digits = obs.obs_data_get_int(d, "digits"), recordings = s("recordings"), folders = {}, roles = {},
     }
+    local p = obs.obs_data_get_obj(d, "picker")
+    if p ~= nil then
+        c.picker = { exe = obs.obs_data_get_string(p, "exe"), args = obs.obs_data_get_string(p, "args"),
+                     cwd = obs.obs_data_get_string(p, "cwd") }
+        obs.obs_data_release(p)
+    end
     local arr = obs.obs_data_get_array(d, "folders")
     if arr ~= nil then
         for i = 0, obs.obs_data_array_count(arr) - 1 do
@@ -181,13 +194,14 @@ local function render_name(cfg, nr)
     return safe_name((name:gsub("{%a+}", values)))
 end
 
-local function has_project(dir)
+-- Plik projektu w folderze odcinka; nil – odcinek nie ma jeszcze projektu.
+local function project_in(dir)
     for _, f in ipairs(list_dir(dir, false) or {}) do
         if extension(f) == "shd" then
-            return true
+            return join(dir, f)
         end
     end
-    return false
+    return nil
 end
 
 -- Folder nagrań odcinka: z jego własnego opisu (szablon mógł się od tego czasu zmienić), a bez opisu – z szablonu.
@@ -210,7 +224,7 @@ local function is_unused(cfg, dir)
     if not obs.os_file_exists(join(dir, EPISODE_FILE)) then
         return false
     end
-    if has_project(dir) then
+    if project_in(dir) ~= nil then
         return false
     end
     for _, f in ipairs(list_dir(recordings_dir(cfg, dir), false) or {}) do
@@ -271,46 +285,49 @@ local function write_episode(cfg, dir, nr, name_title)
     return ok
 end
 
--- Nagrywanie do istniejącego odcinka. Bez projektu i bez opisu dostaje opis – Studio-HD zaproponuje wtedy projekt.
-local function open_episode(cfg, name, nr)
-    local root = join(cfg.base, name)
-    local dir = recordings_dir(cfg, root)
-    if list_dir(dir, true) == nil then
-        obs.os_mkdirs(dir)
+-- Nagrywanie do istniejącego odcinka albo projektu: t = { root, dir, name, nr, project }. Bez projektu i bez opisu
+-- dostaje opis – Studio-HD zaproponuje wtedy projekt.
+local function open_target(cfg, t)
+    if list_dir(t.dir, true) == nil then
+        obs.os_mkdirs(t.dir)
     end
-    if list_dir(dir, true) == nil then
-        log(obs.LOG_WARNING, "Studio-HD: cannot write to " .. root)
+    if list_dir(t.dir, true) == nil then
+        log(obs.LOG_WARNING, "Studio-HD: cannot write to " .. t.dir)
         return nil
     end
-    if not has_project(root) and not obs.os_file_exists(join(root, EPISODE_FILE)) then
-        write_episode(cfg, root, nr, "")
+    if t.project == nil and not obs.os_file_exists(join(t.root, EPISODE_FILE)) then
+        write_episode(cfg, t.root, t.nr, "")
     end
-    episode = { dir = dir, name = name }
-    log(obs.LOG_INFO, "Studio-HD: " .. root)
-    return episode
+    episode = t
+    log(obs.LOG_INFO, "Studio-HD: " .. (t.project or t.root))
+    return t
 end
 
 local function take_request()
     local r = request
     request = nil
     if r ~= nil and (obs.obs_get_video_frame_time() - r.at) / 1e9 < REQUEST_S then
-        return r.kind
+        return r.kind, r.choice
     end
-    return nil
+    return nil, nil
 end
 
 -- Folder na to nagranie: { dir = folder nagrań, name = nazwa pliku } albo nil (nagrywaj po staremu).
 local function prepare_episode()
-    local kind = take_request()             -- przycisk albo klawisz „Nagraj…” jest ważniejszy niż tryb
+    local kind, choice = take_request()     -- przycisk albo klawisz „Nagraj…” jest ważniejszy niż tryb
     title_used = false
     if mode == "off" and kind == nil then
         return nil
     end
     local cfg = read_config()
+    if cfg ~= nil and kind == "pick" then
+        return open_target(cfg, choice)
+    end
     if cfg == nil or not cfg.episodes or cfg.base == "" then
         return nil
     end
     if kind == nil and mode == "same" and episode ~= nil and list_dir(episode.dir, true) ~= nil then
+        episode.project = episode.project or project_in(episode.root)        -- projekt mógł powstać po nagraniu
         return episode
     end
     local dirs = list_dir(cfg.base, true)
@@ -321,7 +338,9 @@ local function prepare_episode()
     if kind == "last" then
         local last, last_nr = last_episode(cfg, dirs)
         if last ~= nil then
-            return open_episode(cfg, last, last_nr)
+            local root = join(cfg.base, last)
+            return open_target(cfg, { root = root, dir = recordings_dir(cfg, root), name = last, nr = last_nr,
+                                      project = project_in(root) })
         end
     end
     local name, nr = next_episode(cfg, dirs)
@@ -341,7 +360,7 @@ local function prepare_episode()
         log(obs.LOG_WARNING, "Studio-HD: cannot write to " .. root)
         return nil
     end
-    episode = { dir = dir, name = name }
+    episode = { root = root, dir = dir, name = name }
     title_used = true
     if settings_ref ~= nil then
         obs.obs_data_set_string(settings_ref, "last", name)
@@ -351,12 +370,108 @@ local function prepare_episode()
 end
 
 -- Przycisk albo klawisz „Nagraj…”. W trakcie nagrywania nic nie robi – przypadkowe naciśnięcie nie przerwie filmu.
-local function record(kind)
+local function record(kind, choice)
     if obs.obs_frontend_recording_active() then
         return
     end
-    request = { kind = kind, at = obs.obs_get_video_frame_time() }
+    request = { kind = kind, at = obs.obs_get_video_frame_time(), choice = choice }
     obs.obs_frontend_recording_start()
+end
+
+-- ---------------------------------------------------------------- okno wyboru projektu (Studio-HD --obs-pick)
+
+if ffi_ok then
+    ffi.cdef([[
+        typedef struct { uint32_t cb; void *reserved, *desktop, *title; uint32_t x, y, w, h, cw, ch, fill, flags;
+                         uint16_t show, reserved2; void *reserved3, *in, *out, *err; } shd_startup;
+        typedef struct { void *process, *thread; uint32_t pid, tid; } shd_process;
+        int MultiByteToWideChar(uint32_t, uint32_t, const char *, int, wchar_t *, int);
+        int CreateProcessW(const wchar_t *, wchar_t *, void *, void *, int, uint32_t, void *, const wchar_t *,
+                           shd_startup *, shd_process *);
+        uint32_t WaitForSingleObject(void *, uint32_t);
+        int GetExitCodeProcess(void *, uint32_t *);
+        int CloseHandle(void *);
+    ]])
+end
+
+local function wide(s)
+    local n = ffi.C.MultiByteToWideChar(65001, 0, s, -1, nil, 0)
+    local buf = ffi.new("wchar_t[?]", n)
+    ffi.C.MultiByteToWideChar(65001, 0, s, -1, buf, n)
+    return buf
+end
+
+local function read_choice()
+    if not obs.os_file_exists(here .. CHOICE_FILE) then
+        return nil
+    end
+    local d = obs.obs_data_create_from_json_file(here .. CHOICE_FILE)
+    if d == nil then
+        return nil
+    end
+    local function s(key) return obs.obs_data_get_string(d, key) or "" end
+    local t = { root = s("root"), dir = s("dir"), name = s("name"), nr = obs.obs_data_get_int(d, "nr"),
+                project = s("project") }
+    if t.project == "" then
+        t.project = nil
+    end
+    local ok = s("format") == "studiohd-obs-choice" and t.root ~= "" and t.dir ~= "" and t.name ~= ""
+    obs.obs_data_release(d)
+    return ok and t or nil
+end
+
+local function close_picker()
+    obs.timer_remove(check_picker)
+    if picker ~= nil then
+        ffi.C.CloseHandle(picker)
+        picker = nil
+    end
+end
+
+-- Okno zamknięte? Kod wyjścia mówi, co dalej. Gdy okno nie zadziałało, nagranie i tak rusza – do ostatniego odcinka.
+function check_picker()
+    if picker == nil or ffi.C.WaitForSingleObject(picker, 0) ~= 0 then
+        return
+    end
+    local out = ffi.new("uint32_t[1]")
+    ffi.C.GetExitCodeProcess(picker, out)
+    local code = tonumber(out[0])
+    close_picker()
+    if code == PICK_CANCEL then
+        return
+    elseif code == PICK_EMPTY then
+        record("new")
+        return
+    end
+    local choice = code == 0 and read_choice() or nil
+    if choice ~= nil then
+        record("pick", choice)
+    else
+        log(obs.LOG_WARNING, "Studio-HD: project window failed, exit code " .. tostring(code))
+        record("last")
+    end
+end
+
+local function pick()
+    if picker ~= nil or obs.obs_frontend_recording_active() then
+        return
+    end
+    local cfg = read_config()
+    local p = cfg ~= nil and cfg.picker or nil
+    if p ~= nil and ffi_ok then
+        local si, pi = ffi.new("shd_startup"), ffi.new("shd_process")
+        si.cb = ffi.sizeof(si)
+        local CREATE_NO_WINDOW = 0x08000000
+        if ffi.C.CreateProcessW(wide(p.exe), wide('"' .. p.exe .. '" ' .. p.args), nil, nil, 0, CREATE_NO_WINDOW, nil,
+                                wide(p.cwd), si, pi) ~= 0 then
+            ffi.C.CloseHandle(pi.thread)
+            picker = pi.process
+            obs.timer_add(check_picker, PICK_POLL_MS)
+            return
+        end
+        log(obs.LOG_WARNING, "Studio-HD: cannot start " .. p.exe)
+    end
+    record("last")
 end
 
 -- ---------------------------------------------------------------- podmiana folderu nagrań w OBS
@@ -425,13 +540,16 @@ local function round_ms(t)
 end
 
 local function save_markers()
-    if #rec.markers == 0 then
+    if #rec.markers == 0 and rec.project == nil then
         return
     end
     local d = obs.obs_data_create()
     obs.obs_data_set_string(d, "format", "studiohd-obs-markers")
     obs.obs_data_set_int(d, "version", VERSION)
     obs.obs_data_set_string(d, "recording", rec.path:match("[^/\\]+$") or rec.path)
+    if rec.project ~= nil then                          -- materiał do istniejącego projektu – Studio-HD go zaproponuje
+        obs.obs_data_set_string(d, "project", rec.project)
+    end
     local arr = obs.obs_data_array_create()
     for _, m in ipairs(rec.markers) do
         local it = obs.obs_data_create()
@@ -550,6 +668,8 @@ local function start_recording(resumed)
             obs.obs_data_array_release(arr)
         end
         if d ~= nil then
+            local project = obs.obs_data_get_string(d, "project") or ""
+            rec.project = project ~= "" and project or nil
             obs.obs_data_release(d)
         end
     end
@@ -560,14 +680,19 @@ end
 
 local function handle_event(event)
     if event == obs.OBS_FRONTEND_EVENT_RECORDING_STARTING then
-        local ep = prepare_episode()
-        if ep ~= nil then
-            redirect_output(ep)
+        target = nil
+        target = prepare_episode()
+        if target ~= nil then
+            redirect_output(target)
         end
     elseif event == obs.OBS_FRONTEND_EVENT_RECORDING_STARTED then
         restore_output()
         request = nil
         start_recording(false)
+        if rec ~= nil and target ~= nil and target.project ~= nil then
+            rec.project = target.project
+            save_markers()
+        end
         if title_used and title ~= "" and settings_ref ~= nil then       -- tytuł dotyczył tego odcinka
             title = ""
             obs.obs_data_set_string(settings_ref, "title", "")
@@ -607,6 +732,8 @@ local function status_text()
         return L("recording") .. episode.dir
     elseif rec ~= nil then
         return L("recording") .. (rec.path:match("^(.*)[/\\]") or rec.path)
+    elseif picker ~= nil then
+        return L("picking")
     end
     local cfg = read_config()
     if cfg == nil or not cfg.episodes or cfg.base == "" then
@@ -616,14 +743,13 @@ local function status_text()
     if dirs == nil then
         return L("no_base") .. cfg.base
     end
-    return L("next") .. next_episode(cfg, dirs) .. "\n" .. L("last") .. (last_episode(cfg, dirs) or L("none"))
-        .. "\n" .. cfg.base
+    return L("next") .. next_episode(cfg, dirs) .. "\n" .. cfg.base
 end
 
 -- Przycisk działa w wątku okna, więc start nagrywania (i podmiana folderu) dzieje się jeszcze w trakcie kliknięcia.
-local function on_button(kind)
+local function on_button(run, arg)
     return function(props)
-        record(kind)
+        run(arg)
         obs.obs_property_set_description(obs.obs_properties_get(props, "status"), status_text())
         return true
     end
@@ -631,8 +757,8 @@ end
 
 function script_properties()
     local p = obs.obs_properties_create()
-    obs.obs_properties_add_button(p, "record_new", L("button_new"), on_button("new"))
-    obs.obs_properties_add_button(p, "record_last", L("button_last"), on_button("last"))
+    obs.obs_properties_add_button(p, "record_new", L("button_new"), on_button(record, "new"))
+    obs.obs_properties_add_button(p, "record_last", L("button_last"), on_button(pick))
     local m = obs.obs_properties_add_list(p, "mode", L("mode"), obs.OBS_COMBO_TYPE_LIST, obs.OBS_COMBO_FORMAT_STRING)
     obs.obs_property_list_add_string(m, L("mode_each"), "each")
     obs.obs_property_list_add_string(m, L("mode_same"), "same")
@@ -655,7 +781,7 @@ function script_load(settings)
     settings_ref = settings
     local actions = {
         { "marker", add_marker, "marker" }, { "highlight", add_marker, "highlight" }, { "chapter", add_marker, "chapter" },
-        { "record_new", record, "new" }, { "record_last", record, "last" },
+        { "record_new", record, "new" }, { "record_last", pick },
     }
     for _, a in ipairs(actions) do
         local kind, run, arg = a[1], a[2], a[3]
@@ -684,6 +810,7 @@ function script_save(settings)
 end
 
 function script_unload()
+    close_picker()
     restore_output()
     stop_recording()
 end

@@ -1386,7 +1386,7 @@ class ObsPage(SettingsPage):
         f = self.group(tr("Skrypt do OBS-a"))
         f.addRow(_hint(tr("Skrypt dodaje w OBS klawisze: znacznik, highlight (początek / koniec) i rozdział. Naciśnięte "
                           "w trakcie nagrywania trafią na oś czasu razem z nagraniem. Są też „Nagraj nowy odcinek” "
-                          "i „Nagraj w ostatnim odcinku” – jako klawisze i przyciski w oknie skryptu.")))
+                          "i „Nagraj w wybranym projekcie…” – jako klawisze i przyciski w oknie skryptu.")))
         row = QHBoxLayout()
         self.b_install = QPushButton(icon("save"), tr("Zapisz skrypt"))
         set_tip(self.b_install, "Zapisz skrypt OBS")

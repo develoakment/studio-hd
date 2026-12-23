@@ -5,7 +5,8 @@ Tryby:
   ``Studio-HD.exe --child …``         – właściwy program (uruchamiany przez nadzorcę),
   ``Studio-HD.exe --no-supervisor …`` – program bez nadzorcy (także ``STUDIOHD_NO_SUPERVISOR=1``),
   ``Studio-HD.exe --selftest DIR [koder,…]`` – test wersji spakowanej (grafika + wideo, wynik w DIR),
-  ``Studio-HD.exe --stt-worker ZADANIE.json`` – proces roboczy rozpoznawania mowy (etap 29, bez Qt).
+  ``Studio-HD.exe --stt-worker ZADANIE.json`` – proces roboczy rozpoznawania mowy (etap 29, bez Qt),
+  ``Studio-HD.exe --obs-pick``        – okno „Nagraj w projekcie” dla skryptu OBS (wynik w kodzie wyjścia).
 """
 from __future__ import annotations
 
@@ -22,6 +23,9 @@ def main() -> None:
     if len(args) > 1 and args[0] == "--stt-worker":     # etap 29: rozpoznawanie mowy w osobnym procesie
         from studio_hd.video.stt_worker import main as stt_main
         _exit(stt_main(args[1]))
+    if args and args[0] == "--obs-pick":
+        from studio_hd.ui.obs_picker import main as pick_main
+        _exit(pick_main())
     if args and args[0] == "--child":
         sys.argv = [sys.argv[0], *args[1:]]
         _exit(_run(supervised=True))
@@ -51,6 +55,11 @@ def _exit(rc: int) -> None:
                 f.flush()
             except Exception:  # noqa: BLE001 - brak konsoli w programie okienkowym
                 pass
+        try:
+            from studio_hd.diagnostics import flush_clipboard
+            flush_clipboard()      # inaczej skopiowane klipy, rozdziały i raporty znikają razem z procesem
+        except Exception:  # noqa: BLE001
+            pass
         code = rc if isinstance(rc, int) else 1
         if os.name == "nt":
             try:

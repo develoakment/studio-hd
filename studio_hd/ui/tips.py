@@ -1105,5 +1105,8 @@ TIPS.update({
     "Utwórz projekt z nagrania OBS": "Nagranie z OBS ma już folder odcinka. Kliknij, aby utworzyć w nim projekt z nagraniem i znacznikami na osi.",
     "Odcinki z OBS": "Nagrania z OBS, które nie mają jeszcze projektu – najnowsze na górze. Dwuklik tworzy projekt.",
     "Tytuł odcinka z OBS": "Tytuł trafi do nazwy folderu i projektu. Pusty – zostaje sam numer.",
+    "Wstaw nowe nagranie z OBS": "Nagranie zrobione w OBS do tego projektu nie jest jeszcze na osi. Kliknij, aby wstawić je na koniec otwartej sekwencji razem ze znacznikami.",
+    "Szukaj projektu": "Wpisz część nazwy projektu albo folderu. Strzałki góra / dół zmieniają zaznaczenie, Enter zaczyna nagrywanie.",
+    "Projekty do nagrywania": "Odcinki i projekty Studio-HD, ostatnio używane na górze. Nagranie trafi do podfolderu nagrań odcinka albo obok pliku projektu. Dwuklik zaczyna nagrywanie.",
     "Pokaż folder odcinka": "Otwiera folder odcinka w Eksploratorze.",
 })
