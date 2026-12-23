@@ -51,6 +51,11 @@ def _exit(rc: int) -> None:
                 f.flush()
             except Exception:  # noqa: BLE001 - brak konsoli w programie okienkowym
                 pass
+        try:
+            from studio_hd.diagnostics import flush_clipboard
+            flush_clipboard()      # inaczej skopiowane klipy, rozdziały i raporty znikają razem z procesem
+        except Exception:  # noqa: BLE001
+            pass
         code = rc if isinstance(rc, int) else 1
         if os.name == "nt":
             try:

@@ -431,6 +431,19 @@ def open_folder(path) -> None:
         log.exception("Nie udało się otworzyć folderu %s", p)
 
 
+def flush_clipboard() -> None:
+    """Oddaje skopiowane dane systemowi. Qt tylko obiecuje je Windows i dostarcza dopiero przy wklejaniu, więc
+    znikały razem z procesem kończonym przez ``TerminateProcess``, a gdy proces żył, ale nie obsługiwał komunikatów
+    (nadzorca czekający na program), wklejanie w innym programie zawisało. Bez Qt i OLE nic nie robi; schowka
+    należącego do innego programu nie rusza."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.WinDLL("ole32").OleFlushClipboard()
+        except Exception:  # noqa: BLE001 - schowek nie może przeszkodzić w zamknięciu programu
+            pass
+
+
 def native_message_box(title: str, text: str) -> None:
     """Ostateczność, gdy nie da się pokazać okna Qt (np. uszkodzona instalacja PySide6)."""
     if os.name == "nt":

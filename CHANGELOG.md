@@ -20,6 +20,9 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   schematów. Program od razu pokazuje, że skrót jest już używany i przez którą akcję – można go przenieść;
   skrótów całego programu (np. Ctrl+S) nie da się zająć.
 - Schematy wbudowane nazywają się teraz **Base 1** i **Base 2**; dotychczasowy wybór zostaje.
+- Poprawka: tekst, klipy i obiekty skopiowane w Studio-HD (np. rozdziały na YouTube) zostają w schowku po zamknięciu
+  programu. Raport skopiowany w oknie awarii da się też wkleić po **Uruchom ponownie** – wcześniej program, w którym
+  go wklejano, zawisał.
 
 ## 2.3.8 – 2026-12-22
 

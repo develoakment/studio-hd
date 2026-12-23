@@ -76,6 +76,7 @@ def run(args: list[str]) -> int | None:
         log.critical("Nadzorca: proces zakończył się błędem %s (kod wyjścia %s): %s",
                      crash["code"], rc, crash["message"])
         choice = _show(crash)
+        diag.flush_clipboard()     # skopiowany raport ma się wklejać także wtedy, gdy czekamy na program po restarcie
         diag.mark_handled(crash["dir"])
         log.info("Nadzorca: wybór użytkownika: %s", choice)
         logging.shutdown()

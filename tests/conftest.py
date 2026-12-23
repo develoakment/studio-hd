@@ -42,6 +42,27 @@ def pytest_configure(config):
     gc.disable()
 
 
+def pytest_unconfigure(config):
+    """Sprzątanie Qt, póki działa Python. Zostawione na wyjście z interpretera wywracało proces mimo „passed”:
+
+    * ``QMimeData`` utworzone w Pythonie (skopiowane klipy, obiekty z Grafiki) platforma offscreen trzyma w obiekcie
+      statycznym Qt i niszczy przy wyładowywaniu bibliotek, już po interpreterze – 0xC0000005. Prawdziwy Windows
+      tego nie wymaga (dane przejmuje OLE), a ``clear()`` skasowałoby tam schowek użytkownika.
+    * Resztki po testach (sceny, dokumenty, pojedyncze widżety) PySide niszczy w ``destroyQCoreApplication``
+      w przypadkowej kolejności – czasem „pure virtual call”, 0xC0000409."""
+    widgets = sys.modules.get("PySide6.QtWidgets")
+    app = widgets.QApplication.instance() if widgets is not None else None
+    if app is None:
+        return
+    if app.platformName() == "offscreen":
+        app.clipboard().clear()
+    import shiboken6
+    from PySide6.QtCore import QObject
+    for o in shiboken6.getAllValidWrappers():
+        if o is not app and shiboken6.isValid(o) and isinstance(o, QObject) and shiboken6.ownedByPython(o):
+            shiboken6.delete(o)
+
+
 @pytest.fixture(autouse=True)
 def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("STUDIOHD_DATA", str(tmp_path / "data"))
