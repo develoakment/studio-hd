@@ -145,7 +145,7 @@ class FxTab(Page):
         self.list = QListWidget()
         self.list.setMinimumWidth(170)
         self.list.setMaximumWidth(240)
-        self.list.currentRowChanged.connect(lambda _r: self._build_params())
+        self.list.currentRowChanged.connect(self._on_row)
         self.list.itemChanged.connect(self._item_toggled)
         left.addWidget(self.list, 1)
         row = QHBoxLayout()
@@ -179,14 +179,15 @@ class FxTab(Page):
                              "„Efekty” w bibliotece na klip na osi czasu. Kluczowanie koloru usuwa zielone (albo "
                              "niebieskie) tło nagrania."))
         right.addWidget(self.empty)
-        self.params = QWidget()
-        self.form = QFormLayout(self.params)
-        self.form.setContentsMargins(0, 0, 0, 0)
-        self.form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.form.setHorizontalSpacing(10)
+        self.params = QWidget()                               # ramka; pola efektu są w ``_body``
+        box = QVBoxLayout(self.params)
+        box.setContentsMargins(0, 0, 0, 0)
+        self._body: QWidget | None = None
         right.addWidget(self.params)
         right.addStretch(1)
         outer.addLayout(right, 1)
+        self._kinds: list | None = None                       # rodzaje efektów na liście
+        self._built: tuple | None = None                      # czyje pola stoją: (uid klipu, nr efektu, rodzaj)
         self._param_widgets: dict[str, object] = {}
         self._kf_btn: QToolButton | None = None
         self._pick_btn: PickButton | None = None              # pipeta koloru bieżącego efektu (etap 21)
@@ -196,23 +197,31 @@ class FxTab(Page):
         return self.ins.uid
 
     def load(self, ctx) -> None:
-        c = ctx.visual
+        lst = VFX.fx_list(ctx.visual)
+        kinds = [f.get("kind") for f in lst]
         self._loading = True
         try:
-            row = self.list.currentRow()
-            self.list.clear()
-            for f in VFX.fx_list(c):
-                d = VFX.FX.get(f.get("kind"))
-                it = QListWidgetItem(tr(d.label) if d else str(f.get("kind")))
-                it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                it.setCheckState(Qt.CheckState.Checked if f.get("on", True) else Qt.CheckState.Unchecked)
-                self.list.addItem(it)
-            n = self.list.count()
-            self.list.setCurrentRow(min(max(row, 0), n - 1) if n else -1)
+            if kinds != self._kinds:
+                row = self.list.currentRow()
+                self.list.clear()
+                for k in kinds:
+                    d = VFX.FX.get(k)
+                    it = QListWidgetItem(tr(d.label) if d else str(k))
+                    it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    self.list.addItem(it)
+                self.list.setCurrentRow(min(max(row, 0), len(kinds) - 1))
+                self._kinds = kinds
+            for i, f in enumerate(lst):
+                self.list.item(i).setCheckState(Qt.CheckState.Checked if f.get("on", True)
+                                                else Qt.CheckState.Unchecked)
         finally:
             self._loading = False
-        self.empty.setVisible(self.list.count() == 0)
+        self.empty.setVisible(not lst)
         self._build_params()
+
+    def _on_row(self, _row: int) -> None:
+        if not self._loading:                                 # ``load`` buduje pola raz, na końcu
+            self._build_params()
 
     def select_last(self) -> None:
         if self.list.count():
@@ -221,22 +230,42 @@ class FxTab(Page):
     def reset_clip(self, c) -> None:
         VFX.clear_fx(c)
 
-    def _build_params(self) -> None:
-        while self.form.rowCount():
-            self.form.removeRow(0)
+    def _clear_params(self) -> QFormLayout:
+        """Pusty formularz w miejsce poprzedniego. Stare pola znikają przez ``deleteLater``, nigdy od razu
+        (``QFormLayout.removeRow``): przebudowa bywa skutkiem zdarzenia jednego z nich, a Qt po obsłudze klawisza
+        albo myszy wraca do tego samego obiektu – usunięty kończył program „access violation”."""
+        if self._body is not None:
+            self.params.layout().removeWidget(self._body)
+            self._body.hide()
+            self._body.deleteLater()
+        self._body = QWidget()
+        form = QFormLayout(self._body)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setHorizontalSpacing(10)
+        self.params.layout().addWidget(self._body)
         self._param_widgets.clear()
         self._kf_btn = None
         self._pick_btn = None
+        return form
+
+    def _build_params(self) -> None:
+        """Pola zaznaczonego efektu. Te same co poprzednio (zmiana wartości, cofnięcie) zostają i dostają tylko nowe
+        wartości – inaczej pole traciłoby fokus po każdej cyfrze, a suwak uchwyt w trakcie przeciągania."""
         c, i = self.clip(), self.list.currentRow()
         n = self.list.count()
         self.b_up.setEnabled(i > 0)
         self.b_down.setEnabled(0 <= i < n - 1)
         self.b_del.setEnabled(i >= 0)
-        if c is None or not 0 <= i < len(VFX.fx_list(c)):
-            self.params.setVisible(False)
+        lst = VFX.fx_list(c) if c is not None else []
+        f = lst[i] if 0 <= i < len(lst) else None
+        d = VFX.FX.get(f.get("kind")) if f is not None else None
+        built = (c.uid, i, f.get("kind")) if d is not None else None
+        if built is not None and built == self._built:
+            self._sync_params(c, i, f, d)
             return
-        f = VFX.fx_list(c)[i]
-        d = VFX.FX.get(f.get("kind"))
+        form = self._clear_params()
+        self._built = built
         if d is None:
             self.params.setVisible(False)
             return
@@ -267,7 +296,7 @@ class FxTab(Page):
                     box = QWidget()
                     row.setContentsMargins(0, 0, 0, 0)
                     box.setLayout(row)
-                    self.form.addRow(tr(p.label), box)
+                    form.addRow(tr(p.label), box)
                 else:
                     dec = 2 if p.step < 0.1 else 1 if p.step < 1 else 0
                     w = SliderSpin(p.min, p.max, p.step, dec)
@@ -288,10 +317,19 @@ class FxTab(Page):
                         pad = QWidget()
                         pad.setFixedWidth(26)
                         w.layout().addWidget(pad)
-                    self.form.addRow(tr(p.label), w)
+                    form.addRow(tr(p.label), w)
                 self._param_widgets[p.key] = w
         finally:
             self._loading = False
+        self._update_kf_btn()
+
+    def _sync_params(self, c, i: int, f: dict, d) -> None:
+        for p in d.params:
+            w = self._param_widgets[p.key]
+            if p.kind == "color":
+                w.set_color(str(f.get(p.key, p.default)))
+            else:
+                w.set_value(float(VFX.param(c, i, p.key, self._trel(c))))
         self._update_kf_btn()
 
     def _update_kf_btn(self) -> None:

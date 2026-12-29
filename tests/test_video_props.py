@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionSlider, QStyleOptionSpinBox
+from shiboken6 import isValid
 
 from studio_hd.video import edit
 from studio_hd.video import keyframes as KF
@@ -342,4 +345,124 @@ def test_all_tabs_have_tips(qapp, tmp_path, clip3):
         assert _all_buttons_without_tip(ws.props_page) == [], key
     ws.actions_by_id["add_text"].trigger()
     assert _all_buttons_without_tip(ws.props_page) == []
+    w.project.mark_saved()
+
+
+# ---------------------------------------------------------------- pola efektu przeżywają własne zdarzenia
+
+def _fx_ws(tmp_path, clip, *kinds):
+    """Okno z klipem i efektami; ``get(i, klucz)`` – wartość w dokumencie."""
+    w, ws = _ws(tmp_path, clip)
+    w.show()
+    uid = ws.seq.tracks_of("video")[0].clips[0].uid
+    ws.timeline.select([uid])
+    for k in kinds:
+        ws.apply_effect(k, [uid])
+    ws.show_properties("fx")
+    QApplication.processEvents()
+
+    def get(i, key):
+        return VFX.fx_list(edit.find_clip(ws.seq, uid)[1])[i][key]
+    return w, ws, ws.inspector.p_fx, get
+
+
+def _handle(slider) -> QPoint:
+    o = QStyleOptionSlider()
+    slider.initStyleOption(o)
+    return slider.style().subControlRect(QStyle.ComplexControl.CC_Slider, o, QStyle.SubControl.SC_SliderHandle,
+                                         slider).center()
+
+
+def test_fx_param_typing_keeps_field_alive(qapp, tmp_path, clip3):
+    """Zmiana parametru przebudowywała zakładkę i usuwała pole w trakcie obsługi jego własnego klawisza –
+    „access violation” (raport SHD-N-C0000005 z 2.3.7), a z wpisanego „42” zostawało „4”."""
+    w, ws, fx, get = _fx_ws(tmp_path, clip3, "flash")
+    n = ws.doc.undo_stack.count()
+    spin = fx._param_widgets["amount"].spin
+    spin.setFocus()
+    spin.selectAll()
+    for key in "42":
+        QTest.keyClick(spin, key)
+        assert isValid(spin) and fx._param_widgets["amount"].spin is spin
+    assert get(0, "amount") == 42 and spin.value() == 42 and spin.hasFocus()
+    assert ws.doc.undo_stack.count() == n + 1                    # jeden wpis cofania
+    o = QStyleOptionSpinBox()                                    # strzałka pola: zegar powtarzania po zmianie
+    spin.initStyleOption(o)
+    up = spin.style().subControlRect(QStyle.ComplexControl.CC_SpinBox, o, QStyle.SubControl.SC_SpinBoxUp, spin)
+    QTest.mouseClick(spin, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, up.center())
+    assert isValid(spin) and get(0, "amount") == 43
+    # ułamek: odświeżenie po pierwszej cyfrze nie dopisuje zer w trakcie pisania
+    dur = fx._param_widgets["dur"].spin
+    dur.setFocus()
+    dur.selectAll()
+    for key in ("0", dur.locale().decimalPoint(), "5", "5"):
+        QTest.keyClick(dur, key)
+    assert get(0, "dur") == 0.55 and dur.value() == 0.55
+    # cofnięcie i ponowienie – to samo pole z nową wartością
+    ws.doc.undo_stack.undo()
+    assert dur.value() == get(0, "dur") == 0.4
+    ws.doc.undo_stack.undo()
+    assert spin.value() == get(0, "amount") == 90
+    ws.doc.undo_stack.redo()
+    assert isValid(spin) and spin.value() == get(0, "amount") == 43
+    w.project.mark_saved()
+
+
+def test_fx_param_slider_drag_and_groove(qapp, tmp_path, clip3):
+    w, ws, fx, get = _fx_ws(tmp_path, clip3, "glitch")
+    sl = fx._param_widgets["amount"].slider
+    left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    h, seen = _handle(sl), []
+    QTest.mousePress(sl, left, none, h)
+    for i in range(1, 6):                                        # suwak trzyma uchwyt przez całe przeciąganie
+        QTest.mouseMove(sl, h - QPoint(8 * i, 0))
+        QApplication.processEvents()
+        assert isValid(sl) and sl.isSliderDown()
+        seen.append(get(0, "amount"))
+    QTest.mouseRelease(sl, left, none, h - QPoint(40, 0))
+    assert seen == sorted(seen, reverse=True) and len(set(seen)) == 5
+    before = get(0, "amount")
+    QTest.mousePress(sl, left, none, QPoint(sl.width() - 3, sl.height() // 2))      # rowek: skok i zegar powtarzania
+    assert isValid(sl) and get(0, "amount") > before
+    QTest.mouseRelease(sl, left, none, QPoint(sl.width() - 3, sl.height() // 2))
+    w.project.mark_saved()
+
+
+def test_fx_buttons_and_list_survive_their_events(qapp, tmp_path, clip3):
+    w, ws, fx, get = _fx_ws(tmp_path, clip3, "glitch", "chroma")
+    fx.list.setCurrentRow(0)
+    kb = fx._kf_btn
+    QTest.mouseClick(kb, Qt.MouseButton.LeftButton)
+    assert isValid(kb) and fx._kf_btn is kb and kb.isChecked()
+    item = fx.list.item(0)
+    item.setCheckState(Qt.CheckState.Unchecked)
+    assert get(0, "on") is False and fx.list.item(0) is item
+    ws.doc.undo_stack.undo()
+    assert item.checkState() == Qt.CheckState.Checked
+    fx.list.setCurrentRow(1)                                     # „Zielone tło” – kolor w tym samym polu
+    col = fx._param_widgets["color"]
+    fx._set_param("color", "#0047bb")
+    assert fx._param_widgets["color"] is col and isValid(col) and col.color() == get(1, "color") == "#0047bb"
+    w.project.mark_saved()
+
+
+def test_fx_rebuild_inside_field_event_is_deferred(qapp, tmp_path, clip3):
+    """Zmiana, która naprawdę wymienia pola (tu: inny efekt), też nie usuwa ich w trakcie zdarzenia."""
+    w, ws, fx, get = _fx_ws(tmp_path, clip3, "glitch", "shake")
+    fx.list.setCurrentRow(0)
+    old = fx._param_widgets["amount"]
+    alive = []
+
+    def swap(_v):
+        fx.list.setCurrentRow(1)
+        alive.append(isValid(old.spin))
+    old.value_changed.connect(swap)
+    old.spin.setFocus()
+    old.spin.selectAll()
+    QTest.keyClick(old.spin, "7")
+    assert alive == [True]
+    QApplication.processEvents()
+    qapp.sendPostedEvents(None, 52)                              # QEvent.DeferredDelete
+    assert not isValid(old) and set(fx._param_widgets) == {"amount", "speed"}
+    assert fx._param_widgets["amount"].value() == get(1, "amount") == 50
     w.project.mark_saved()

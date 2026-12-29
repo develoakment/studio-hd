@@ -122,7 +122,8 @@ class SliderSpin(QWidget):
 
     def set_value(self, v: float) -> None:
         self._block = True
-        self.spin.setValue(float(v))
+        if self.spin.value() != round(float(v), self.spin.decimals()):   # ta sama – nie ruszaj wpisywanego tekstu
+            self.spin.setValue(float(v))
         self.slider.setValue(int(round(float(v) * self._scale)))
         self._block = False
 
