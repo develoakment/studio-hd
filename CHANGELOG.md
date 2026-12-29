@@ -2,6 +2,12 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.11 – 2026-12-29
+
+- Poprawka: zmiana parametru efektu (**Właściwości → Efekty**) mogła zamknąć program błędem SHD-N-C0000005. Pola
+  parametrów nie są już tworzone od nowa po każdej zmianie, więc da się wpisać całą liczbę („42”, nie tylko „4”)
+  i płynnie przeciągać suwak.
+
 ## 2.3.10 – 2026-12-29
 
 - **„Opublikuj…”**: otwiera bieżący odcinek w Studio-HD Publikatorze (osobny program, który wysyła film i Shorts na

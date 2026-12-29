@@ -32,5 +32,5 @@ class PickButton(QToolButton):
             self.setChecked(False)
 
     def _ended(self) -> None:
-        if isValid(self):                            # zakładka Efekty przebudowuje pola po każdej zmianie
+        if isValid(self):                            # zakładka Efekty mogła przebudować pola
             self.setChecked(False)
