@@ -322,6 +322,20 @@ class ExportResult:
     fallback: list = field(default_factory=list)   # [(koder, błąd)] – kodery, które zawiodły wcześniej (etap 10)
 
 
+def frame_span(seq: Sequence, start: int = 0, end: int | None = None) -> tuple[int, int, int]:
+    """Zakres eksportu wyrównany do klatek i liczba klatek: (początek, koniec, klatek) – 0 klatek = nic do zrobienia."""
+    a = max(0, snap_to_frame(start, seq.fps))
+    b = snap_to_frame(seq.duration if end is None else min(end, seq.duration), seq.fps)
+    return a, b, int(math.ceil((b - a) / frame_ticks(seq.fps))) if b > a else 0
+
+
+def job_weight(job: ExportJob) -> float:
+    """Ile pracy jest w pliku: klatki × piksele. Czas klatki rośnie z rozdzielczością, więc film 4K waży więcej
+    niż Short 1080p o tej samej długości."""
+    w, h = output_size(job.seq, job.height)
+    return float(frame_span(job.seq, job.start, job.end)[2] * w * h)
+
+
 def prepare_denoise(seq: Sequence, pool: MediaPool, stage=None, cancel: threading.Event | None = None) -> None:
     """Odszumione ścieżki, których jeszcze nie ma w cache (eksport nie może użyć oryginału zamiast nich)."""
     jobs = AFX.denoise_jobs(seq, pool)
@@ -353,8 +367,9 @@ def measure_mix(seq: Sequence, mixer: AudioMixer, a_start: int, a_total: int, st
 
 def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | None = None,
                     stage=None) -> ExportResult:
-    """Eksportuje sekwencję. ``progress(frame, total, eta_s, fps)`` wołane co kilka klatek,
-    ``stage(tekst, ułamek)`` – etapy przed obrazem (odszumianie, pomiar głośności).
+    """Eksportuje sekwencję. ``progress(frame, total, eta_s, fps)`` wołane co kilka klatek (szybkość liczona od
+    pierwszej gotowej klatki – bez etapów przygotowania), ``stage(tekst, ułamek)`` – etapy przed obrazem
+    (odszumianie, pomiar głośności).
 
     Plik powstaje jako ``nazwa.part.mp4`` i dopiero po udanym końcu dostaje właściwą nazwę.
     """
@@ -363,10 +378,7 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
 
     seq = freeze(job.seq, job.pool)          # kopia dla wątku eksportu (indeks czasu, sekwencje zagnieżdżone)
     ft = frame_ticks(seq.fps)
-    start = max(0, snap_to_frame(job.start, seq.fps))
-    end = seq.duration if job.end is None else min(job.end, seq.duration)
-    end = snap_to_frame(end, seq.fps)
-    total = int(math.ceil((end - start) / ft)) if end > start else 0
+    start, end, total = frame_span(seq, job.start, job.end)
     if total <= 0:
         raise ExportError("Sekwencja jest pusta – nie ma czego eksportować.")
     enc_name = job.encoder or best_encoder()
@@ -418,7 +430,7 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
                 as_.bit_rate = AUDIO_BITRATE
             tb = Fraction(seq.fps_den, seq.fps_num)
             a_done = 0
-            last_report = 0.0
+            t_first = last_report = 0.0
             pipe = _Pipe(cancel)
             q_img: queue.Queue = queue.Queue(PIPE_DEPTH)
             q_vf: queue.Queue = queue.Queue(PIPE_DEPTH)
@@ -501,10 +513,12 @@ def export_sequence(job: ExportJob, progress=None, cancel: threading.Event | Non
                         a_done += n
                     stats["audio"] += time.perf_counter() - t3
                 now = time.perf_counter()
+                if i == 0:                                # od tej chwili liczymy szybkość i czas do końca
+                    t_first = last_report = now
                 if progress is not None and (now - last_report > 0.2 or i == total - 1):
                     last_report = now
-                    el = now - t_begin
-                    fps = (i + 1) / el if el > 0 else 0.0
+                    el = now - t_first
+                    fps = i / el if el > 0 else 0.0
                     progress(i + 1, total, (total - i - 1) / fps if fps else 0.0, fps)
             if cancel is not None and cancel.is_set():   # anulowano przy ostatniej klatce
                 raise ExportCancelled()
@@ -711,6 +725,30 @@ class BatchResult:
 
     def of(self, status: str) -> list[BatchItem]:
         return [i for i in self.items if i.status == status]
+
+
+class BatchProgress:
+    """Postęp całej serii liczony pracą (``job_weight``), nie liczbą plików: 22-minutowy film i minutowy Short nie
+    zajmują po połowie paska. Bez Qt i bez zegara – dane przychodzą z ``progress`` / ``started`` serii."""
+
+    def __init__(self, jobs: list[ExportJob]):
+        self.weights = [job_weight(j) for j in jobs]
+        self.total = sum(self.weights)
+        self._done = [0.0] * len(jobs)          # praca wykonana w pliku (do pomiaru szybkości)
+        self._secs = [0.0] * len(jobs)          # czas tej pracy
+
+    def fraction(self, i: int, frac: float = 0.0) -> float:
+        """Ułamek całości, gdy plik ``i`` jest zrobiony w ``frac``; wcześniejsze pliki (także pominięte) są za nami."""
+        if self.total <= 0:
+            return 0.0
+        return min(1.0, (sum(self.weights[:i]) + self.weights[i] * frac) / self.total)
+
+    def eta(self, i: int, frame: int, frames: int, eta: float, fps: float) -> float:
+        """Sekundy do końca całej serii: reszta bieżącego pliku (``eta``) + następne pliki w dotychczasowym tempie."""
+        self._done[i] = self.weights[i] * frame / max(1, frames)
+        self._secs[i] = frame / fps if fps > 0 else 0.0
+        done = sum(self._done)
+        return eta + (sum(self.weights[i + 1:]) * sum(self._secs) / done if done > 0 else 0.0)
 
 
 def export_many(jobs: list[ExportJob], progress=None, cancel: threading.Event | None = None,

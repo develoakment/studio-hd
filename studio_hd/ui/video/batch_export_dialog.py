@@ -1,8 +1,9 @@
 """Okno „Eksportuj sekwencje…” (etap 27, wcześniej „Eksportuj Shortsy…”): wiele sekwencji projektu naraz – filtr
 Shortsy / Poziome / Wszystkie / Otwarte zakładki, lista w grupach jak ▾ zakładek, wspólny folder, wzorzec nazwy i
-ustawienia jakości (rozdzielczość i kl/s każdego pliku z jego sekwencji); postęp „Plik 3 z 7 – 45 %”, pominięcie
-bieżącego, anulowanie całości i raport na końcu. Udany eksport zapisuje się w projekcie (``Project.exports``) –
-kolumna „Ostatni eksport” i „Zaznacz zmienione od eksportu”."""
+ustawienia jakości (rozdzielczość i kl/s każdego pliku z jego sekwencji); postęp „Plik 3 z 7 – 45 %” i pasek całości
+liczony klatkami, nie plikami (``export.BatchProgress``), pominięcie bieżącego, anulowanie całości i raport na końcu.
+Udany eksport zapisuje się w projekcie (``Project.exports``) – kolumna „Ostatni eksport” i „Zaznacz zmienione od
+eksportu”."""
 from __future__ import annotations
 
 import threading
@@ -248,8 +249,7 @@ class BatchExportDialog(QDialog):
         lay.addLayout(btns)
         self._form_widgets = [self.tree, self.folder, self.b_browse, self.pattern, self.b_all, self.b_none,
                               self.b_changed, self.scope, self.by_role]
-        self._t0 = 0.0
-        self._n = 0
+        self._track = E.BatchProgress([])
         self._filling = False
         self._fill()
         self._role_toggled(self.use_roles())
@@ -426,28 +426,30 @@ class BatchExportDialog(QDialog):
         self.bar.setValue(0)
         self.bar_all.setValue(0)
         self.status.setText(tr("Przygotowanie…"))
-        self._t0 = time.perf_counter()
-        self._n = len(jobs)
+        self._track = E.BatchProgress(jobs)
         self.runner.start(jobs)
 
-    def _overall(self, i: int, n: int, frac: float) -> None:
-        self.bar_all.setValue(int(1000 * (i + frac) / max(1, n)))
+    def _overall(self, i: int, frac: float) -> None:
+        self.bar_all.setValue(int(1000 * self._track.fraction(i, frac)))
         self.bar.setValue(int(1000 * frac))
 
     def _on_started(self, i: int, n: int, path: str) -> None:
-        self._overall(i, n, 0.0)
+        self._overall(i, 0.0)
         self.status.setText(tr("Plik {i} z {n}: {name}").format(i=i + 1, n=n, name=Path(path).name))
 
     def _on_stage(self, i: int, n: int, text: str, frac: float) -> None:
-        self._overall(i, n, 0.0)
+        self._overall(i, 0.0)
+        self.bar.setValue(int(1000 * frac))          # przygotowanie dźwięku widać na pasku pliku, całość czeka
         self.status.setText(tr("Plik {i} z {n} – {stage} {p} %").format(i=i + 1, n=n, stage=tr(text),
                                                                         p=int(round(100 * frac))))
 
     def _on_progress(self, i: int, n: int, frame: int, total: int, eta: float, fps: float) -> None:
         frac = frame / max(1, total)
-        self._overall(i, n, frac)
-        self.status.setText(tr("Plik {i} z {n} – {p} %  ·  zostało ok. {eta}").format(
-            i=i + 1, n=n, p=int(100 * frac), eta=_clock(eta)))
+        self._overall(i, frac)
+        left = self._track.eta(i, frame, total, eta, fps)
+        text = tr("Plik {i} z {n} – {p} %  ·  zostało ok. {eta}") if i + 1 >= n else \
+            tr("Plik {i} z {n} – {p} %  ·  zostało ok. {eta}  ·  do końca całości ok. {all}")
+        self.status.setText(text.format(i=i + 1, n=n, p=int(100 * frac), eta=_clock(eta), all=_clock(left)))
 
     def _on_finished(self, res: E.BatchResult) -> None:
         self.result = res

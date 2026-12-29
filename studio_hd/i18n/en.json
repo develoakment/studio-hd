@@ -2518,6 +2518,7 @@
   "Oznacz jako nieopublikowany": "Mark as unpublished",
   "Oznacz jako opublikowany": "Mark as published",
   "Plik {i} z {n} – {p} %  ·  zostało ok. {eta}": "File {i} of {n} – {p} %  ·  about {eta} left",
+  "Plik {i} z {n} – {p} %  ·  zostało ok. {eta}  ·  do końca całości ok. {all}": "File {i} of {n} – {p} %  ·  about {eta} left  ·  about {all} left in total",
   "Plik {i} z {n} – {stage} {p} %": "File {i} of {n} – {stage} {p} %",
   "Plik {i} z {n}: {name}": "File {i} of {n}: {name}",
   "Pokaż": "Show",

@@ -2,6 +2,14 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.12 – (w przygotowaniu)
+
+- **Eksport wielu sekwencji**: pasek całości idzie według klatek, a nie liczby plików – długi film nie kończy się już
+  na 50 %, gdy po nim jest jeden krótki Short. Obok czasu do końca pliku widać czas do końca całej serii,
+  a przygotowanie dźwięku (odszumianie, pomiar głośności) pokazuje swój postęp na pasku pliku.
+- Poprawka: „zostało ok.” na początku eksportu nie jest już wielokrotnie zawyżone – czas przygotowania dźwięku nie
+  wlicza się do szybkości eksportu (także w oknie eksportu jednego filmu).
+
 ## 2.3.11 – 2026-12-29
 
 - Poprawka: zmiana parametru efektu (**Właściwości → Efekty**) mogła zamknąć program błędem SHD-N-C0000005. Pola

@@ -311,6 +311,42 @@ def test_batch_export_mixed_sizes_and_changed(qapp, tmp_path, clip6):
     ws.close()
 
 
+def test_batch_export_overall_bar_follows_frames(qapp, tmp_path, clip6):
+    from tests.test_video_ui import _video_window
+    w, ws, aid = _video_window(tmp_path, clip6)
+    film = ws.new_sequence(values=("Film", 320, 180, Fraction(30)))
+    ws.insert_asset(aid, at=0)
+    pion = ws.new_sequence(values=("Pion", 180, 320, Fraction(30)))
+    ws.insert_asset(aid, at=0)
+    ws.seek(S)
+    ws.split_clips()
+    pion.tracks_of("video")[0].clips[1:] = []                         # Short 1 s, film 6 s
+    for t in pion.tracks_of("audio"):
+        t.clips[1:] = []
+    assert (film.duration, pion.duration) == (6 * S, S)
+    dlg = ws.batch_export(run=False)
+    dlg.set_checked({film.uid, pion.uid})
+    dlg.folder.setText(str(tmp_path / "out"))
+    order = [j.seq.uid for j in dlg.jobs()]
+    assert order == [film.uid, pion.uid]
+    seen = []
+    dlg.runner.progress.connect(lambda i, *_a: seen.append((i, dlg.bar_all.value())))
+    dlg.runner.started.connect(lambda i, *_a: seen.append((i, dlg.bar_all.value())))
+    dlg.start()
+    assert dlg.wait(180) and [i.status for i in dlg.result.items] == ["ok", "ok"]
+    assert (1, 857) in seen and dlg.bar_all.value() == 1000           # Short zaczyna się na 6/7 paska, nie na 1/2
+    assert [v for _i, v in seen] == sorted(v for _i, v in seen)
+    # przygotowanie dźwięku: pasek pliku idzie, całość czeka na początku tego pliku
+    dlg._on_stage(1, 2, "Pomiar głośności…", 0.4)
+    assert (dlg.bar.value(), dlg.bar_all.value()) == (400, 857)
+    dlg._on_progress(0, 2, 90, 180, 60.0, 1.5)
+    assert "50 %" in dlg.status.text() and "1:00" in dlg.status.text() and "całości" in dlg.status.text()
+    dlg._on_progress(1, 2, 15, 30, 10.0, 1.5)                         # ostatni plik – jeden czas wystarczy
+    assert "0:10" in dlg.status.text() and "całości" not in dlg.status.text()
+    dlg.deleteLater()
+    ws.close()
+
+
 def test_export_button_menu_all_and_picked(qapp, tmp_path, clip6):
     """▾ przy „Eksportuj wideo”: bieżąca / wszystkie w kolejce / zaznaczone polami wyboru."""
     from PySide6.QtWidgets import QToolButton
