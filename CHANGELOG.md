@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## Następna wersja
+## 2.3.11 – 2026-12-29
 
 - Poprawka: zmiana parametru efektu (**Właściwości → Efekty**) mogła zamknąć program błędem SHD-N-C0000005. Pola
   parametrów nie są już tworzone od nowa po każdej zmianie, więc da się wpisać całą liczbę („42”, nie tylko „4”)
