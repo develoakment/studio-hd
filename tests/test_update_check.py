@@ -66,6 +66,7 @@ def test_parse_version(text, expected):
 def test_is_newer_compares_numerically():
     assert U.is_newer("v2.10.0", "2.9.9")
     assert U.is_newer("2.3.8", "2.3.7")
+    assert U.is_newer("v2.3.10", "2.3.9")                    # 10 > 9, nie jak tekst
     assert not U.is_newer("v2.3.7", "2.3.7")
     assert not U.is_newer("2.3.6", "2.3.7")
     assert not U.is_newer("nonsense", "2.3.7")

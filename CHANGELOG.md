@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## Następna wersja
+## 2.3.10 – 2026-12-29
 
 - **„Opublikuj…”**: otwiera bieżący odcinek w Studio-HD Publikatorze (osobny program, który wysyła film i Shorts na
   YouTube). Przycisk jest na górnym pasku obok eksportu, w menu **Plik** i w oknie eksportu wideo po zapisaniu pliku
