@@ -3244,5 +3244,10 @@
   "Projekty do nagrywania": "Projects to record into",
   "Nagranie zrobione w OBS do tego projektu nie jest jeszcze na osi. Kliknij, aby wstawić je na koniec otwartej sekwencji razem ze znacznikami.": "A recording made in OBS for this project is not on the timeline yet. Click to add it to the end of the open sequence together with its markers.",
   "Wpisz część nazwy projektu albo folderu. Strzałki góra / dół zmieniają zaznaczenie, Enter zaczyna nagrywanie.": "Type part of a project or folder name. Up / Down arrows change the selection, Enter starts recording.",
-  "Odcinki i projekty Studio-HD, ostatnio używane na górze. Nagranie trafi do podfolderu nagrań odcinka albo obok pliku projektu. Dwuklik zaczyna nagrywanie.": "Studio-HD episodes and projects, recently used first. The recording goes to the episode's recordings subfolder or next to the project file. Double-click starts recording."
+  "Odcinki i projekty Studio-HD, ostatnio używane na górze. Nagranie trafi do podfolderu nagrań odcinka albo obok pliku projektu. Dwuklik zaczyna nagrywanie.": "Studio-HD episodes and projects, recently used first. The recording goes to the episode's recordings subfolder or next to the project file. Double-click starts recording.",
+  "Opublikuj…": "Publish…",
+  "Opublikuj odcinek": "Publish episode",
+  "Nie udało się uruchomić Publikatora": "Could not start Publikator",
+  "Otwieranie odcinka w Publikatorze…": "Opening the episode in Publikator…",
+  "Otwiera ten odcinek w Studio-HD Publikatorze, który wysyła film i Shorts na YouTube. Działa dla projektów w folderze odcinka.": "Opens this episode in Studio-HD Publikator, which uploads the video and Shorts to YouTube. Works for projects in an episode folder."
 }

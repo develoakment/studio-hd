@@ -20,6 +20,8 @@ os.environ.setdefault("STUDIOHD_NO_HWCHECK", "1")
 os.environ.setdefault("STUDIOHD_NO_PROXY", "1")
 # testy nie pytają GitHuba o nową wersję (sprawdzanie aktualizacji ma własne testy z podstawionym zapytaniem)
 os.environ.setdefault("STUDIOHD_NO_UPDATE_CHECK", "1")
+# przycisk „Opublikuj…” nie zależy od tego, czy na tym komputerze jest Publikator (ma własne testy)
+os.environ["PUBLIKATOR_DATA"] = str(Path(__file__).parent / "brak-publikatora")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

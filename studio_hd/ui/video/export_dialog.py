@@ -17,6 +17,7 @@ from studio_hd import diagnostics as diag
 from studio_hd.core import folder_templates as FT
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
+from studio_hd.ui.publish import publish_button, sync_button
 from studio_hd.ui.tips import set_tip
 from studio_hd.video import export as E
 from studio_hd.video.media import format_duration
@@ -363,6 +364,8 @@ class VideoExportDialog(QDialog):
         for b in (self.b_folder, self.b_open):
             b.setVisible(False)
             btns.addWidget(b)
+        self.b_publish = publish_button(project, self)
+        btns.addWidget(self.b_publish)
         btns.addStretch(1)
         self.b_export = QPushButton(icon("export"), tr("Eksportuj"))
         self.b_export.setObjectName("Primary")
@@ -426,6 +429,7 @@ class VideoExportDialog(QDialog):
         self.b_export.setEnabled(False)
         self.b_folder.setVisible(False)
         self.b_open.setVisible(False)
+        self.b_publish.setVisible(False)
         self.b_close.setText(tr("Anuluj"))
         self.progress_box.setVisible(True)
         self.bar.setValue(0)
@@ -480,6 +484,8 @@ class VideoExportDialog(QDialog):
         self.status.setText(txt)
         self.b_folder.setVisible(True)
         self.b_open.setVisible(True)
+        sync_button(self.b_publish, self.project, [res.path])
+        self.setMinimumWidth(max(self.minimumWidth(), self.layout().totalMinimumSize().width()))   # pięć przycisków
 
     def write_chapters(self, video_path: str) -> str | None:
         """Rozdziały YouTube obok filmu (czasy względem początku eksportowanego zakresu)."""

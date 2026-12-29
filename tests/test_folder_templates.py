@@ -274,6 +274,7 @@ def test_exports_go_to_episode_folders(qapp, tmp_path, clip3, monkeypatch):
     dlg.path.setText(str(root / "Shorts" / "s.mp4"))
     dlg.start()
     assert dlg.wait(120) and dlg.result_info is not None and (root / "Shorts" / "s.mp4").is_file()
+    assert dlg.b_publish.isHidden()                                     # na tym komputerze nie ma Publikatora
     assert w.settings.value("video/export_dir") == str(tmp_path)        # globalny folder nietknięty
     # eksport seryjny – każda sekwencja do swojego folderu; wyłączone pole → wspólny folder
     batch = ws.batch_export(run=False)
