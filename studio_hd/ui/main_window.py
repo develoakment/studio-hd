@@ -6,7 +6,8 @@ import json
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal, QObject
+from PySide6.QtCore import (QEvent, QMimeData, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal,
+                            QObject)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QGuiApplication, QImage, QKeySequence,
                            QUndoGroup)
 from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow,
@@ -281,6 +282,7 @@ class MainWindow(QMainWindow):
         self.a_save_as = A("Zapisz jako…", self.save_as, "Ctrl+Shift+S")
         self.a_export = A("Eksportuj…", self.export_dialog, "Ctrl+E", "export")
         self.a_quick_export = A("Szybki eksport PNG bieżącego", self.quick_export, "Ctrl+Shift+E")
+        self.a_publish = A("Opublikuj…", self.publish, None, "upload")
         self.a_undo = A("Cofnij", self.undo, "Ctrl+Z", "undo")
         self.a_redo = A("Ponów", self.redo, "Ctrl+Y", "redo")
         self.a_redo2 = A("Ponów ", self.redo, "Ctrl+Shift+Z")
@@ -389,6 +391,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.a_export)
         m.addAction(self.a_quick_export)
+        m.addAction(self.a_publish)
         m.addSeparator()
         m.addAction(tr("Zakończ"), self.close)
         m = self.edit_menu = mb.addMenu(tr("Edycja"))
@@ -497,6 +500,11 @@ class MainWindow(QMainWindow):
         exp.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         exp.setObjectName("ExportBtn")              # akcent z motywu (theme.qss)
         self.export_btn_action = top.addWidget(exp)
+        pub = QToolButton()
+        pub.setDefaultAction(self.a_publish)
+        pub.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.publish_btn_action = top.addWidget(pub)
+        self._sync_publish()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, top)
         self.addToolBarBreak()
         self.opts_bar = QToolBar(tr("Opcje narzędzia"))
@@ -1108,9 +1116,28 @@ class MainWindow(QMainWindow):
     def current_index(self) -> int:
         return self.project.scenes.index(self.scene) if self.project and self.scene in self.project.scenes else 0
 
+    def _sync_publish(self) -> None:
+        """„Opublikuj…” widać tylko z zainstalowanym Publikatorem; działa dla projektu w folderze odcinka."""
+        from studio_hd.core import publikator as PB
+        known = PB.command() is not None
+        self.a_publish.setVisible(known)
+        self.publish_btn_action.setVisible(known)
+        self.a_publish.setEnabled(known and PB.episode_root(self.project) is not None)
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._sync_publish()                 # Publikator mógł zostać w międzyczasie uruchomiony pierwszy raz
+
+    def publish(self) -> None:
+        from studio_hd.ui.publish import publish
+        if publish(self.project, self):
+            self.statusBar().showMessage(tr("Otwieranie odcinka w Publikatorze…"), 5000)
+
     def _update_title(self):
         if not self.project:
             return
+        self._sync_publish()
         dirty = "• " if self.project.is_dirty() else ""
         name = Path(self.project.path).stem if self.project.path else self.project.name
         self.setWindowTitle(f"{dirty}{name} – {APP_NAME}")

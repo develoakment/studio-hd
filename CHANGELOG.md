@@ -2,6 +2,12 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## Następna wersja
+
+- **„Opublikuj…”**: otwiera bieżący odcinek w Studio-HD Publikatorze (osobny program, który wysyła film i Shorts na
+  YouTube). Przycisk jest na górnym pasku obok eksportu, w menu **Plik** i w oknie eksportu wideo po zapisaniu pliku
+  w folderze odcinka. Działa dla projektów w folderze odcinka; bez Publikatora na komputerze w ogóle się nie pokazuje.
+
 ## 2.3.9 – 2026-12-23
 
 - **Znaczniki prosto z OBS-a**: skrypt do OBS-a (**Ustawienia → OBS → Zapisz skrypt**) dodaje klawisze „znacznik”,

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QForm
 from studio_hd.core import folder_templates as FT
 from studio_hd.i18n import tr
 from studio_hd.ui.icons import icon
+from studio_hd.ui.publish import publish_button, sync_button
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.export_dialog import (NAME_KEY, NAME_PATTERN, ExportSettings, _clock, _fmt_size, default_dir,
                                               file_base, name_pattern)
@@ -227,6 +228,8 @@ class BatchExportDialog(QDialog):
         set_tip(self.b_folder, "Pokaż wyeksportowany plik w folderze")
         self.b_folder.clicked.connect(self._reveal)
         btns.addWidget(self.b_folder)
+        self.b_publish = publish_button(project, self)
+        btns.addWidget(self.b_publish)
         btns.addStretch(1)
         self.b_skip = QPushButton(tr("Pomiń bieżący"))
         set_tip(self.b_skip, "Pomiń bieżący plik")
@@ -417,6 +420,7 @@ class BatchExportDialog(QDialog):
         self.b_folder.setEnabled(False)
         self.report.setVisible(False)
         self.b_skip.setVisible(True)
+        self.b_publish.setVisible(False)
         self.b_close.setText(tr("Anuluj wszystko"))
         self.progress_box.setVisible(True)
         self.bar.setValue(0)
@@ -478,6 +482,7 @@ class BatchExportDialog(QDialog):
                 lines.append("– " + tr("{name} – nie wyeksportowano").format(name=Path(it.job.path).name))
         self.report.setText("\n".join(lines))
         self.report.setVisible(True)
+        sync_button(self.b_publish, self.project, [it.result.path for it in ok])
         if done:
             self.exported.emit(done)
 

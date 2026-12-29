@@ -1110,3 +1110,8 @@ TIPS.update({
     "Projekty do nagrywania": "Odcinki i projekty Studio-HD, ostatnio używane na górze. Nagranie trafi do podfolderu nagrań odcinka albo obok pliku projektu. Dwuklik zaczyna nagrywanie.",
     "Pokaż folder odcinka": "Otwiera folder odcinka w Eksploratorze.",
 })
+
+# Studio-HD Publikator (osobny program)
+TIPS.update({
+    "Opublikuj…": "Otwiera ten odcinek w Studio-HD Publikatorze, który wysyła film i Shorts na YouTube. Działa dla projektów w folderze odcinka.",
+})
