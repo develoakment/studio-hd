@@ -2,7 +2,7 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
-## 2.3.12 – (w przygotowaniu)
+## 2.3.12 – 2026-12-30
 
 - **Aktualizacja jednym przyciskiem**: gdy przy starcie program znajdzie nową wersję, od razu – już nad oknem
   powitalnym – pokazuje okno z listą zmian ze wszystkich wersji nowszych od Twojej. **Aktualizuj** pobiera nową wersję
