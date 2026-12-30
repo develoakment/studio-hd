@@ -2009,6 +2009,8 @@
   "Nie zmieniono prędkości – dłuższy klip nachodziłby na następny.": "Speed not changed – the longer clip would overlap the next one.",
   "Pominięto klipy bez pliku: {names}": "Skipped clips without a file: {names}",
   "Pominięto sekwencję zagnieżdżoną (wklejenie utworzyłoby pętlę albo sekwencji nie ma w tym projekcie): {names}": "Skipped nested sequence (pasting would create a loop or the sequence is not in this project): {names}",
+  "Nie udało się odczytać schowka – skopiuj jeszcze raz (Ctrl+C).": "Couldn’t read the clipboard – copy again (Ctrl+C).",
+  "Nie udało się skopiować – schowek jest zajęty przez inny program. Spróbuj jeszcze raz.": "Couldn’t copy – another program is using the clipboard. Try again.",
   "Schowek jest pusty – skopiuj klipy (Ctrl+C), obraz albo tekst.": "The clipboard is empty – copy clips (Ctrl+C), an image or text.",
   "Skopiowano klipy: {n}": "Clips copied: {n}",
   "W schowku nie ma klipu – skopiuj klip (Ctrl+C), z którego chcesz wziąć atrybuty.": "There is no clip on the clipboard – copy the clip (Ctrl+C) whose attributes you want to use.",

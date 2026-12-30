@@ -9,7 +9,7 @@ import threading
 from fractions import Fraction
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QObject, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QCombo
 from studio_hd import diagnostics as diag
 from studio_hd.i18n import tr
 from studio_hd.ui import loading as L
+from studio_hd.ui import sys_clipboard as SCB
 from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.video.inspector import ClipInspector
@@ -2203,13 +2204,7 @@ class VideoWorkspace(QWidget):
 
     def clipboard_clips(self) -> dict | None:
         """Klipy w schowku systemowym (z tego albo innego okna / projektu); brak – None."""
-        md = QGuiApplication.clipboard().mimeData()
-        if md is None or not md.hasFormat(CB.MIME):
-            return None
-        try:
-            data = json.loads(bytes(md.data(CB.MIME)).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            return None
+        data = SCB.read_json(CB.MIME)
         return data if CB.is_clip_data(data) else None
 
     def has_clipboard(self) -> bool:
@@ -2218,16 +2213,18 @@ class VideoWorkspace(QWidget):
                                    or bool(md.hasText() and md.text().strip()))
 
     def copy_clips(self) -> dict | None:
-        """Ctrl+C: zaznaczone klipy (z połączonymi, przejściami, efektami…) do schowka systemowego."""
+        """Ctrl+C: zaznaczone klipy (z połączonymi, przejściami, efektami…) do schowka systemowego. None – nic tam
+        nie trafiło (brak zaznaczenia albo schowek zajęty), więc „Wytnij” niczego nie usuwa."""
         if self._text_focus():
             return None
         data = self.clip_data()
         if data is None:
             self.status.emit(tr("Zaznacz klipy do skopiowania."))
             return None
-        md = QMimeData()
-        md.setData(CB.MIME, json.dumps(data, ensure_ascii=False).encode("utf-8"))
-        QGuiApplication.clipboard().setMimeData(md)
+        if not SCB.put(CB.MIME, json.dumps(data, ensure_ascii=False).encode("utf-8")):
+            self.status.emit(tr("Nie udało się skopiować – schowek jest zajęty przez inny program. "
+                                "Spróbuj jeszcze raz."))
+            return None
         self.status.emit(tr("Skopiowano klipy: {n}").format(n=len(data["clips"])))
         return data
 
@@ -2265,7 +2262,7 @@ class VideoWorkspace(QWidget):
         if md is None:
             pass
         elif md.hasFormat(GRAPHICS_MIME):                       # obiekty z Grafiki – jako element
-            new = self._paste_graphics_items(bytes(md.data(GRAPHICS_MIME)), t, target)
+            new = self._paste_graphics_items(SCB.read(GRAPHICS_MIME), t, target)
             if not new and md.hasImage():
                 new = self._paste_image(md, t, target)
         elif md.hasImage():

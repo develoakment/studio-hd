@@ -9,6 +9,9 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
   a przygotowanie dźwięku (odszumianie, pomiar głośności) pokazuje swój postęp na pasku pliku.
 - Poprawka: „zostało ok.” na początku eksportu nie jest już wielokrotnie zawyżone – czas przygotowania dźwięku nie
   wlicza się do szybkości eksportu (także w oknie eksportu jednego filmu).
+- Poprawka: wklejanie (Ctrl+V) w Grafice mogło skończyć się błędem SHD-E-95DEF8, gdy przy kopiowaniu schowek był
+  zajęty przez inny program. Kopiowanie próbuje teraz dłużej i mówi, gdy się nie uda, a **Wytnij** nie usuwa wtedy
+  obiektów ani klipów.
 
 ## 2.3.11 – 2026-12-29
 

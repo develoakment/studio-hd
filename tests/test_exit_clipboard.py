@@ -1,4 +1,5 @@
-"""Schowek po zamknięciu programu: skopiowane dane zostają w systemie.
+"""Prawdziwy schowek Windows: skopiowane dane zostają w systemie po zamknięciu programu, a schowek zajęty przez inny
+program nie psuje kopiowania i wklejania.
 
 Testy działają na prawdziwym schowku Windows (platforma offscreen ma własny, w pamięci procesu), ale w osobnej
 stacji okien – każda ma swój schowek, więc schowek użytkownika zostaje nietknięty. Skrypt odmawia pracy
@@ -50,6 +51,12 @@ def formats():
     return out
 
 def child(what):
+    if what.startswith("hold"):                 # inny program, który trzyma otwarty schowek
+        assert u.OpenClipboard(None)
+        print("trzyma", flush=True)
+        time.sleep(float(what[4:]))
+        u.CloseClipboard()
+        sys.exit(0)
     from PySide6.QtCore import QMimeData, QTimer
     from PySide6.QtWidgets import QApplication
     from studio_hd import launch, supervisor
@@ -94,6 +101,23 @@ if what == "restart":
     t = time.perf_counter()
     print(formats(), "SZYBKO" if time.perf_counter() - t < 2 else "ZAWIS")
     p.kill()
+elif what == "busy":
+    from PySide6.QtWidgets import QApplication
+    from studio_hd.ui import sys_clipboard as C
+    app, M = QApplication(["x"]), "application/x-studiohd-items"
+    def hold(s):
+        p = subprocess.Popen(cmd + [f"hold{s}"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        assert p.stdout.readline().strip() == "trzyma"
+        return p
+    print("wolny", C.put(M, b"[1]"), C.read_json(M))
+    p = hold(0.5)
+    print("chwilowo", C.put(M, b"[2]"), C.read_json(M))
+    p.wait()
+    p = hold(30)
+    print("stale", C.put(M, b"[3]"))
+    p.kill()
+    p.wait()
+    print("po", C.has(M), C.read_json(M))       # sama zapowiedź poprzedniej kopii – format jest, danych brak
 elif what == "foreign":                         # program zamykany, gdy w schowku są dane kogoś innego
     subprocess.run(cmd + ["text"], stdin=subprocess.DEVNULL, check=True)
     subprocess.run(cmd + ["nothing"], stdin=subprocess.DEVNULL, check=True)
@@ -131,3 +155,11 @@ def test_exit_leaves_foreign_clipboard(tmp_path):
 def test_report_can_be_pasted_after_restart(tmp_path):
     out = _run(tmp_path, "restart")
     assert "SZYBKO" in out and "'13'" in out
+
+
+def test_busy_clipboard(tmp_path):
+    """SHD-E-95DEF8: Qt po ok. 0,3 s rezygnuje z zapisu do zajętego schowka – bez błędu, tylko z wpisem w logu."""
+    out = _run(tmp_path, "busy")
+    assert "wolny True [1]" in out
+    assert "chwilowo True [2]" in out                               # krótka blokada – kolejna próba się udaje
+    assert "stale False" in out and "po True None" in out
