@@ -4,6 +4,10 @@ Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź 
 
 ## 2.3.12 – (w przygotowaniu)
 
+- **Aktualizacja jednym przyciskiem**: gdy przy starcie program znajdzie nową wersję, od razu – już nad oknem
+  powitalnym – pokazuje okno z listą zmian ze wszystkich wersji nowszych od Twojej. **Aktualizuj** pobiera nową wersję
+  (z paskiem postępu i sprawdzeniem sumy kontrolnej), pyta o zapis projektu, instaluje ją i uruchamia program ponownie;
+  **Później** przypomni przy kolejnym sprawdzeniu, a **Pomiń tę wersję** – dopiero przy następnej wersji.
 - **Eksport wielu sekwencji**: pasek całości idzie według klatek, a nie liczby plików – długi film nie kończy się już
   na 50 %, gdy po nim jest jeden krótki Short. Obok czasu do końca pliku widać czas do końca całej serii,
   a przygotowanie dźwięku (odszumianie, pomiar głośności) pokazuje swój postęp na pasku pliku.

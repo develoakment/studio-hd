@@ -1291,8 +1291,6 @@ class MainWindow(QMainWindow):
             OB.refresh(OB.load_settings(self.settings))     # skrypt OBS z tej wersji programu i jego ustawienia
             QTimer.singleShot(2000, self, self.check_obs_episodes)
             self._obs_timer.start()
-            if U.auto_due(self.settings):           # raz na dobę, gdy okno już widać
-                QTimer.singleShot(5000, self, lambda: self.updates.check(manual=False))
 
     def closeEvent(self, e):
         if not self._confirm_discard():
@@ -2507,25 +2505,50 @@ class MainWindow(QMainWindow):
                                             "zgłoszenia."), 8000)
 
     # ------------------------------------------------------------ aktualizacje
+    def auto_check_updates(self):
+        """Start programu: sprawdzenie w tle, najwyżej raz na dobę."""
+        if U.auto_due(self.settings):
+            self.updates.check(manual=False)
+
     def check_updates(self):
         """Pomoc → „Sprawdź aktualizacje…”: wynik zawsze w oknie (także „masz najnowszą wersję” i błąd)."""
         self.statusBar().showMessage(tr("Sprawdzanie aktualizacji…"), 10000)
         self.updates.check(manual=True)
 
     def _update_found(self, rel, manual: bool):
+        modal = QApplication.activeModalWidget()
+        start = modal if isinstance(modal, StartDialog) else None       # okno powitalne – pokazujemy nad nim
         if not manual:
             U.mark_checked(self.settings)
             if not U.should_notify(rel, self.settings, manual=False) or self._update_dialog_shown:
                 return
-            if QApplication.activeModalWidget() is not None:    # np. okno eksportu – zapytamy, gdy się zamknie
-                QTimer.singleShot(15000, self, lambda: self._update_found(rel, False))
+            if (modal is not None and start is None) or L.current() is not None:
+                # np. okno eksportu albo otwieranie projektu – zapytamy, gdy się skończy
+                QTimer.singleShot(3000, self, lambda: self._update_found(rel, False))
                 return
         self.statusBar().clearMessage()
         self._update_dialog_shown = True
-        dlg = UpdateDialog(rel, self)
+        dlg = UpdateDialog(rel, start or self)
         dlg.exec()
         if dlg.choice == "skip":
             U.skip_version(self.settings, rel.version)
+        elif dlg.choice == "install":
+            self._install_update(rel, dlg.installer, start)
+
+    def _install_update(self, rel, installer: Path, start: StartDialog | None):
+        """Zamyka program; instalator uruchomi ``launch.py`` po jego zakończeniu."""
+        try:
+            U.schedule_install(rel, installer)
+        except OSError as e:
+            log.exception("Zlecenie aktualizacji")
+            QMessageBox.critical(self, tr("Błąd"), str(e))
+            return
+        if start is not None:
+            start.reject()                     # przed pokazaniem okna głównego zamknięcie powitalnego kończy program
+        if self.isVisible() and not self.close():               # „Anuluj” w pytaniu o niezapisany projekt
+            U.cancel_install()
+            self.statusBar().showMessage(tr("Aktualizacja {v} jest pobrana – dokończysz ją przez Pomoc → „Sprawdź "
+                                            "aktualizacje…”.").format(v=rel.version), 10000)
 
     def _update_none(self, rel, manual: bool):
         if not manual:

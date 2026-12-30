@@ -174,10 +174,13 @@ TIPS: dict[str, str] = {
                      "i system, a przy błędzie także kod, opis i końcówka logu – bez nazwy użytkownika, komputera "
                      "i ścieżki katalogu domowego. Przed wysłaniem zobaczysz całą treść; wysyłasz ją sam.",
     # --- aktualizacje
-    "Sprawdź aktualizacje": "Pyta GitHub o numer najnowszej wersji Studio-HD. Gdy jest nowsza, pokazuje opis zmian i "
-                            "link do instalatora. Nie wysyła żadnych danych o Tobie ani o projektach.",
-    "Sprawdzaj aktualizacje przy starcie": "Raz na dobę, kilka sekund po uruchomieniu, program sprawdza w tle, czy jest"
-                                           " nowa wersja. Bez internetu nic się nie dzieje.",
+    "Sprawdź aktualizacje": "Pyta GitHub o numer najnowszej wersji Studio-HD. Gdy jest nowsza, pokazuje listę zmian "
+                            "i pozwala zaktualizować program. Nie wysyła żadnych danych o Tobie ani o projektach.",
+    "Sprawdzaj aktualizacje przy starcie": "Raz na dobę, przy uruchomieniu, program sprawdza w tle, czy jest nowa "
+                                           "wersja. Bez internetu nic się nie dzieje.",
+    "Aktualizuj": "Pobiera nową wersję, zamyka program, instaluje ją i uruchamia program ponownie. Niezapisany projekt "
+                  "możesz najpierw zapisać.",
+    "Przerwij pobieranie aktualizacji": "Przerywa pobieranie. Pobrana część zostaje – następnym razem program dokończy.",
     "Pobierz instalator": "Otwiera w przeglądarce pobieranie instalatora nowej wersji. Uruchom go po pobraniu – "
                           "zaktualizuje program, a projekty i ustawienia zostaną.",
     "Pomiń tę wersję": "Nie przypomina o tej wersji przy starcie. Pomoc → „Sprawdź aktualizacje…” nadal ją pokaże.",

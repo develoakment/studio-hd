@@ -1,17 +1,21 @@
 """Aktualizacje: sprawdzanie w wątku tła i okno „Dostępna jest nowa wersja”.
 
 ``UpdateChecker`` – jeden na okno programu (``MainWindow.updates``): ``check(manual)`` pyta GitHuba w wątku tła
-(``update_check.fetch_latest``), wynik przychodzi sygnałem w wątku GUI. ``UpdateDialog`` pokazuje numer wersji,
-opis zmian i przyciski „Pobierz instalator” / „Pomiń tę wersję” / „Później”.
+(``update_check.fetch_update``), wynik przychodzi sygnałem w wątku GUI. ``UpdateDialog`` pokazuje numer wersji,
+zmiany od zainstalowanej wersji i przyciski „Aktualizuj” / „Pomiń tę wersję” / „Później”. „Aktualizuj” pobiera
+instalator (pasek postępu w oknie); instalację zleca okno główne (``MainWindow._install_update``). Program nie
+z instalatora (źródła, kopia folderu) ma w tym miejscu „Pobierz instalator” – pobieranie w przeglądarce.
 """
 from __future__ import annotations
 
 import logging
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QTextBrowser,
+                               QVBoxLayout)
 
 from studio_hd import APP_NAME, __version__
 from studio_hd import update_check as U
@@ -33,7 +37,7 @@ class UpdateChecker(QObject):
 
     def __init__(self, parent=None, fetch=None):
         super().__init__(parent)
-        self._fetch = fetch or U.fetch_latest
+        self._fetch = fetch or U.fetch_update
         self._thread: threading.Thread | None = None
         self._manual = False
         self._done.connect(self._finished)
@@ -81,14 +85,26 @@ def _size_mb(n: int) -> str:
 
 
 class UpdateDialog(QDialog):
-    """Okno nowej wersji. ``choice`` po zamknięciu: ``"download"``, ``"skip"`` albo ``"later"``."""
+    """Okno nowej wersji. ``choice`` po zamknięciu: ``"install"`` (pobrany instalator w ``installer``),
+    ``"download"`` (pobieranie w przeglądarce), ``"skip"`` albo ``"later"``."""
 
-    def __init__(self, rel: U.Release, parent=None):
+    _progress = Signal(int)
+    _done = Signal(object, str)
+
+    def __init__(self, rel: U.Release, parent=None, download=None):
         super().__init__(parent)
         self.rel = rel
         self.choice = "later"
+        self.installer: Path | None = None
+        self.can_install = U.can_install(rel)
+        self._download_fn = download or U.download_installer
+        self._cancel: threading.Event | None = None         # trwa pobieranie
+        self._progress.connect(self._show_progress)
+        self._done.connect(self._downloaded)
         self.setWindowTitle(tr("Aktualizacja {app}").format(app=APP_NAME))
         self.setMinimumWidth(520)
+        if rel.notes:
+            self.resize(620, 560)
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
         self.title = QLabel(tr("Dostępna jest nowa wersja {app} {v}").format(app=APP_NAME, v=rel.version))
@@ -109,12 +125,22 @@ class UpdateDialog(QDialog):
             lay.addWidget(self.notes, 1)
         else:
             self.notes = None
-        hint = tr("Pobierz instalator i uruchom go – zaktualizuje program w miejscu. Projekty, biblioteka, "
-                  "ustawienia i pobrane modele mowy zostają.")
+        if self.can_install:
+            hint = tr("„Aktualizuj” pobierze nową wersję, zamknie program, zainstaluje ją i uruchomi program ponownie. "
+                      "O niezapisany projekt najpierw zapyta. Projekty, biblioteka, ustawienia i pobrane modele mowy "
+                      "zostają.")
+        else:
+            hint = tr("Pobierz instalator i uruchom go – zaktualizuje program w miejscu. Projekty, biblioteka, "
+                      "ustawienia i pobrane modele mowy zostają.")
+        self._hint_text = hint
         self.hint = QLabel(hint)
         self.hint.setObjectName("Hint")
         self.hint.setWordWrap(True)
         lay.addWidget(self.hint)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.hide()
+        lay.addWidget(self.bar)
 
         row = QHBoxLayout()
         self.b_skip = QPushButton(tr("Pomiń tę wersję"))
@@ -128,15 +154,15 @@ class UpdateDialog(QDialog):
         row.addStretch(1)
         self.b_later = QPushButton(tr("Później"))
         set_tip(self.b_later, "Przypomnij później")
-        self.b_later.clicked.connect(lambda: self._close("later"))
+        self.b_later.clicked.connect(self.reject)
         row.addWidget(self.b_later)
-        label = tr("Pobierz instalator")
+        label = tr("Aktualizuj") if self.can_install else tr("Pobierz instalator")
         if rel.installer_size:
             label += f" ({_size_mb(rel.installer_size)})"
-        self.b_download = QPushButton(icon("export"), label)
-        set_tip(self.b_download, "Pobierz instalator")
+        self.b_download = QPushButton(icon("refresh" if self.can_install else "export"), label)
+        set_tip(self.b_download, "Aktualizuj" if self.can_install else "Pobierz instalator")
         self.b_download.setDefault(True)
-        self.b_download.clicked.connect(self._download)
+        self.b_download.clicked.connect(self._start_download if self.can_install else self._download)
         row.addWidget(self.b_download)
         lay.addLayout(row)
 
@@ -154,4 +180,63 @@ class UpdateDialog(QDialog):
 
     def _close(self, choice: str) -> None:
         self.choice = choice
-        self.accept() if choice == "download" else self.reject()
+        self.reject() if choice == "skip" else self.accept()
+
+    # ------------------------------------------------------------ „Aktualizuj”: pobieranie w tle
+    def _start_download(self) -> None:
+        if self._cancel is not None:
+            return
+        self._cancel = cancel = threading.Event()
+        self.hint.setText(self._hint_text)
+        self._set_downloading(True)
+        self._show_progress(0)
+        threading.Thread(target=self._work, args=(cancel,), name="update-download", daemon=True).start()
+
+    def _work(self, cancel: threading.Event) -> None:
+        path, err = None, ""
+        try:
+            path = self._download_fn(self.rel, self._progress.emit, cancel)
+        except Exception as e:  # noqa: BLE001 – błąd pobierania pokazuje okno
+            if not cancel.is_set():
+                log.warning("Pobieranie aktualizacji nie powiodło się: %s", e)
+                err = str(e) or type(e).__name__
+        try:
+            self._done.emit(path, err)
+        except RuntimeError:                       # okno już usunięte
+            pass
+
+    def _show_progress(self, done: int) -> None:
+        total = max(1, self.rel.installer_size)
+        self.bar.setValue(int(1000 * done / total))
+        self.bar.setFormat(tr("Pobieranie… {done} z {total}").format(done=f"{done / 1_000_000:.0f}",
+                                                                      total=_size_mb(total)))
+
+    def _downloaded(self, path, err: str) -> None:
+        cancelled = self._cancel is None or self._cancel.is_set()
+        self._cancel = None
+        self._set_downloading(False)
+        if cancelled:
+            return
+        if path is None:
+            self.hint.setText(tr("Nie udało się pobrać aktualizacji ({err}). Spróbuj ponownie albo pobierz instalator "
+                                 "ze strony wydania.").format(err=err))
+            return
+        self.installer = path
+        self._close("install")
+
+    def _set_downloading(self, on: bool) -> None:
+        self.hint.setVisible(not on)                # pasek w miejscu podpowiedzi – razem nie mieszczą się w oknie
+        self.bar.setVisible(on)
+        self.b_skip.setEnabled(not on)
+        self.b_download.setEnabled(not on)
+        self.b_later.setEnabled(True)
+        self.b_later.setText(tr("Anuluj") if on else tr("Później"))
+        set_tip(self.b_later, "Przerwij pobieranie aktualizacji" if on else "Przypomnij później")
+
+    def reject(self) -> None:
+        """„Później”, Esc i X. W trakcie pobierania tylko je przerywa (pobrana część zostaje do wznowienia)."""
+        if self._cancel is not None:
+            self._cancel.set()
+            self.b_later.setEnabled(False)
+            return
+        super().reject()

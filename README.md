@@ -142,10 +142,11 @@ simply exports more slowly.
 - **Projects** `.shd` (a zip with images – portable), autosave and crash recovery, recent projects, undo/redo.
 - **Settings and themes** (Studio-HD 2.2): an OBS-style *Settings* window (categories on the left) with themes –
   Dark, Graphite, Light, High contrast – accent color and UI font size, applied live.
-- **Update check**: once a day, a few seconds after startup, the program checks GitHub Releases in the background for
-  a newer version and shows what's new with a *Download installer* button (the installer updates in place); manually:
-  *Help → Check for updates…*. Only the version number is requested – no data about the user or projects. Turned off
-  in *Settings → General → Updates* (`STUDIOHD_NO_UPDATE_CHECK=1` disables the automatic check, e.g. in tests).
+- **Updates**: once a day, at startup, the program checks GitHub Releases in the background for a newer version and
+  shows everything that changed since the installed one, with *Update* (downloads the installer, verifies its SHA-256,
+  closes the program, installs in place and starts it again), *Later* and *Skip this version*; manually: *Help → Check
+  for updates…*. Only the version number and the changelog are fetched – no data about the user or projects is sent.
+  Turned off in *Settings → General → Updates* (`STUDIOHD_NO_UPDATE_CHECK=1` disables the automatic check, e.g. in tests).
 - **Asset library** (SQLite): importing files/folders (progress window with cancel and an error report), dragging
   from Explorer, pasting from the clipboard, types (photos, cut-out PNGs, backgrounds, icons, fonts, palettes, text
   styles), tags (`#tag` in the search box), favorites, filtering by dominant color, drag & drop onto the canvas.
