@@ -2,6 +2,21 @@
 
 Format: wersja – data – co nowego. Numeracja: `MAJOR.MINOR.PATCH`; gałąź `main` = wydania, `dev` = następna wersja.
 
+## 2.3.12 – 2026-12-30
+
+- **Aktualizacja jednym przyciskiem**: gdy przy starcie program znajdzie nową wersję, od razu – już nad oknem
+  powitalnym – pokazuje okno z listą zmian ze wszystkich wersji nowszych od Twojej. **Aktualizuj** pobiera nową wersję
+  (z paskiem postępu i sprawdzeniem sumy kontrolnej), pyta o zapis projektu, instaluje ją i uruchamia program ponownie;
+  **Później** przypomni przy kolejnym sprawdzeniu, a **Pomiń tę wersję** – dopiero przy następnej wersji.
+- **Eksport wielu sekwencji**: pasek całości idzie według klatek, a nie liczby plików – długi film nie kończy się już
+  na 50 %, gdy po nim jest jeden krótki Short. Obok czasu do końca pliku widać czas do końca całej serii,
+  a przygotowanie dźwięku (odszumianie, pomiar głośności) pokazuje swój postęp na pasku pliku.
+- Poprawka: „zostało ok.” na początku eksportu nie jest już wielokrotnie zawyżone – czas przygotowania dźwięku nie
+  wlicza się do szybkości eksportu (także w oknie eksportu jednego filmu).
+- Poprawka: wklejanie (Ctrl+V) w Grafice mogło skończyć się błędem SHD-E-95DEF8, gdy przy kopiowaniu schowek był
+  zajęty przez inny program. Kopiowanie próbuje teraz dłużej i mówi, gdy się nie uda, a **Wytnij** nie usuwa wtedy
+  obiektów ani klipów.
+
 ## 2.3.11 – 2026-12-29
 
 - Poprawka: zmiana parametru efektu (**Właściwości → Efekty**) mogła zamknąć program błędem SHD-N-C0000005. Pola

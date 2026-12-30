@@ -298,6 +298,41 @@ def test_export_many_name_collisions_and_failure(clip6, tmp_path):
     assert E.unique_path(tmp_path / "x.mp4", {str(tmp_path / "x.mp4")}).endswith("x (2).mp4")
 
 
+def test_batch_progress_weighs_frames_not_files(clip6, tmp_path):
+    film, pool = _seq(clip6)                                      # 6 s = 180 klatek
+    short = short_from_marker(film, pool, edit.add_range(film, 0, S, "H"), "titles", size=(180, 320))   # 30 klatek
+    jobs = [E.ExportJob(film, pool, str(tmp_path / "f.mp4")), E.ExportJob(short, pool, str(tmp_path / "s.mp4"))]
+    assert [E.job_weight(j) / (320 * 180) for j in jobs] == [180, 30]
+    p = E.BatchProgress(jobs)
+    assert p.fraction(0, 0.5) == pytest.approx(90 / 210)
+    assert p.fraction(0, 1.0) == p.fraction(1) == pytest.approx(180 / 210)      # nie 50 %
+    assert p.fraction(1, 1.0) == 1.0
+    # czas całości: reszta filmu + Short w tempie zmierzonym na filmie (90 kl/s)
+    assert p.eta(0, 90, 180, 1.0, 90.0) == pytest.approx(1.0 + 30 / 90)
+    assert p.eta(1, 15, 30, 0.5, 30.0) == pytest.approx(0.5)                     # ostatni plik – nic po nim
+    assert E.BatchProgress(jobs).eta(0, 1, 180, 0.0, 0.0) == 0.0                 # jeszcze bez pomiaru
+    # rozdzielczość pliku i zakres też się liczą; pusta seria nie dzieli przez zero
+    half = E.ExportJob(film, pool, "x.mp4", height=90, end=3 * S)
+    assert E.job_weight(half) == 90 * 160 * 90
+    assert E.BatchProgress([]).fraction(0) == 0.0
+    empty = E.ExportJob(Sequence.create("Pusta", 180, 320, 30), pool, "y.mp4")
+    assert E.job_weight(empty) == 0 and E.BatchProgress([empty]).fraction(0, 1.0) == 0.0
+
+
+def test_export_eta_ignores_audio_preparation(clip6, tmp_path, monkeypatch):
+    """Pomiar głośności przed obrazem nie zaniża szybkości, więc „zostało ok.” nie startuje od godzin."""
+    import time
+    seq, pool = _seq(clip6)
+    monkeypatch.setattr(E, "measure_mix", lambda *a, **k: time.sleep(2.0) or -20.0)
+    calls = []
+    E.export_sequence(E.ExportJob(seq, pool, str(tmp_path / "f.mp4"), quality="small", normalize=True),
+                      progress=lambda *a: calls.append(a))
+    frame, total, eta, fps = calls[0]
+    assert total == 180 and fps > 0 and frame / fps < 1.5         # z przygotowaniem byłoby ponad 2 s
+    assert eta == pytest.approx((total - frame) / fps)
+    assert calls[-1][:3] == (180, 180, 0.0)
+
+
 # ---------------------------------------------------------------- interfejs
 
 def test_highlight_keys_panel_and_shorts(qapp, tmp_path, clip6):

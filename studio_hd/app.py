@@ -128,6 +128,9 @@ def run_app(supervised: bool) -> int:
         from studio_hd.core.project import cleanup_work_dir
         from studio_hd.ui.main_window import MainWindow
         cleanup_work_dir()
+        from studio_hd import update_check
+        update_check.cleanup_downloads()
+        _mark_running()
         try:  # pliki usuniętych assetów (żaden projekt nie jest jeszcze otwarty, więc to bezpieczne)
             from studio_hd.core.assets_db import AssetLibrary
             lib = AssetLibrary()
@@ -147,6 +150,7 @@ def run_app(supervised: bool) -> int:
         crash_handler.report_previous_crash()
         if crash_test:
             _schedule_crash_test(crash_test)
+        win.auto_check_updates()       # w tle; okno nowej wersji pojawi się nad oknem powitalnym albo głównym
         if len(sys.argv) > 1 and sys.argv[1].lower().endswith(".shd"):
             win.show()
             if not win.open_path(sys.argv[1]) and win.project is None and not win.start():
@@ -166,6 +170,14 @@ def run_app(supervised: bool) -> int:
     rc = app.exec()
     ctx.finish(rc)
     return rc
+
+
+def _mark_running() -> None:
+    """Muteks istniejący tak długo jak program – aktualizacja uruchomiona z jednego okna czeka, aż zamkniesz
+    pozostałe, zamiast zamykać je z niezapisanymi projektami (``InitializeSetup`` w ``packaging/installer.iss``)."""
+    if os.name == "nt" and getattr(sys, "frozen", False):
+        import ctypes
+        ctypes.windll.kernel32.CreateMutexW(None, False, "StudioHD-Running")     # uchwyt zwalnia koniec procesu
 
 
 def _schedule_crash_test(kind: str) -> None:

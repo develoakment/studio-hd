@@ -7,6 +7,7 @@ import wave
 import av
 import numpy as np
 import pytest
+from PySide6.QtCore import Qt
 
 from studio_hd.video import export as E
 from studio_hd.video.media import probe
@@ -189,6 +190,8 @@ def test_export_dialog_runs_and_cancels(qapp, tmp_path, clip3):
     dlg.path.setText(str(tmp_path / "out2.mp4"))
     dlg.range.setCurrentIndex(0)
     dlg.runner.progress.connect(lambda *a: dlg._close_or_cancel())
+    # krótki eksport kończy się szybciej, niż okno odbierze postęp – wątek eksportu czeka tu na „Anuluj”
+    dlg.runner.progress.connect(lambda *a: dlg.runner.cancel_event.wait(10), Qt.ConnectionType.DirectConnection)
     dlg.start()
     assert dlg.wait(60)
     assert not (tmp_path / "out2.mp4").exists() and not list(tmp_path.glob("out2*"))

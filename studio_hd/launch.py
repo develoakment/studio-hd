@@ -31,12 +31,28 @@ def main() -> None:
         _exit(_run(supervised=True))
     if "--no-supervisor" in args or os.environ.get("STUDIOHD_NO_SUPERVISOR"):
         sys.argv = [a for a in sys.argv if a != "--no-supervisor"]
-        _exit(_run(supervised=False))
+        rc = _run(supervised=False)
+        _install_update()
+        _exit(rc)
     from studio_hd import supervisor
     rc = supervisor.run(args)
     if rc is None:  # nie udało się uruchomić procesu potomnego – działamy bez nadzorcy
         rc = _run(supervised=False)
+    _install_update()
     sys.exit(rc)
+
+
+def _install_update() -> None:
+    """Aktualizacja zlecona w programie („Aktualizuj”) – dopiero teraz, gdy program już nie trzyma swoich plików."""
+    from studio_hd import update_check as U
+    try:
+        U.run_scheduled_install()
+    except (U.UpdateError, OSError) as e:
+        from studio_hd import diagnostics as diag
+        from studio_hd.i18n import tr
+        diag.native_message_box("Studio-HD", tr("Nie udało się uruchomić instalatora aktualizacji ({err}). Uruchom "
+                                                "program i spróbuj ponownie albo pobierz instalator ze strony "
+                                                "wydania.").format(err=e) + "\n\n" + U.RELEASES_URL)
 
 
 def _exit(rc: int) -> None:

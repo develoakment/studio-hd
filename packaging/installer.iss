@@ -12,6 +12,10 @@
 ; zaznaczone do pobrania poza modelami, których poprzednia instalacja nie zdążyła pobrać (brak sieci, przerwanie).
 ; Modele pobrane wcześniej (instalatorem albo w programie) zostają i nie pobierają się drugi raz; model usunięty
 ; w Ustawieniach programu nie wraca. Dziennik (/LOG): „Aktualizacja: X → Y” albo „Nowa instalacja”.
+;
+; „Aktualizuj” w programie (studio_hd\update_check.py) uruchamia instalator z /SILENT /RELAUNCH=1:
+;   /RELAUNCH=1 – po cichej instalacji uruchom program; gdy otwarte są inne okna Studio-HD (muteks
+;                 StudioHD-Running), najpierw poproś o ich zamknięcie, zamiast zamykać je samemu
 
 #ifndef AppName
   #define AppName "Studio-HD"
@@ -19,7 +23,7 @@
 #ifndef AppGuid
   #define AppGuid "6F2B8C1E-4D7A-4B6E-9C21-5A1D3E7F9B42"
 #endif
-#define AppVersion "2.3.11"
+#define AppVersion "2.3.12"
 #define AppExe "Studio-HD.exe"
 ; Testy instalatora bez ruszania prawdziwej instalacji: ISCC /DAppName=Studio-HD-Test /DAppGuid=<inny GUID> …
 
@@ -139,6 +143,8 @@ polish.SttLater=Nie pobrano: %1.%n%nPobierzesz to później w programie: Ustawie
 english.SttLater=Not downloaded: %1.%n%nYou can download it later in the program: Settings → Speech and captions.
 polish.SttUpdateIntro=Aktualizacja: pobrane modele zostają i nie pobierają się drugi raz. Zaznacz model tylko wtedy, gdy chcesz dodać nowy – modele pobierzesz lub usuniesz też w programie: Ustawienia → Mowa i napisy.
 english.SttUpdateIntro=Update: downloaded models stay and are not downloaded again. Tick a model only if you want to add a new one – you can also download or remove models in the program: Settings → Speech and captions.
+polish.UpdateCloseOthers=Studio-HD jest jeszcze otwarte. Zapisz projekty i zamknij wszystkie okna programu, a potem kliknij OK. Anuluj – aktualizacja się nie zainstaluje.
+english.UpdateCloseOthers=Studio-HD is still open. Save your projects and close all of its windows, then click OK. Cancel – the update will not be installed.
 polish.UpdateMemo=Aktualizacja Studio-HD %1 → %2 (projekty, ustawienia i pobrane modele mowy zostają).
 english.UpdateMemo=Studio-HD update %1 → %2 (projects, settings and downloaded speech models are kept).
 polish.SttUninstallAsk=Usunąć też pobrane modele rozpoznawania mowy (%1)?%n%n%2%n%nZostaw je, jeśli zainstalujesz Studio-HD ponownie – nie trzeba będzie pobierać ich drugi raz.
@@ -169,6 +175,7 @@ Root: HKA; Subkey: "Software\Classes\StudioHD.Project\shell\open\command"; Value
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: UpdateFromApp
 
 [Code]
 // ---------------------------------------------------------------- modele rozpoznawania mowy (etap 31)
@@ -195,6 +202,7 @@ var
   SttDownloadPage: TDownloadWizardPage;
   IsUpdate: Boolean;              // jest już zainstalowany Studio-HD (ten sam AppId)
   PrevVersion: String;
+  SttPrevPending: String;         // modele niepobrane przez poprzednią instalację
 
 // Poprzednia instalacja: klucz deinstalacji Inno „<AppId>_is1” – dla bieżącego użytkownika albo dla wszystkich
 // (64- i 32-bitowy widok rejestru). AppId to „{GUID” bez zamykającego nawiasu (AppId={{… w [Setup]), więc klucz
@@ -215,6 +223,20 @@ begin
     Log('Aktualizacja: ' + PrevVersion + ' → {#AppVersion}')
   else
     Log('Nowa instalacja {#AppVersion}');
+end;
+
+// aktualizacja uruchomiona przyciskiem „Aktualizuj” w programie
+function UpdateFromApp: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if UpdateFromApp then
+    while Result and CheckForMutexes('StudioHD-Running') do
+      Result := SuppressibleMsgBox(CustomMessage('UpdateCloseOthers'), mbInformation, MB_OKCANCEL, IDCANCEL) = IDOK;
 end;
 
 function SttFormatSize(Bytes: Int64): String;
@@ -506,7 +528,7 @@ begin
   else if IsUpdate then
     // aktualizacja: tylko to, czego poprzednia instalacja nie pobrała (2.3.0 zapisywała pełny wybór
     // w „SttModels” – pomijany, bo zawiera też modele pobrane i potem usunięte w programie)
-    SttSelectList(GetPreviousData('SttPending', ''))
+    SttSelectList(SttPrevPending)
   else if not AnyModel then
     SttSelectList(SttRecommendedId);            // pierwsza instalacja: polecany wg karty graficznej
   Log('Modele mowy do pobrania: ' + SttSelectedIds);
@@ -777,6 +799,7 @@ begin
     SttFiles[I].Url := 'https://127.0.0.1:9/' + SttFiles[I].Name;
 #endif
   IsUpdate := DetectPrevInstall;
+  SttPrevPending := GetPreviousData('SttPending', '');
   SttRoot := SttModelsRoot;
   SttHasNvidia := SttDetectNvidia;
   SttCanDownload := SttSameUser;
@@ -806,7 +829,9 @@ end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
 begin
-  if SttCanDownload then
+  if UpdateFromApp then                         // o modele nie pyta – zaproponuje je następna zwykła aktualizacja
+    SetPreviousData(PreviousDataKey, 'SttPending', SttPrevPending)
+  else if SttCanDownload then
     SetPreviousData(PreviousDataKey, 'SttPending', SttPendingIds);
 end;
 

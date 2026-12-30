@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import io
 import json
+import threading
 import time
 import urllib.error
 
@@ -306,3 +308,269 @@ def test_settings_toggle_roundtrip(qapp, tmp_path):
     assert w.settings.value(U.KEY_AUTO) in (False, "false")
     page.load(w.settings)
     assert not page.auto_update.isChecked()
+
+
+# ---------------------------------------------------------------- zmiany od zainstalowanej wersji
+CHANGELOG = """# Zmiany
+
+## 3.2.0 – (w przygotowaniu)
+
+- jeszcze nie wydane
+
+## 3.1.10 – 2027-01-03
+
+- **Trzecia**
+
+## 3.1.9 – 2027-01-02
+
+- Druga
+
+## 3.1.8 – 2027-01-01
+
+- Pierwsza
+"""
+
+
+def test_changes_since_covers_all_newer_versions():
+    out = U.changes_since(CHANGELOG.replace("\n", "\r\n"), "3.1.10", current="3.1.8")
+    assert out == "## 3.1.10 – 2027-01-03\n\n- **Trzecia**\n\n## 3.1.9 – 2027-01-02\n\n- Druga"
+    assert U.changes_since(CHANGELOG, "3.1.10", current="3.1.10") == ""
+    assert U.changes_since("bez nagłówków", "3.1.10", current="3.1.8") == ""
+
+
+def test_real_changelog_is_readable_for_the_window():
+    from tests.conftest import ROOT
+    out = U.changes_since((ROOT / "CHANGELOG.md").read_text("utf-8"), "2.3.11", current="2.3.9")
+    assert out.startswith("## 2.3.11 ") and "## 2.3.10 " in out and "## 2.3.9 " not in out and "## 2.3.12" not in out
+
+
+def _routes(routes: dict, seen: list | None = None):
+    def opener(req, timeout=None):
+        if seen is not None:
+            seen.append(req.full_url)
+        return _opener(routes[req.full_url])(req, timeout)
+    return opener
+
+
+def test_fetch_update_shows_changelog_or_falls_back_to_release_notes():
+    log_url = "https://raw.githubusercontent.com/develoakment/studio-hd/v99.0.0/CHANGELOG.md"
+    api = json.dumps(_api("v99.0.0")).encode()
+    r = U.fetch_update(_routes({U.LATEST_API_URL: api, log_url: CHANGELOG.encode()}))
+    assert r.version == "99.0.0" and r.notes.startswith("## 3.2.0") and "Pierwsza" in r.notes
+    r = U.fetch_update(_routes({U.LATEST_API_URL: api, log_url: urllib.error.URLError("brak")}))
+    assert "Nowość" in r.notes
+    seen = []
+    U.fetch_update(_routes({U.LATEST_API_URL: json.dumps(_api("v" + __version__)).encode()}, seen))
+    assert seen == [U.LATEST_API_URL]                              # najnowsza – bez drugiego zapytania
+
+
+# ---------------------------------------------------------------- „Aktualizuj”
+DATA = b"MZ" + bytes(range(256)) * 9000                            # ~2,3 MB – kilka porcji pobierania
+
+
+def _installable(data: bytes = DATA, tag: str = "v99.0.0", **asset) -> U.Release:
+    a = {"name": f"Studio-HD-Setup-{tag[1:]}.exe", "size": len(data),
+         "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+         "browser_download_url": f"{U.DOWNLOADS_URL}{tag}/Studio-HD-Setup-{tag[1:]}.exe", **asset}
+    return U.parse_release(_api(tag, assets=[a]))
+
+
+@pytest.fixture
+def installed(tmp_path, monkeypatch):
+    """Program „z instalatora”: wersja spakowana z deinstalatorem Inno obok."""
+    import sys
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "unins000.exe").write_bytes(b"")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(app / "Studio-HD.exe"))
+    return app
+
+
+def test_can_install_only_installed_program_and_verified_file(installed):
+    assert U.can_install(_installable())
+    assert not U.can_install(_installable(digest=None))            # bez sumy kontrolnej
+    assert not U.can_install(_installable(digest="md5:abc"))
+    assert not U.can_install(_installable(browser_download_url="https://github.com/inny/repo/releases/download/"
+                                                               "v99.0.0/Studio-HD-Setup-99.0.0.exe"))
+    (installed / "unins000.exe").unlink()                          # kopia folderu programu
+    assert not U.can_install(_installable())
+
+
+def test_can_install_not_from_source():
+    assert not U.can_install(_installable())
+
+
+def test_download_installer_verifies_and_reuses(tmp_path):
+    rel, got, calls = _installable(), [], []
+
+    def opener(req, timeout=None):
+        calls.append(req.full_url)
+        return _Resp(DATA)
+    path = U.download_installer(rel, got.append, opener=opener)
+    assert path.read_bytes() == DATA and got[-1] == len(DATA) and len(got) > 2
+    assert U.download_installer(rel, opener=opener) == path and len(calls) == 1      # już pobrany
+    path.write_bytes(b"podmieniony")
+    assert U.download_installer(rel, opener=opener).read_bytes() == DATA and len(calls) == 2
+
+
+def test_download_installer_rejects_wrong_checksum_and_network_error():
+    rel = _installable()
+    with pytest.raises(U.UpdateError):
+        U.download_installer(rel, opener=lambda req, timeout=None: _Resp(b"x" * len(DATA)))
+    assert not list(U._updates_dir().glob("*.exe*"))
+    with pytest.raises(U.UpdateError, match="getaddrinfo"):
+        U.download_installer(rel, opener=_opener(urllib.error.URLError("getaddrinfo failed")))
+
+
+def test_scheduled_install_runs_once_and_checks_file():
+    rel, runs = _installable(), []
+    assert U.run_scheduled_install(popen=lambda *a, **k: runs.append(a)) is False      # nic nie zlecono
+    path = U.download_installer(rel, opener=_opener(DATA))
+    U.schedule_install(rel, path)
+    assert U.run_scheduled_install(popen=lambda args, **k: runs.append((args, k))) is True
+    args, kw = runs.pop()
+    assert args[:4] == [str(path), "/SILENT", "/NORESTART", "/RELAUNCH=1"]
+    assert kw["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert U.run_scheduled_install(popen=lambda *a, **k: runs.append(a)) is False and not runs
+    U.schedule_install(rel, path)
+    path.write_bytes(b"podmieniony po pobraniu")
+    with pytest.raises(U.UpdateError):
+        U.run_scheduled_install(popen=lambda *a, **k: runs.append(a))
+    assert not runs and U.run_scheduled_install() is False
+
+
+def test_cleanup_downloads_keeps_only_newer():
+    d = U._updates_dir()
+    d.mkdir(parents=True)
+    for n in ("Studio-HD-Setup-2.3.11.exe", "Studio-HD-Setup-2.3.12.exe.part", "Studio-HD-Setup-2.3.13.exe",
+              "install.json", "install.log"):
+        (d / n).write_bytes(b"x")
+    U.cleanup_downloads(current="2.3.12")
+    assert sorted(f.name for f in d.iterdir()) == ["Studio-HD-Setup-2.3.13.exe", "install.log"]
+
+
+def test_launch_reports_installer_that_does_not_start(monkeypatch):
+    from studio_hd import diagnostics, launch
+    boxes = []
+    monkeypatch.setattr(diagnostics, "native_message_box", lambda title, text: boxes.append(text))
+    launch._install_update()
+    assert boxes == []                                             # nic nie zlecono – cisza
+    rel = _installable()
+    path = U.download_installer(rel, opener=_opener(DATA))
+    U.schedule_install(rel, path)
+    path.unlink()                                                  # np. antywirus
+    launch._install_update()
+    assert len(boxes) == 1 and U.RELEASES_URL in boxes[0]
+
+
+def test_dialog_update_downloads_with_progress(qapp, installed, tmp_path):
+    from studio_hd.ui.update_dialog import UpdateDialog
+    from tests.test_ui import _all_buttons_without_tip
+    rel, go = _installable(), threading.Event()
+
+    def download(r, progress, cancel):
+        progress(r.installer_size // 2)
+        assert go.wait(5)
+        return tmp_path / "setup.exe"
+    dlg = UpdateDialog(rel, download=download)
+    assert dlg.can_install and dlg.b_download.text().startswith("Aktualizuj") and dlg.b_download.isDefault()
+    assert _all_buttons_without_tip(dlg) == [] and dlg.bar.isHidden()
+    dlg.b_download.click()
+    _wait(qapp, lambda: dlg.bar.value() == 500)
+    assert not dlg.bar.isHidden() and not dlg.b_download.isEnabled() and not dlg.b_skip.isEnabled()
+    assert dlg.b_later.text() == "Anuluj" and _all_buttons_without_tip(dlg) == []
+    go.set()
+    _wait(qapp, lambda: dlg.choice == "install")
+    assert dlg.installer == tmp_path / "setup.exe" and dlg.result() == dlg.DialogCode.Accepted
+
+
+def test_dialog_cancel_and_failed_download_stay_open(qapp, installed):
+    from studio_hd.ui.update_dialog import UpdateDialog
+
+    def slow(r, progress, cancel):
+        assert cancel.wait(5)
+        raise RuntimeError("przerwane")
+    dlg = UpdateDialog(_installable(), download=slow)
+    dlg.show()
+    dlg.b_download.click()
+    dlg.b_later.click()                                            # „Anuluj” – przerywa, okno zostaje
+    _wait(qapp, lambda: dlg.b_download.isEnabled())
+    assert dlg.isVisible() and dlg.choice == "later" and dlg.b_later.text() == "Później" and dlg.bar.isHidden()
+    assert "przerwane" not in dlg.hint.text()
+
+    def broken(r, progress, cancel):
+        raise U.UpdateError("HTTP 503")
+    dlg._download_fn = broken
+    dlg.b_download.click()
+    _wait(qapp, lambda: dlg.b_download.isEnabled())
+    assert dlg.isVisible() and "HTTP 503" in dlg.hint.text() and dlg.choice == "later"
+    dlg.b_later.click()
+    assert not dlg.isVisible()
+
+
+def _exec_install(path):
+    def fake(self):
+        self.choice, self.installer = "install", path
+        return 1
+    return fake
+
+
+def test_update_from_welcome_window_ends_program(qapp, tmp_path, monkeypatch):
+    """Okno nowej wersji pokazuje się nad powitalnym; „Aktualizuj” zamyka powitalne, więc program się kończy."""
+    from PySide6.QtCore import QTimer
+    from studio_hd.ui import main_window as MW
+    w, rel, parents = _window(tmp_path), _installable(), []
+    path = U.download_installer(rel, opener=_opener(DATA))
+    fake = _exec_install(path)
+    monkeypatch.setattr(MW.UpdateDialog, "exec", lambda self: parents.append(self.parentWidget()) or fake(self))
+    QTimer.singleShot(100, w, lambda: w._update_found(rel, False))
+    assert w.start(startup=True) is False                          # run_app kończy wtedy program
+    assert len(parents) == 1 and isinstance(parents[0], MW.StartDialog)
+    runs = []
+    assert U.run_scheduled_install(popen=lambda *a, **k: runs.append(a)) and len(runs) == 1
+
+
+def test_update_closes_main_window_unless_user_keeps_unsaved_project(qapp, tmp_path, monkeypatch):
+    from studio_hd.ui import main_window as MW
+    w, rel = _window(tmp_path), _installable()
+    path = U.download_installer(rel, opener=_opener(DATA))
+    monkeypatch.setattr(MW.UpdateDialog, "exec", _exec_install(path))
+    w.show()
+    monkeypatch.setattr(w, "_confirm_discard", lambda: False)      # „Anuluj” w pytaniu o zapis
+    w._update_found(rel, True)
+    assert w.isVisible() and not U._order_file().exists() and "99.0.0" in w.statusBar().currentMessage()
+    monkeypatch.setattr(w, "_confirm_discard", lambda: True)
+    w._update_found(rel, True)
+    assert not w.isVisible() and U._order_file().exists()
+
+
+def test_automatic_window_waits_for_loading_and_other_dialogs(qapp, tmp_path, monkeypatch):
+    from studio_hd.ui import main_window as MW
+    w, shown, later = _window(tmp_path), [], []
+    monkeypatch.setattr(MW.UpdateDialog, "exec", lambda self: shown.append(1) or 0)
+    monkeypatch.setattr(MW.QTimer, "singleShot", lambda ms, ctx, fn: later.append(fn))
+    monkeypatch.setattr(MW.L, "current", lambda: object())         # trwa otwieranie projektu
+    w._update_found(_installable(), False)
+    assert shown == [] and len(later) == 1
+    monkeypatch.setattr(MW.L, "current", lambda: None)
+    later.pop()()
+    assert shown == [1]
+
+
+def test_auto_check_runs_once_a_day(qapp, tmp_path, monkeypatch):
+    monkeypatch.delenv("STUDIOHD_NO_UPDATE_CHECK", raising=False)
+    w, calls = _window(tmp_path), []
+    monkeypatch.setattr(w.updates, "check", lambda manual: calls.append(manual))
+    w.auto_check_updates()
+    U.mark_checked(w.settings)
+    w.auto_check_updates()
+    assert calls == [False]
+
+
+def test_installer_and_program_agree_on_mutex_and_switches():
+    from tests.conftest import ROOT
+    iss = (ROOT / "packaging" / "installer.iss").read_text("utf-8-sig")
+    app = (ROOT / "studio_hd" / "app.py").read_text("utf-8")
+    assert '"StudioHD-Running"' in app and "CheckForMutexes('StudioHD-Running')" in iss
+    assert "{param:RELAUNCH|0}" in iss and "Check: UpdateFromApp" in iss

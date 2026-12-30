@@ -186,8 +186,10 @@ class GeneralPage(SettingsPage):
         self.auto_update = QCheckBox(tr("Sprawdzaj aktualizacje przy starcie (raz na dobę)"))
         set_tip(self.auto_update, "Sprawdzaj aktualizacje przy starcie")
         f3.addRow(self.auto_update)
-        f3.addRow(_hint(tr("Program pyta GitHub tylko o numer najnowszej wersji – nie wysyła żadnych danych o Tobie "
-                           "ani o projektach. Ręcznie: Pomoc → „Sprawdź aktualizacje…”.")))
+        f3.addRow(_hint(tr("Gdy wyjdzie nowa wersja, przy starcie zobaczysz, co się zmieniło, i zdecydujesz: "
+                           "zaktualizować, przypomnieć później albo pominąć tę wersję. Program pobiera z GitHuba tylko "
+                           "numer najnowszej wersji i listę zmian – nie wysyła żadnych danych o Tobie ani "
+                           "o projektach. Ręcznie: Pomoc → „Sprawdź aktualizacje…”.")))
         self.watch(self.lang, self.autosave, self.show_start, self.auto_update)
 
     def load(self, s) -> None:

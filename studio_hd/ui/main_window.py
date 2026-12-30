@@ -6,7 +6,7 @@ import json
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import (QEvent, QMimeData, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal,
+from PySide6.QtCore import (QEvent, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal,
                             QObject)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QGuiApplication, QImage, QKeySequence,
                            QUndoGroup)
@@ -48,6 +48,7 @@ from studio_hd.ui.icons import icon
 from studio_hd.ui.tips import set_tip
 from studio_hd.ui.layers_panel import LayersPanel
 from studio_hd.ui.layouts_gallery import LayoutsGallery
+from studio_hd.ui import sys_clipboard as SCB
 from studio_hd.ui import title_bar as TB
 from studio_hd.ui.new_artboard_dialog import NewArtboardDialog
 from studio_hd.ui.properties_panel import PropertiesPanel
@@ -1290,8 +1291,6 @@ class MainWindow(QMainWindow):
             OB.refresh(OB.load_settings(self.settings))     # skrypt OBS z tej wersji programu i jego ustawienia
             QTimer.singleShot(2000, self, self.check_obs_episodes)
             self._obs_timer.start()
-            if U.auto_due(self.settings):           # raz na dobę, gdy okno już widać
-                QTimer.singleShot(5000, self, lambda: self.updates.check(manual=False))
 
     def closeEvent(self, e):
         if not self._confirm_discard():
@@ -1546,16 +1545,17 @@ class MainWindow(QMainWindow):
     def _sel(self) -> list[BaseItem]:
         return self.scene.selected() if self.scene else []
 
-    def copy(self):
+    def copy(self) -> bool:
+        """Ctrl+C: zaznaczone obiekty (i ich obraz dla innych programów). False – nic nie trafiło do schowka."""
         sel = self._sel()
         if not sel:
-            return
-        md = QMimeData()
-        md.setData(ITEMS_MIME, json.dumps([i.to_dict() for i in sorted(sel, key=lambda i: i.zValue())]).encode())
-        img = self._selection_image(sel)
-        if img is not None:
-            md.setImageData(img)
-        QGuiApplication.clipboard().setMimeData(md)
+            return False
+        raw = json.dumps([i.to_dict() for i in sorted(sel, key=lambda i: i.zValue())]).encode()
+        if SCB.put(ITEMS_MIME, raw, self._selection_image(sel)):
+            return True
+        self.statusBar().showMessage(tr("Nie udało się skopiować – schowek jest zajęty przez inny program. "
+                                        "Spróbuj jeszcze raz."), 6000)
+        return False
 
     def _selection_image(self, sel) -> QImage | None:
         try:
@@ -1589,17 +1589,22 @@ class MainWindow(QMainWindow):
             return None
 
     def cut(self):
-        self.copy()
-        self.delete_selected()
+        if self.copy():                     # nieudane kopiowanie nie może usunąć obiektów
+            self.delete_selected()
 
     def paste(self):
         sc = self.scene
         if not sc:
             return
         md = QGuiApplication.clipboard().mimeData()
+        if md is None:
+            return
         if md.hasFormat(ITEMS_MIME):
-            data = json.loads(bytes(md.data(ITEMS_MIME)).decode())
-            self._paste_dicts(data, offset=24)
+            data = SCB.read_json(ITEMS_MIME)
+            if isinstance(data, list) and data:
+                self._paste_dicts(data, offset=24)
+            else:                                   # sama zapowiedź danych po nieudanym kopiowaniu
+                self.statusBar().showMessage(tr("Nie udało się odczytać schowka – skopiuj jeszcze raz (Ctrl+C)."), 6000)
         elif md.hasImage():
             qimg = QImage(md.imageData())
             if not qimg.isNull():
@@ -2500,25 +2505,50 @@ class MainWindow(QMainWindow):
                                             "zgłoszenia."), 8000)
 
     # ------------------------------------------------------------ aktualizacje
+    def auto_check_updates(self):
+        """Start programu: sprawdzenie w tle, najwyżej raz na dobę."""
+        if U.auto_due(self.settings):
+            self.updates.check(manual=False)
+
     def check_updates(self):
         """Pomoc → „Sprawdź aktualizacje…”: wynik zawsze w oknie (także „masz najnowszą wersję” i błąd)."""
         self.statusBar().showMessage(tr("Sprawdzanie aktualizacji…"), 10000)
         self.updates.check(manual=True)
 
     def _update_found(self, rel, manual: bool):
+        modal = QApplication.activeModalWidget()
+        start = modal if isinstance(modal, StartDialog) else None       # okno powitalne – pokazujemy nad nim
         if not manual:
             U.mark_checked(self.settings)
             if not U.should_notify(rel, self.settings, manual=False) or self._update_dialog_shown:
                 return
-            if QApplication.activeModalWidget() is not None:    # np. okno eksportu – zapytamy, gdy się zamknie
-                QTimer.singleShot(15000, self, lambda: self._update_found(rel, False))
+            if (modal is not None and start is None) or L.current() is not None:
+                # np. okno eksportu albo otwieranie projektu – zapytamy, gdy się skończy
+                QTimer.singleShot(3000, self, lambda: self._update_found(rel, False))
                 return
         self.statusBar().clearMessage()
         self._update_dialog_shown = True
-        dlg = UpdateDialog(rel, self)
+        dlg = UpdateDialog(rel, start or self)
         dlg.exec()
         if dlg.choice == "skip":
             U.skip_version(self.settings, rel.version)
+        elif dlg.choice == "install":
+            self._install_update(rel, dlg.installer, start)
+
+    def _install_update(self, rel, installer: Path, start: StartDialog | None):
+        """Zamyka program; instalator uruchomi ``launch.py`` po jego zakończeniu."""
+        try:
+            U.schedule_install(rel, installer)
+        except OSError as e:
+            log.exception("Zlecenie aktualizacji")
+            QMessageBox.critical(self, tr("Błąd"), str(e))
+            return
+        if start is not None:
+            start.reject()                     # przed pokazaniem okna głównego zamknięcie powitalnego kończy program
+        if self.isVisible() and not self.close():               # „Anuluj” w pytaniu o niezapisany projekt
+            U.cancel_install()
+            self.statusBar().showMessage(tr("Aktualizacja {v} jest pobrana – dokończysz ją przez Pomoc → „Sprawdź "
+                                            "aktualizacje…”.").format(v=rel.version), 10000)
 
     def _update_none(self, rel, manual: bool):
         if not manual:

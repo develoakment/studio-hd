@@ -174,7 +174,7 @@ def usage(base: Path | None = None) -> int:
 
 # ---------------------------------------------------------------- pobieranie
 
-def _sha_of(path: Path) -> "hashlib._Hash":
+def sha_of(path: Path) -> "hashlib._Hash":
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(CHUNK), b""):
@@ -182,8 +182,8 @@ def _sha_of(path: Path) -> "hashlib._Hash":
     return h
 
 
-def _fetch(f: dict, dest: Path, progress: Callable[[int], None], cancel: threading.Event | None,
-           opener=urllib.request.urlopen) -> None:
+def fetch_file(f: dict, dest: Path, progress: Callable[[int], None], cancel: threading.Event | None,
+               opener=urllib.request.urlopen) -> None:
     """Jeden plik → ``dest`` (przez ``dest.part`` z wznawianiem) + sprawdzenie SHA-256."""
     part = dest.with_name(dest.name + ".part")
     size = int(f["size"])
@@ -191,7 +191,7 @@ def _fetch(f: dict, dest: Path, progress: Callable[[int], None], cancel: threadi
     if have > size:
         part.unlink()
         have = 0
-    h = _sha_of(part) if have else hashlib.sha256()
+    h = sha_of(part) if have else hashlib.sha256()
     progress(have)
     if have < size:
         req = urllib.request.Request(f["url"], headers={"User-Agent": UA, **({"Range": f"bytes={have}-"} if have
@@ -201,7 +201,7 @@ def _fetch(f: dict, dest: Path, progress: Callable[[int], None], cancel: threadi
         except urllib.error.HTTPError as e:
             if e.code == 416 and have:              # serwer nie wznawia (plik się zmienił?) – od nowa
                 part.unlink(missing_ok=True)
-                return _fetch(f, dest, progress, cancel, opener)
+                return fetch_file(f, dest, progress, cancel, opener)
             raise DownloadError(f"HTTP {e.code}: {f['url']}") from None
         except (urllib.error.URLError, OSError) as e:
             raise DownloadError(f"{getattr(e, 'reason', e)}") from None
@@ -268,7 +268,7 @@ def download(iid: str, progress: Callable[[int, int], None] | None = None, cance
             done += int(f["size"])
             continue
         base_done = done
-        _fetch(f, dest, lambda n, b=base_done: progress and progress(b + n, total), cancel, opener)
+        fetch_file(f, dest, lambda n, b=base_done: progress and progress(b + n, total), cancel, opener)
         if extract:
             _extract(dest, extract, d)
             dest.unlink(missing_ok=True)
